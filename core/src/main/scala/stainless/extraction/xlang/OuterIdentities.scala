@@ -104,7 +104,7 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
       identityAccessors.getOrElseUpdate(id, SymbolIdentifier(identitySymbol))
 
     def identityFieldId(id: Identifier): Identifier =
-      identityFields.getOrElseUpdate(id, SymbolIdentifier(fullName(id) + ".$identity"))
+      identityFields.getOrElseUpdate(id, SymbolIdentifier(fullName(id) + "." + OuterIdentities.identityFieldName))
 
     /** Whether instances of the class `id` are constructed with a fresh identity. */
     def hasIdentityField(id: Identifier): Boolean = hasIdentity(id) && !isAbstract(id) && !isObject(id)
@@ -158,7 +158,7 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
             case (Some(il), Some(ir)) => And(eq, Equals(il, ir).copiedFrom(e)).copiedFrom(e)
             case _ => eq
           }
-          Annotated(cmp, Seq(Ghost)).copiedFrom(e)
+          Annotated(cmp, Seq(Ghost, Annotation(OuterIdentities.refEqualsAnnotation, Seq.empty))).copiedFrom(e)
 
         case ClassConstructor(ct, args) if hasIdentityField(ct.id) || hasOuterIdentityField(ct.id) =>
           val targs = args.map(transform)
@@ -313,6 +313,13 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
 }
 
 object OuterIdentities {
+  /** The name of the ghost field that holds the identity of an instance. */
+  val identityFieldName: String = "$identity"
+
+  /** The annotation of the comparisons that `a eq b` is lowered to. They model reference equality with the
+    * identities of the instances, so `methods.EqualityCheck` accepts them whatever the types of `a` and `b`. */
+  val refEqualsAnnotation: String = "refEquals"
+
   def apply(trees: xlang.Trees)(using inox.Context): ExtractionPipeline {
     val s: trees.type
     val t: trees.type

@@ -113,9 +113,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 277, except 276 which `StainlessSerializer` uses.
+    * The new identifiers in the mapping range from 180 to 279, except 276 which `StainlessSerializer` uses.
     *
-    * NEXT ID: 278
+    * NEXT ID: 280
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ OrderedMap(
@@ -190,6 +190,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[IsExtensible.type](274),
       stainlessClassSerializer[IsOpen.type]      (275),
       stainlessClassSerializer[IsPlaceholder.type](277),
+      stainlessClassSerializer[IsPlainClass.type](279),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),
@@ -219,6 +220,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[IsMethodOf]      (217),
       stainlessClassSerializer[IsAccessor]      (231),
       stainlessClassSerializer[ValueClass.type] (243),
+      stainlessClassSerializer[NoEq.type]              (278),
 
       // XLang trees
       stainlessClassSerializer[Ignore.type]     (218),

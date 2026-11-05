@@ -627,7 +627,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       (if (sym `is` ModuleClass) Some(xt.IsObject) else None) ++
       (if (isMemberClass(sym)) Some(xt.IsMemberOf(getIdentifier(sym.owner))) else None) ++
       (if (sym `is` Trait) Some(xt.IsTrait) else None) ++
-      selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos)))
+      selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos))) ++
+      (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None)
 
     val tparams = extractTypeParams(sym.asClass.typeParams)(using DefContext())
 
