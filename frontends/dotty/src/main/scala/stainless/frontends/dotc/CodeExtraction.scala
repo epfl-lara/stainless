@@ -1217,7 +1217,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       finalBody
     }
 
-    val obsPureFlag = if (isObservationallyPure(fullBody)) Seq(xt.IsObservationallyPure) else Seq.empty
+    val obsEquivFlag = if (isObservationallyEquivalent(fullBody)) Seq(xt.IsObservationallyEquivalent) else Seq.empty
 
     val witnessFlags = if (isAbstract) Seq.empty else extractRequireWitnesses(rhs)(using fctx)
     // Local functions are lifted later on, with additional parameters for the variables they capture
@@ -1230,7 +1230,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       newParams,
       returnType,
       fullBody,
-      (flags ++ obsPureFlag ++ witnessFlags).distinct
+      (flags ++ obsEquivFlag ++ witnessFlags).distinct
     ).setPos(sym.sourcePos)
   }
 
@@ -1250,7 +1250,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     witnesses.map(call => xt.RequireWitness(extractTree(call)))
   }
 
-  /** Returns whether the function with the given (extracted) full body is observationally pure, that is,
+  /** Returns whether the function with the given (extracted) full body is observationally equivalent, that is,
     * whether one of the top-level conjuncts of its postcondition is `sameAs(e)` applied to the result.
     * The argument `e` of `sameAs` must be a function call (its purity is checked in `SameAsLowering`).
     *
@@ -1258,7 +1258,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     * negation, or in a precondition) is rejected, since it would not guarantee observational equivalence.
     * Nested local functions and local classes are skipped: they are checked by their own `extractFunction` call.
     */
-  private def isObservationallyPure(fullBody: xt.Expr): Boolean = {
+  private def isObservationallyEquivalent(fullBody: xt.Expr): Boolean = {
     def stripGhost(e: xt.Expr): xt.Expr = e match {
       case xt.Annotated(inner, flags) if flags.contains(xt.Ghost) => stripGhost(inner)
       case _ => e
