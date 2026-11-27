@@ -181,9 +181,11 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       val callGraph: Map[Identifier, Set[Identifier]] = inox.utils.GraphOps.transitiveClosure(
         nestedFuns.map { f =>
           val calls = exprOps.innerFunctionCalls(f.fullBody) intersect nestedFunsIds
-          // Collect all calls that also appear in the PC, but exclude those that calls functions that are defined within lambdas
-          // because these cannot be called without calling the lambdas.
-          val pcCalls = exprOps.innerFunctionCalls(nestedWithPaths(f).fullClause) intersect nfDefOutsideLam
+          // Collect the calls of the path conditions, which the closed function keeps as refinements, but exclude those
+          // that call functions defined within lambdas, because these cannot be called without calling the lambdas.
+          // The calls in the definitions of path bindings never reach the closed function: it binds such a binding again
+          // only when its definition calls no nested function, and takes it as a parameter otherwise.
+          val pcCalls = nestedWithPaths(f).conditions.flatMap(exprOps.innerFunctionCalls(_)).toOrderedSet intersect nfDefOutsideLam
           f.id -> (calls ++ pcCalls)
         }.toOrderedMap
       )
