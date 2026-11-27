@@ -367,26 +367,21 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
           val (predVal, predScope, predFun) = toFunction(pred)
           (Choose(res, predScope(predVal)).copiedFrom(c), (e: Expr) => e, OrderedMap())
 
+        // The operands of `&&`, `||` and `==>` cannot mutate variables from the scope (see EffectsChecker), and
+        // are evaluated in their own scope. A variable that an operand binds again (as a call to a local function
+        // that reads it does) is bound in the operand only, and has the same value as before.
         case and @ And(exprs) =>
           val results = exprs.map(toFunction)
-          (
-            And(results.map(r => r._2(r._1))).setPos(and),
-            (e: Expr) => e,
-            results.map(_._3).foldLeft(OrderedMap[Variable, Variable]())(_ ++ _)
-          )
+          (And(results.map(r => r._2(r._1))).setPos(and), (e: Expr) => e, OrderedMap())
 
         case or @ Or(exprs) =>
           val results = exprs.map(toFunction)
-          (
-            Or(results.map(r => r._2(r._1))).setPos(or),
-            (e: Expr) => e,
-            results.map(_._3).foldLeft(OrderedMap[Variable, Variable]())(_ ++ _)
-          )
+          (Or(results.map(r => r._2(r._1))).setPos(or), (e: Expr) => e, OrderedMap())
 
         case i @ Implies(lhs, rhs) =>
           val (lVal, lScope, lFun) = toFunction(lhs)
           val (rVal, rScope, rFun) = toFunction(rhs)
-          (Implies(lScope(lVal), rScope(rVal)).setPos(i), (e: Expr) => e, lFun ++ rFun)
+          (Implies(lScope(lVal), rScope(rVal)).setPos(i), (e: Expr) => e, OrderedMap())
 
         //TODO: this should be handled properly by the Operator case, but there seems to be a subtle bug in the way Let's are lifted
         //      which leads to Assert refering to the wrong value of a var in some cases.
