@@ -34,6 +34,12 @@ jobs:
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M -XX:+UseCompactObjectHeaders
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}_calibrate
       CALIBRATION_DIR: ${{ github.workspace }}/calibration
+      # The inputs reach the commands through the environment, so that the shell doesn't interpret them
+      SUITES: ${{ inputs.suites }}
+      MARGIN: ${{ inputs.margin }}
+      UNROLL_MARGIN: ${{ inputs.unroll-margin }}
+      GAP: ${{ inputs.gap }}
+      ID_SHIFT: ${{ inputs.id-shift }}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -61,16 +67,16 @@ jobs:
     - name: Calibration run
       run: |
           ./temp/sbt/bin/sbt -batch -Dtest-parallelism=4 -Dtestcase-parallelism=5 -Dparallel=20 \
-            -Dcalibrate=$CALIBRATION_DIR/run1 "IntegrationTest/testOnly ${{ inputs.suites }}" || true
+            -Dcalibrate=$CALIBRATION_DIR/run1 "IntegrationTest/testOnly $SUITES" || true
     - name: Calibration run with another numbering of the identifiers
       run: |
           ./temp/sbt/bin/sbt -batch -Dtest-parallelism=4 -Dtestcase-parallelism=5 -Dparallel=20 \
-            -Dcalibrate=$CALIBRATION_DIR/run2 -Dcalibrate-id-shift=${{ inputs.id-shift }} \
-            "IntegrationTest/testOnly ${{ inputs.suites }}" || true
+            -Dcalibrate=$CALIBRATION_DIR/run2 -Dcalibrate-id-shift="$ID_SHIFT" \
+            "IntegrationTest/testOnly $SUITES" || true
     - name: Propose budgets
       run: |
-          python3 scripts/propose-budgets.py --margin "${{ inputs.margin }}" \
-            --unroll-margin "${{ inputs.unroll-margin }}" --gap "${{ inputs.gap }}" \
+          python3 scripts/propose-budgets.py --margin "$MARGIN" \
+            --unroll-margin "$UNROLL_MARGIN" --gap "$GAP" \
             --out $CALIBRATION_DIR/budgets --report $CALIBRATION_DIR/report.md \
             $CALIBRATION_DIR/run1 $CALIBRATION_DIR/run2
           cat $CALIBRATION_DIR/report.md >> "$GITHUB_STEP_SUMMARY"
