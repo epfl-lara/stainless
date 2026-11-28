@@ -56,7 +56,9 @@ object VerificationReport {
     resources: Seq[Long] = Seq.empty,
     // What the solver spent, as its resource limit counts it (`--z3-rlimit`, `--cvc5-rlimit`, in
     // units rather than millions): the largest check
-    resourceUsage: Option[Long] = None
+    resourceUsage: Option[Long] = None,
+    // The unrollings that the solver performed, as `--unroll-bound` counts them (unrolling solvers only)
+    unrollings: Option[Int] = None
   ) extends AbstractReportHelper.Record
 
   // The reports written before the resources were recorded have no `resources`
@@ -97,7 +99,7 @@ class VerificationReport(val results: Seq[VerificationReport.Record], val source
   override lazy val annotatedRows =
     if (skipped) Seq(RecordRow(FreshIdentifier("(ALL VCs Skipped)"), inox.utils.NoPosition, Level.Normal, Seq(), 0, None))
     else results map {
-      case Record(id, pos, time, status, solverName, kind, _, smtId, _, resourceUsage) =>
+      case Record(id, pos, time, status, solverName, kind, _, smtId, _, resourceUsage, _) =>
         val level = levelOf(status)
         val solver = solverName getOrElse ""
         val extra = Seq(kind, status.name, solver)
