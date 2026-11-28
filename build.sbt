@@ -316,6 +316,12 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
   .settings(noPublishSettings)
   .settings(
     name := "stainless-dotty",
+    Universal / stage := {
+      val stagedDirectory = (Universal / stage).value
+      val launcher = stagedDirectory / "bin" / executableScriptName.value
+      streams.value.log.info(s"Stainless launcher staged at ${launcher.getAbsolutePath}")
+      stagedDirectory
+    },
     // Check the launcher's JDK at runtime, after processing -java-home.
     bashScriptExtraDefines += """process_my_args() {
   local runtime_java_version
