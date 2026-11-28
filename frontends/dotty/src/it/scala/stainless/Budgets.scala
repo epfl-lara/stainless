@@ -115,6 +115,14 @@ object Calibration:
     terminationWork = Some(sys.props.get("calibrate-termination-work").flatMap(_.toDoubleOption).getOrElse(8.0))
   )
 
+  /** The options of a calibration run besides its limits: every verification condition is checked,
+   *  rather than only those that are checked before the first one that fails (`--fail-early`,
+   *  `--fail-invalid`). Which ones these are depends on the order in which the verification conditions
+   *  are checked in parallel, and each of them may be the first to be checked in a later run.
+   */
+  val options: Seq[inox.OptionValue[?]] =
+    Seq(verification.optFailEarly(false), verification.optFailInvalid(false))
+
   /** What a benchmark needed with a solver, over the queries that answered within their limits.
    *
    *  @param configuration          the key of the configuration of the suite, see [[configurationKey]]

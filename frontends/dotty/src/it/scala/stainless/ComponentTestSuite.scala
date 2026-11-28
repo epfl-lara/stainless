@@ -61,13 +61,16 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
 
   private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
 
+  /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
+  protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options
+
   /** The options that bound the queries of the benchmark `name` with the solver of `options`: its
-    * budget, or the generous limits of a calibration run (see [[Calibration]]).
+    * budget, or the generous limits and other options of a calibration run (see [[Calibration]]).
     */
   protected def budgetOptions(name: String, options: inox.Options): Seq[inox.OptionValue[?]] = {
     val solver = Budgets.solverOf(options)
-    val limits = if (Calibration.enabled) Some(Calibration.generous) else budget.flatMap(_.limits(name, solver))
-    limits.toSeq.flatMap(Budgets.options(_, solver))
+    if (Calibration.enabled) Budgets.options(Calibration.generous, solver) ++ calibrationOptions
+    else budget.flatMap(_.limits(name, solver)).toSeq.flatMap(Budgets.options(_, solver))
   }
 
   /** The options that the benchmark `name` (such as `verification/valid/Countable`) adds to each
