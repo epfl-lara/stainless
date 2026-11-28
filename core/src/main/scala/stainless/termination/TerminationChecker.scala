@@ -14,6 +14,9 @@ trait TerminationChecker { self =>
 
   def terminates(fd: FunDef): TerminationGuarantee
 
+  /** The name in reports of the processor whose name is the `reason` of a [[Terminates]] guarantee. */
+  def processorShortName(reason: String): String = reason
+
   /* Caches for inductive lemmas */
   type Postconditions  = MutableMap[Identifier, Lambda]
   type Applications    = MutableMap[(Identifier, Identifier, Identifier), Seq[ValDef] => Expr]

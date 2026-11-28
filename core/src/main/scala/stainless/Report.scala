@@ -163,8 +163,22 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     t ++= rows
     t += Separator
     t += Row(Seq(Cell(withColor(footer, color), spanning = width)))
+    for (line <- measureInferenceFooter) {
+      t += Row(Seq(Cell(withColor(line, color), spanning = width)))
+    }
 
     t
+  }
+
+  /** How many measures were inferred, and by which processors, e.g.
+    * `measures inferred: 3 (recursion: 1, relation (sum): 2)`. */
+  private def measureInferenceFooter: Option[String] = {
+    val mi = prepareExtractionSummaryData.measureInference
+    if (!mi.hasRun) None
+    else {
+      val byProcessor = mi.inferred.toSeq.sortBy(_._1).map { case (by, fds) => s"$by: ${fds.size}" }
+      Some(s"measures inferred: ${mi.count} (${byProcessor.mkString(", ")})")
+    }
   }
 
   private def emitSummary(ctx: inox.Context): String = {
@@ -398,7 +412,15 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
               |${items.mkString("\n")}""".stripMargin)
     } else None
 
-    val all = Seq(aaStr, reStr, weStr, ieStr, teStr, ceStr).flatten
+    val miStr = if (sd.measureInference.hasRun) {
+      val items = sd.measureInference.inferred.toSeq.sortBy(_._1).flatMap { case (by, fds) =>
+        listedFns(s"-$by:", fds, indent + 2)
+      }
+      Some(s"""${indent.spaces}-Measure inference inferred the measures of the following functions:
+              |${items.mkString("\n")}""".stripMargin)
+    } else None
+
+    val all = Seq(aaStr, reStr, weStr, ieStr, teStr, ceStr, miStr).flatten
     if (all.isEmpty) None
     else Some(all.mkString("\n"))
   }
@@ -445,6 +467,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     imperativeElim: imperative.ImperativeCodeElimination.SummaryData = imperative.ImperativeCodeElimination.SummaryData(),
     typeEncoding: oo.TypeEncoding.SummaryData = oo.TypeEncoding.SummaryData(),
     chooseInjection: inlining.ChooseInjector.SummaryData = inlining.ChooseInjector.SummaryData(),
+    measureInference: stainless.termination.MeasureInference.SummaryData = stainless.termination.MeasureInference.SummaryData(),
   ) {
     def ++(other: SummaryData): SummaryData = SummaryData(
       constructsUsage ++ other.constructsUsage,
@@ -452,7 +475,8 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
       retAndWhileTran ++ other.retAndWhileTran,
       imperativeElim ++ other.imperativeElim,
       typeEncoding ++ other.typeEncoding,
-      chooseInjection ++ other.chooseInjection
+      chooseInjection ++ other.chooseInjection,
+      measureInference ++ other.measureInference
     )
     def +(other: xlang.ConstructsUsage.SummaryData): SummaryData = copy(constructsUsage = constructsUsage ++ other)
     def +(other: imperative.AntiAliasing.SummaryData): SummaryData = copy(antiAliasing = antiAliasing ++ other)
@@ -460,6 +484,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     def +(other: imperative.ImperativeCodeElimination.SummaryData): SummaryData = copy(imperativeElim = imperativeElim ++ other)
     def +(other: oo.TypeEncoding.SummaryData): SummaryData = copy(typeEncoding = typeEncoding ++ other)
     def +(other: inlining.ChooseInjector.SummaryData): SummaryData = copy(chooseInjection = chooseInjection ++ other)
+    def +(other: stainless.termination.MeasureInference.SummaryData): SummaryData = copy(measureInference = measureInference ++ other)
   }
 
   private def prepareExtractionSummaryData: SummaryData = {
@@ -481,6 +506,9 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
 
       case (acc, l@ExtractionSummary.Leaf(extraction.inlining.ChooseInjector)) =>
         acc + l.summary.asInstanceOf[extraction.inlining.ChooseInjector.SummaryData]
+
+      case (acc, l@ExtractionSummary.Leaf(stainless.termination.MeasureInference)) =>
+        acc + l.summary.asInstanceOf[stainless.termination.MeasureInference.SummaryData]
 
       case (acc, _) => acc
     }

@@ -9,7 +9,6 @@ object DebugSectionMeasureInference extends inox.DebugSection("measure-inference
 
 class MeasureInference(override val s: Trees, override val t: Trees)(using override val context: inox.Context)
   extends extraction.CachingPhase
-     with extraction.NoSummaryPhase
      with extraction.SimplyCachedSorts
      with extraction.IdentitySorts { self =>
 
@@ -21,6 +20,8 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
   type Applications    = MutableMap[(Identifier, Identifier, Identifier), Seq[ValDef] => Expr]
   // Result type is transformed function + all inductive lemmas found
   type FunctionResult = (t.FunDef, Postconditions)
+  // The processor that inferred the measure of a user function, by its name in reports, and the function
+  override protected type FunctionSummary = Option[(String, Identifier)]
 
   given givenDebugSection: DebugSectionMeasureInference.type = DebugSectionMeasureInference
 
@@ -120,10 +121,16 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
        in the symbols */
     def annotate(original: FunDef) = annotateApps(original)
 
-    def inferMeasure(original: FunDef): FunDef = measureCache.get(original) match {
+    /** The function with its inferred measure, if any, and the processor that inferred it. */
+    def inferMeasure(original: FunDef): (FunDef, Option[String]) = measureCache.get(original) match {
       case Some(measure) =>
+        // The measure was inferred along with that of a function of the same problem, by the same processor
+        val inferredBy = pipeline.terminates(original) match {
+          case pipeline.Terminates(reason, _, _) => pipeline.processorShortName(reason)
+          case _ => "unknown"
+        }
         val annotated = annotate(original)
-        annotated.copy(fullBody = exprOps.withMeasure(annotated.fullBody, Some(measure.setPos(original))))
+        (annotated.copy(fullBody = exprOps.withMeasure(annotated.fullBody, Some(measure.setPos(original)))), Some(inferredBy))
 
       case None => try {
         val guarantee = timers.evaluators.termination.inference.run {
@@ -131,8 +138,8 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
           pipeline.terminates(original)
         }
 
-        val result = guarantee match {
-          case pipeline.Terminates(_, Some(measure), Some(lemmas)) =>
+        val (result, inferredBy) = guarantee match {
+          case pipeline.Terminates(reason, Some(measure), Some(lemmas)) =>
             reporter.debug(s" => Found measure for ${original.id.asString}.")
             measureCache ++= pipeline.measureCache.get
             pipeline.measureCache.get.keys.map{ fd =>
@@ -140,31 +147,31 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
             }
             applicationCache ++= lemmas._2
             val annotated = annotate(original)
-            annotated.copy(fullBody = exprOps.withMeasure(annotated.fullBody, Some(measure.setPos(original))))
-                     .setPos(original)
+            (annotated.copy(fullBody = exprOps.withMeasure(annotated.fullBody, Some(measure.setPos(original))))
+                      .setPos(original), Some(pipeline.processorShortName(reason)))
 
           case pipeline.Terminates(_, None, _) =>
             reporter.debug(s" => No measure needed for ${original.id.asString}.")
-            original
+            (original, None)
 
           case _ if exprOps.measureOf(original.fullBody).isDefined =>
             reporter.debug(s" => Function ${original.id.asString} already has a measure.")
-            original
+            (original, None)
 
           case nt: pipeline.NonTerminating =>
             reporter.warning(original.getPos, nt.asString)
-            original
+            (original, None)
 
           case _ =>
             reporter.warning(original.getPos, s"Could not infer measure for function ${original.id.asString}")
-            original
+            (original, None)
         }
 
-        annotate(result, guarantee)
+        (annotate(result, guarantee), inferredBy)
       } catch {
         case FailedMeasureInference(fd, msg) =>
           reporter.warning(fd.getPos, msg)
-          original
+          (original, None)
       }
     }
 
@@ -181,12 +188,19 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
 
   override protected def extractFunction(context: TransformerContext, fd: s.FunDef): (FunctionResult, FunctionSummary) = {
     if (options.findOptionOrDefault(optInferMeasures) && context.needsMeasure(fd)) {
-      val tfd   = context.transformer.transform(context.inferMeasure(fd))
+      val (inferred, inferredBy) = context.inferMeasure(fd)
+      val tfd   = context.transformer.transform(inferred)
       val posts = context.getPosts(fd.id)
-      ((tfd, posts), ())
+      // Only the measures of user functions are reported, as the library is not verified
+      ((tfd, posts), inferredBy.filterNot(_ => fd.flags.contains(Library)).map(_ -> fd.id))
     } else {
-      ((context.transformer.transform(fd), MutableMap.empty), ())
+      ((context.transformer.transform(fd), MutableMap.empty), None)
     }
+  }
+
+  override protected def combineSummaries(summaries: AllSummaries): extraction.ExtractionSummary = {
+    val inferred = summaries.fnsSummary.flatten.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
+    extraction.ExtractionSummary.Leaf(MeasureInference)(MeasureInference.SummaryData(inferred))
   }
 
   override def registerFunctions(symbols: t.Symbols, functions: Seq[FunctionResult]): t.Symbols =
@@ -239,7 +253,20 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
   }
 }
 
-object MeasureInference { self =>
+object MeasureInference extends extraction.ExtractionPipelineCreator { self =>
+  /** The user functions whose measure was inferred, by the name in reports of the processor that inferred it. */
+  case class SummaryData(inferred: Map[String, Set[Identifier]] = Map.empty) {
+    def ++(other: SummaryData): SummaryData = SummaryData(
+      (inferred.keySet ++ other.inferred.keySet).map { by =>
+        by -> (inferred.getOrElse(by, Set.empty) ++ other.inferred.getOrElse(by, Set.empty))
+      }.toMap)
+
+    def hasRun: Boolean = inferred.nonEmpty
+    def count: Int = inferred.values.map(_.size).sum
+  }
+
+  override val name: String = "MeasureInference"
+
   def apply(tr: Trees)(using inox.Context): extraction.ExtractionPipeline {
     val s: tr.type
     val t: tr.type
