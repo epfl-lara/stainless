@@ -80,7 +80,19 @@ trait SolverProvider { self =>
     }
 
   private def solverAPI(transformer: SymbolTransformer { val s: trees.type; val t: trees.type }) = {
-    inox.solvers.SimpleSolverAPI(solverFactory(transformer))
+    val factory = solverFactory(transformer)
+    // Records what each query needed when its solver is reclaimed (see `ProcessingPipeline.recordQuery`)
+    inox.solvers.SimpleSolverAPI(new inox.solvers.SolverFactory {
+      val program: factory.program.type = factory.program
+      type S = factory.S
+      val name = factory.name
+      def getNewSolver(): S = factory.getNewSolver()
+      override def reclaim(s: S): Unit = {
+        checker.recordQuery(s)
+        factory.reclaim(s)
+      }
+      override def shutdown(): Unit = factory.shutdown()
+    })
   }
 
   def getAPI: inox.solvers.SimpleSolverAPI {

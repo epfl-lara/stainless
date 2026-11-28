@@ -56,6 +56,20 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
 
   protected def filter(ctx: inox.Context, name: String): FilterStatus = Test
 
+  /** The name of the budget of the suite (see [[Budgets]]). */
+  protected def budgetName: String = getClass.getSimpleName.stripSuffix("$")
+
+  private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
+
+  /** The options that bound the queries of the benchmark `name` with the solver of `options`: its
+    * budget, or the generous limits of a calibration run (see [[Calibration]]).
+    */
+  protected def budgetOptions(name: String, options: inox.Options): Seq[inox.OptionValue[?]] = {
+    val solver = Budgets.solverOf(options)
+    val limits = if (Calibration.enabled) Some(Calibration.generous) else budget.flatMap(_.limits(name, solver))
+    limits.toSeq.flatMap(Budgets.options(_, solver))
+  }
+
   /** The options that the benchmark `name` (such as `verification/valid/Countable`) adds to each
     * configuration.
     */
@@ -72,7 +86,8 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
       name = unit.id.name
     } {
       test(s"$dir/$name", ctx => filter(ctx, s"$dir/$name")) { testCtx ?=>
-        given ctx: inox.Context = testCtx.withOpts(options(s"$dir/$name")*)
+        given ctx: inox.Context = testCtx.withOpts(budgetOptions(s"$dir/$name", testCtx.options) ++ options(s"$dir/$name")*)
+        for (_ <- 1 to Calibration.idShift) FreshIdentifier("shift")
         val defs = (unit.allFunctions(using lp.programSymbols).toSet ++ unit.allClasses).filter(identifierFilter)
 
         val deps = defs.flatMap(id => lp.programSymbols.dependencies(id) + id)
@@ -82,7 +97,7 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
           .withTypeDefs(lp.programSymbols.typeDefs.values.filter(td => deps(td.id)).toSeq)
 
         val run = component.run(extraction.pipeline)
-        val exSymbols = run.extract(symbols)._1
+        val (exSymbols, exSummary) = run.extract(symbols)
         exSymbols.ensureWellFormed
         assert(ctx.reporter.errorCount == 0, "There were errors during pipeline extraction")
 
@@ -97,6 +112,7 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
         }(defs).toSeq.filter(exSymbols.functions.contains)
 
         val report = Await.result(run.execute(funs, exSymbols, ExtractionSummary.NoSummary), Duration.Inf)
+        Calibration.record(budgetName, s"$dir/$name", ctx.options, report.toReport, exSummary)
         block(report, ctx.reporter, unit, file)
       }
     }
