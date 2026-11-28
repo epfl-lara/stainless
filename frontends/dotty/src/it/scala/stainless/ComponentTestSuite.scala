@@ -112,7 +112,7 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
         }(defs).toSeq.filter(exSymbols.functions.contains)
 
         val report = Await.result(run.execute(funs, exSymbols, ExtractionSummary.NoSummary), Duration.Inf)
-        Calibration.record(budgetName, s"$dir/$name", ctx.options, report.toReport, exSummary)
+        Calibration.record(budgetName, s"$dir/$name", testCtx.options, ctx.options, report.toReport, exSummary)
         block(report, ctx.reporter, unit, file)
       }
     }

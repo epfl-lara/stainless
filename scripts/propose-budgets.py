@@ -9,9 +9,11 @@ one or more such runs, and writes the budget of each suite to `frontends/benchma
 - the budget of a suite is a margin over the most that one of its benchmarks needed, apart from
 - at most 5 overrides: the benchmarks that need much more than the others, which get their own limits.
 
+What a benchmark needs with a solver is the most over the configurations of its suite that use that
+solver (such as `smt-z3` with and without `--feeling-lucky`), as they share the budget of the solver.
 With several runs (such as a second one with `-Dcalibrate-id-shift`, which numbers the identifiers
-differently), what a benchmark needs is the most over the runs, and the report shows how much it
-varies between them (the spread).
+differently), it is also the most over the runs, and the report shows how much it varies between them
+in each configuration (the spread).
 
     scripts/propose-budgets.py [--margin 2] [--gap 2] [--out frontends/benchmarks/budgets] \
         [--report report.md] RUN_DIR [RUN_DIR ...]
@@ -42,7 +44,7 @@ def base_termination_rlimit(solver):
 
 
 def load_runs(dirs):
-    """{(suite, solver): {benchmark: [usage of each run]}}"""
+    """{(suite, solver): {benchmark: [usage of each run and configuration of the suite with solver]}}"""
     usages = defaultdict(lambda: defaultdict(list))
     for d in dirs:
         for root, _, files in os.walk(d):
@@ -140,13 +142,16 @@ def propose(per_solver, gap):
 
 def spread(runs, solver):
     """For each dimension, how much more the run that needed the most needed than the one that needed
-    the least."""
+    the least, in the same configuration of the suite."""
     s = {}
-    all_needs = [needs(u, solver) for u in runs]
-    for dim in ["rlimit", "unrollBound", "terminationWork"]:
-        values = [n[dim] for n in all_needs if dim in n]
-        if len(values) > 1 and min(values) > 0:
-            s[dim] = max(values) / min(values)
+    configurations = defaultdict(list)
+    for u in runs:
+        configurations[u.get("configuration")].append(needs(u, solver))
+    for all_needs in configurations.values():
+        for dim in DIMS:
+            values = [n[dim] for n in all_needs if dim in n]
+            if len(values) > 1 and min(values) > 0:
+                s[dim] = max(s.get(dim, 1.0), max(values) / min(values))
     return s
 
 

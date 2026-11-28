@@ -117,6 +117,7 @@ object Calibration:
 
   /** What a benchmark needed with a solver, over the queries that answered within their limits.
    *
+   *  @param configuration          the key of the configuration of the suite, see [[configurationKey]]
    *  @param conditions             the verification conditions of the benchmark
    *  @param inconclusive           those of them that were inconclusive, which aren't counted
    *  @param resources              the resources of the largest check of a verification condition, in
@@ -125,17 +126,23 @@ object Calibration:
    *  @param terminationResources   the resources of the largest check of the termination checker
    *  @param terminationUnrollings  the most unrollings of a query of the termination checker
    */
-  case class Usage(suite: String, benchmark: String, solver: String, idShift: Int,
+  case class Usage(suite: String, benchmark: String, solver: String, configuration: String, idShift: Int,
                    conditions: Int, inconclusive: Int,
                    resources: Option[Long], unrollings: Option[Int],
                    terminationResources: Option[Long], terminationUnrollings: Option[Int])
 
   given Encoder[Usage] = deriveEncoder
 
-  /** Records what the benchmark `benchmark` of `suite` needed in its `report`, with the termination
-   *  queries of its extraction `summary`.
+  /** A key of the configuration `options` of a suite, which tells its configurations apart, also those
+   *  with the same solver (such as `smt-z3` with and without `--feeling-lucky`).
    */
-  def record(suite: String, benchmark: String, options: inox.Options,
+  def configurationKey(options: inox.Options): String =
+    "%08x".format(options.options.map(_.toString).sorted.mkString(" ").hashCode)
+
+  /** Records what the benchmark `benchmark` of `suite` needed in its `report`, with the termination
+   *  queries of its extraction `summary`, in the `configuration` of the suite, with all its `options`.
+   */
+  def record(suite: String, benchmark: String, configuration: inox.Options, options: inox.Options,
              report: AbstractReport[?], summary: extraction.ExtractionSummary): Unit =
     for dir <- directory do
       val records = report match
@@ -147,12 +154,13 @@ object Calibration:
           l.summary.asInstanceOf[termination.MeasureInference.SummaryData].queries
       }.foldLeft(inox.solvers.ResourceUsage.empty)(_ ++ _)
       val solver = Budgets.solverOf(options)
-      val usage = Usage(suite, benchmark, solver, idShift,
+      val config = configurationKey(configuration)
+      val usage = Usage(suite, benchmark, solver, config, idShift,
         conditions = records.size, inconclusive = records.size - counted.size,
         resources = counted.flatMap(_.resourceUsage).maxOption,
         unrollings = counted.flatMap(_.unrollings).maxOption,
         terminationResources = queries.usage,
         terminationUnrollings = queries.unrollings)
-      val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver.json")
+      val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
