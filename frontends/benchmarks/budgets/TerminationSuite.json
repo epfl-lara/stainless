@@ -1,0 +1,33 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 3,
+      "terminationWork": 1.75,
+      "unrollBound": 5
+    }
+  },
+  "overrides": {
+    "imperative/valid/While4": {
+      "smt-z3": {
+        "rlimit": 5
+      }
+    },
+    "termination/looping/LambdaCalculus": {
+      "smt-z3": {
+        "rlimit": 38,
+        "terminationWork": 7.5
+      }
+    },
+    "verification/valid/ParBalance": {
+      "smt-z3": {
+        "rlimit": 45,
+        "terminationWork": 9.0
+      }
+    },
+    "verification/valid/StableSorter": {
+      "smt-z3": {
+        "rlimit": 5
+      }
+    }
+  }
+}

@@ -36,7 +36,9 @@ import inox.solvers.unrolling.optUnrollBound
  */
 object Budgets:
 
-  /** The overrides that a budget may have, so that most benchmarks share the limits of their suite. */
+  /** The benchmarks that a budget may override, over all its solvers, so that most benchmarks share the
+   *  limits of their suite.
+   */
   val maxOverrides: Int = 5
 
   case class Limits(rlimit: Option[Int] = None, unrollBound: Option[Int] = None, terminationWork: Option[Double] = None):
@@ -64,7 +66,7 @@ object Budgets:
   def load(suite: String): Option[Budget] =
     Option(getClass.getResource(s"/budgets/$suite.json")).map { url =>
       val budget = parse(String(url.openStream().readAllBytes(), StandardCharsets.UTF_8))
-      val overridden = budget.overrides.values.map(_.size).sum
+      val overridden = budget.overrides.size
       assert(overridden <= maxOverrides,
         s"The budget of $suite has $overridden overrides, more than the $maxOverrides that a suite may have")
       budget

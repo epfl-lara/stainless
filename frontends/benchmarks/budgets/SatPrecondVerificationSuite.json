@@ -1,0 +1,30 @@
+{
+  "budgets": {
+    "smt-cvc5": {
+      "rlimit": 1,
+      "unrollBound": 2
+    },
+    "smt-z3": {
+      "rlimit": 1,
+      "unrollBound": 2
+    }
+  },
+  "overrides": {
+    "sat-precondition/valid/SATPrecond4": {
+      "smt-cvc5": {
+        "unrollBound": 4
+      },
+      "smt-z3": {
+        "unrollBound": 4
+      }
+    },
+    "sat-precondition/valid/SATPrecond5": {
+      "smt-cvc5": {
+        "unrollBound": 4
+      },
+      "smt-z3": {
+        "unrollBound": 4
+      }
+    }
+  }
+}

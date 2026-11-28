@@ -1,0 +1,34 @@
+{
+  "budgets": {
+    "smt-cvc5": {
+      "rlimit": 1,
+      "unrollBound": 12
+    },
+    "smt-z3": {
+      "rlimit": 1,
+      "unrollBound": 3
+    }
+  },
+  "overrides": {
+    "verification/unchecked-invalid/Berardi1": {
+      "smt-z3": {
+        "unrollBound": 13
+      }
+    },
+    "verification/unchecked-invalid/Berardi2": {
+      "smt-z3": {
+        "unrollBound": 12
+      }
+    },
+    "verification/unchecked-invalid/BinarySearchTreeQuant": {
+      "smt-z3": {
+        "unrollBound": 5
+      }
+    },
+    "verification/unchecked-invalid/MakeFalse": {
+      "smt-z3": {
+        "unrollBound": 7
+      }
+    }
+  }
+}

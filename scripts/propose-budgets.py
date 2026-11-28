@@ -86,51 +86,56 @@ def limit(dim, need):
     return max(1.0, math.ceil(need * 4) / 4)
 
 
-def outliers(ranked, gap):
-    """The number of benchmarks at the top of `ranked` (needs in decreasing order) that need at least
-    `gap` times more than all the others: the largest such number that is at most MAX_OVERRIDES."""
-    k = 0
+def gaps(ranked, gap):
+    """The numbers of benchmarks at the top of `ranked` (needs in decreasing order) that need at least
+    `gap` times more than all the others, up to MAX_OVERRIDES, in increasing order, starting with 0."""
+    ks = [0]
     for j in range(1, min(MAX_OVERRIDES, len(ranked) - 1) + 1):
-        if ranked[j - 1][1] >= gap * ranked[j][1] and ranked[j][1] > 0:
-            k = j
-    return k
+        if ranked[j][1] > 0 and ranked[j - 1][1] >= gap * ranked[j][1]:
+            ks.append(j)
+    return ks
 
 
-def propose(per_benchmark, gap):
-    """The budget and overrides of a suite with `solver`, from the needs of each benchmark."""
-    dims = ["rlimit", "unrollBound", "terminationWork"]
+DIMS = ["rlimit", "unrollBound", "terminationWork"]
+
+
+def propose(per_solver, gap):
+    """The budget of each solver of a suite and the overrides of the suite, from what each benchmark
+    needs with each solver: {solver: {benchmark: {dim: need}}}. The overrides are at most
+    MAX_OVERRIDES benchmarks, over all the solvers."""
     ranked = {}
-    for dim in dims:
-        r = sorted(((b, n[dim]) for b, n in per_benchmark.items() if dim in n),
-                   key=lambda bn: (-bn[1], bn[0]))
-        if r:
-            ranked[dim] = r
-    ks = {dim: outliers(r, gap) for dim, r in ranked.items()}
+    for solver, per_benchmark in per_solver.items():
+        for dim in DIMS:
+            r = sorted(((b, n[dim]) for b, n in per_benchmark.items() if dim in n),
+                       key=lambda bn: (-bn[1], bn[0]))
+            if r:
+                ranked[(solver, dim)] = r
+    candidates = {key: gaps(r, gap) for key, r in ranked.items()}
+    ks = {key: c[-1] for key, c in candidates.items()}
 
     def overridden():
-        return {b for dim, k in ks.items() for b, _ in ranked[dim][:k]}
+        return {b for key, k in ks.items() for b, _ in ranked[key][:k]}
 
-    # At most MAX_OVERRIDES benchmarks, by giving up the outliers of the dimension with the most
+    # At most MAX_OVERRIDES benchmarks: give up the outliers whose limit then raises the budget the
+    # least, relative to the budget without them
     while len(overridden()) > MAX_OVERRIDES:
-        dim = max(ks, key=lambda d: ks[d])
-        ks[dim] -= 1
+        def cost(key):
+            r, k = ranked[key], ks[key]
+            fewer = max(c for c in candidates[key] if c < k)
+            return (r[fewer][1] / r[k][1], key)
+        key = min((key for key in ks if ks[key] > 0), key=cost)
+        ks[key] = max(c for c in candidates[key] if c < ks[key])
 
-    budget = {}
-    for dim, r in ranked.items():
-        rest = r[ks[dim]:]
-        if rest:
-            budget[dim] = limit(dim, rest[0][1])
+    budgets = {solver: {} for solver in per_solver}
+    for (solver, dim), r in ranked.items():
+        budgets[solver][dim] = limit(dim, r[ks[(solver, dim)]][1])
     overrides = {}
-    for b in sorted(overridden()):
-        o = {}
-        for dim, r in ranked.items():
-            if b in dict(r[:ks[dim]]):
-                needed = limit(dim, per_benchmark[b][dim])
-                if needed > budget.get(dim, 0):
-                    o[dim] = needed
-        if o:
-            overrides[b] = o
-    return budget, overrides
+    for (solver, dim), r in sorted(ranked.items()):
+        for b, need in r[:ks[(solver, dim)]]:
+            needed = limit(dim, need)
+            if needed > budgets[solver][dim]:
+                overrides.setdefault(b, {}).setdefault(solver, {})[dim] = needed
+    return budgets, overrides
 
 
 def spread(runs, solver):
@@ -162,50 +167,62 @@ def main():
     if not usages:
         sys.exit(f"No calibration results in {', '.join(args.runs)}")
 
-    budgets = defaultdict(lambda: {"budgets": {}, "overrides": {}})
+    budgets = {}
     lines = ["# Proposed budgets", "",
              f"Runs: {len(args.runs)}, margin {args.margin} on the resources and {args.unroll_margin} on the "
              f"unrollings, gap for an override {args.gap}. The needs below include the margins.", ""]
 
-    for (suite, solver), benchmarks in sorted(usages.items()):
-        if not has_rlimit(solver):
-            continue
-        per_benchmark = {}
-        inconclusive = []
-        spreads = []
-        for b, runs in sorted(benchmarks.items()):
-            merged = {}
-            for u in runs:
-                for dim, v in needs(u, solver, (args.margin, args.unroll_margin)).items():
-                    merged[dim] = max(v, merged.get(dim, v))
-            per_benchmark[b] = merged
-            if any(u["inconclusive"] > 0 for u in runs):
-                inconclusive.append((b, max(u["inconclusive"] for u in runs)))
-            for dim, s in spread(runs, solver).items():
-                spreads.append((s, dim, b))
+    suites = defaultdict(dict)
+    for (suite, solver), benchmarks in usages.items():
+        if has_rlimit(solver):
+            suites[suite][solver] = benchmarks
 
-        budget, overrides = propose(per_benchmark, args.gap)
-        budgets[suite]["budgets"][solver] = budget
-        for b, o in overrides.items():
-            budgets[suite]["overrides"].setdefault(b, {})[solver] = o
+    for suite, per_solver_runs in sorted(suites.items()):
+        per_solver = {}
+        details = {}
+        for solver, benchmarks in sorted(per_solver_runs.items()):
+            per_benchmark = {}
+            inconclusive = []
+            spreads = []
+            for b, runs in sorted(benchmarks.items()):
+                merged = {}
+                for u in runs:
+                    for dim, v in needs(u, solver, (args.margin, args.unroll_margin)).items():
+                        merged[dim] = max(v, merged.get(dim, v))
+                per_benchmark[b] = merged
+                if any(u["inconclusive"] > 0 for u in runs):
+                    inconclusive.append((b, max(u["inconclusive"] for u in runs)))
+                for dim, sp in spread(runs, solver).items():
+                    spreads.append((sp, dim, b))
+            per_solver[solver] = per_benchmark
+            details[solver] = (len(benchmarks), inconclusive, spreads)
 
-        lines.append(f"## {suite}, {solver}")
+        solver_budgets, overrides = propose(per_solver, args.gap)
+        budgets[suite] = {"budgets": solver_budgets, "overrides": overrides}
+
+        lines.append(f"## {suite}")
         lines.append("")
-        lines.append(f"{len(benchmarks)} benchmarks. Budget: `{json.dumps(budget)}`.")
-        for dim in ["rlimit", "unrollBound", "terminationWork"]:
-            top = sorted(((n[dim], b) for b, n in per_benchmark.items() if dim in n), reverse=True)[:3]
-            if top:
-                lines.append(f"- most {dim} needed: " + ", ".join(f"{b} ({v:.3g})" for v, b in top))
         if overrides:
-            lines.append("- overrides: " + ", ".join(f"{b} `{json.dumps(o)}`" for b, o in overrides.items()))
-        if inconclusive:
-            lines.append("- inconclusive within the calibration limits (not counted): " +
-                         ", ".join(f"{b} ({n})" for b, n in inconclusive))
-        if spreads:
-            spreads.sort(reverse=True)
-            lines.append("- largest spread between the runs: " +
-                         ", ".join(f"{b} {dim} ×{s:.2f}" for s, dim, b in spreads[:3]))
-        lines.append("")
+            lines.append(f"Overrides ({len(overrides)}): " +
+                         ", ".join(f"{b} `{json.dumps(o)}`" for b, o in sorted(overrides.items())))
+            lines.append("")
+        for solver, per_benchmark in sorted(per_solver.items()):
+            count, inconclusive, spreads = details[solver]
+            lines.append(f"### {solver}")
+            lines.append("")
+            lines.append(f"{count} benchmarks. Budget: `{json.dumps(solver_budgets[solver])}`.")
+            for dim in DIMS:
+                top = sorted(((n[dim], b) for b, n in per_benchmark.items() if dim in n), reverse=True)[:3]
+                if top:
+                    lines.append(f"- most {dim} needed: " + ", ".join(f"{b} ({v:.3g})" for v, b in top))
+            if inconclusive:
+                lines.append("- inconclusive within the calibration limits (not counted): " +
+                             ", ".join(f"{b} ({n})" for b, n in inconclusive))
+            if spreads:
+                spreads.sort(reverse=True)
+                lines.append("- largest spread between the runs: " +
+                             ", ".join(f"{b} {dim} ×{sp:.2f}" for sp, dim, b in spreads[:3]))
+            lines.append("")
 
     os.makedirs(args.out, exist_ok=True)
     for suite, budget in sorted(budgets.items()):

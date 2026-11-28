@@ -1,0 +1,20 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 2,
+      "unrollBound": 15
+    }
+  },
+  "overrides": {
+    "imperative/valid/TargetMutation3": {
+      "smt-z3": {
+        "rlimit": 6
+      }
+    },
+    "imperative/valid/i1251b": {
+      "smt-z3": {
+        "rlimit": 5
+      }
+    }
+  }
+}

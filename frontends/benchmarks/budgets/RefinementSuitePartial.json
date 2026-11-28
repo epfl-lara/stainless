@@ -1,0 +1,15 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 1,
+      "unrollBound": 2
+    }
+  },
+  "overrides": {
+    "refinement/valid-partial/Matrix": {
+      "smt-z3": {
+        "unrollBound": 3
+      }
+    }
+  }
+}
