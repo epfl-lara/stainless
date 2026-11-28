@@ -1665,10 +1665,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     * The quantifiers and choices over the values of the sort are rejected by Inox, as for sort invariants (see
     * `inox.ast.Definitions.ensureStratifiedInvariant`).
     *
+    * The synthetic functions are trusted, as they are elsewhere: the instance test of a covariant list is recursive,
+    * and it depends on each class that some list holds, including one that has a list as a field.
+    *
     * `calling` holds the functions whose bodies are being checked, so that recursion is rejected.
     */
   def onlyInspects(e: Expr, sortId: Identifier, calling: Set[Identifier] = Set.empty): Boolean = {
-    def overSort(id: Identifier): Boolean = lookupFunction(id).isDefined && dependencies(id).contains(sortId)
+    def overSort(id: Identifier): Boolean =
+      lookupFunction(id).exists(!_.flags.contains(Synthetic)) && dependencies(id).contains(sortId)
 
     !exprOps.exists {
       case ADT(id, _, _) => getConstructor(id).sort == sortId
@@ -1698,7 +1702,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
       val deps = dependencies(sort.id)
 
-      deps.find(fid => lookupFunction(fid).exists(fd => dependencies(fid).contains(sort.id) && !onlyInspects(fd, sort.id))) match {
+      deps.find(fid => lookupFunction(fid).exists { fd =>
+        !fd.flags.contains(Synthetic) && dependencies(fid).contains(sort.id) && !onlyInspects(fd, sort.id)
+      }) match {
         case Some(fid) =>
           reporter.fatalError(sort.getPos, s"An ADT (${sort.id.asString}), and a function (${fid.asString}) cannot be mutually recursive")
         case None => ()
