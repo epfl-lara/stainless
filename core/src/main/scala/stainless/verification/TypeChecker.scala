@@ -1579,6 +1579,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     (measureType, (trArgs ++ trPre ++ trPreSat.getOrElse(TyperResult.valid) ++ trMeasure ++ trBody).root(OKFunction(id)))
   }
 
+  private val measureTypeParameter = TypeParameter(FreshIdentifier("T"), Seq())
+
+  /** The type of a measure without refinements, and with the type parameters of its function erased. The
+   *  measures of mutually recursive functions over the same sorts can have the type parameters of their own
+   *  function, which calls instantiate. */
+  private def measureShape(tpe: Type): Type =
+    typeOps.postMap { case _: TypeParameter => Some(measureTypeParameter) case _ => None }(tpe.getType)
+
   def checkType(fids: Seq[Identifier]): Seq[StainlessVC] = {
     val checkedFunctions = fids.map(fid => fid -> checkType(fid))
 
@@ -1594,7 +1602,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             checkedFunctions.find { case (id2, (measureType2, _)) =>
               dependencies(id).contains(id2) &&
               dependencies(id2).contains(id) &&
-              measureType2.map(_.getType) != measureType.map(_.getType) // type without refinements
+              measureType2.map(measureShape) != measureType.map(measureShape)
             } match {
               case None => ()
               case Some((id2, (None, _))) =>
