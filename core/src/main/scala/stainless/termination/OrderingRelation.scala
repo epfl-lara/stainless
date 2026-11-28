@@ -9,6 +9,9 @@ trait OrderingRelation extends SolverProvider {
 
   val description: String
 
+  /** A few words for [[description]], as reports show it. */
+  def shortDescription: String = description
+
   /** Strictly decreasing: args1 < args2 */
   def lessThan(args1: Seq[Expr], args2: Seq[Expr]): Expr
 
@@ -24,6 +27,7 @@ trait SumOrdering extends OrderingRelation { self: StructuralSize =>
   import checker.program.symbols.{given, _}
 
   val description = "comparing sum of argument sizes"
+  override def shortDescription = "sum"
 
   def lessThan(args1: Seq[Expr], args2: Seq[Expr]): Expr = {
     LessThan(self.fullSize(tupleWrap(args1)), self.fullSize(tupleWrap(args2)))
@@ -41,6 +45,7 @@ trait LexicographicOrdering extends OrderingRelation { self: StructuralSize =>
   import checker.program.symbols.{given, _}
 
   val description = "comparing argument lists lexicographically"
+  override def shortDescription = "lexicographic"
 
   def lessThan(args1: Seq[Expr], args2: Seq[Expr]): Expr = {
     lexicographicallySmaller(args1, args2, strict = true, sizeOfOneExpr = e => self.fullSize(e))
@@ -62,6 +67,7 @@ trait BVOrdering extends OrderingRelation { self: StructuralSize =>
   import checker.program.symbols.{given, _}
 
   val description = "comparing bitvector arguments lexicographically"
+  override def shortDescription = "bitvector"
 
   def bvSize(e: Expr): Expr = FunctionInvocation(bvAbs(e.getType.asInstanceOf[BVType]).id, Seq(), Seq(e))
 
