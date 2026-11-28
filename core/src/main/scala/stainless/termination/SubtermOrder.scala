@@ -88,7 +88,8 @@ trait SubtermOrder { self =>
 
     val root = inlined(current)
     selections(inlined(callee)).collect {
-      case (r, `sortType`, tests) if tests.nonEmpty && (r == root || (otherRoots && r.isInstanceOf[Variable])) =>
+      case (r, `sortType`, tests) if tests.nonEmpty && (r == root ||
+          (otherRoots && r.isInstanceOf[Variable] && unrefined(r.getType) == unrefined(root.getType))) =>
         implies(andJoin(casts.toSeq.distinct),
           andJoin((if (r == root) Seq() else Seq(Equals(r, root).copiedFrom(callee))) ++ tests))
     }

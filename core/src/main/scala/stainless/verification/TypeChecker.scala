@@ -287,21 +287,35 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings, pos)
     case TupleType(tps) =>
       orJoin(tps.indices.map { i =>
-        andJoin((0 until i).map(j => Equals(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
+        andJoin((0 until i).map(j => same(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
           decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings, pos))
       })
     // A value doesn't decrease when it is passed unchanged, as the earlier components of lexicographic measures
     case _: ADTType if subterms.inlined(callee, bindings) == subterms.inlined(current, bindings) => BooleanLiteral(false)
     case adt: ADTType =>
       subterms.subterm(adt, callee, current, bindings, otherRoots = true).getOrElse {
-        val sizeId = sizeFunctions.getOrElse(adt.id,
-          context.reporter.fatalError(current.getPos, s"No size function for measures of type ${adt.asString}"))
         context.reporter.debug(pos, s"Measure of type ${adt.asString} is not a subterm of the current one, comparing by size")(
           using termination.DebugSectionMeasureInference)
-        LessThan(FunctionInvocation(sizeId, adt.tps, Seq(callee)), FunctionInvocation(sizeId, adt.tps, Seq(current)))
+        LessThan(size(callee), size(current))
       }
     case _ => lessThan(tpe, callee, current)
   }).setPos(callee)
+
+  /** Whether the earlier component `callee` of a lexicographic measure is the same as `current`. Through
+   *  polymorphic recursion, values of a sort can have different type arguments, and their sizes are then
+   *  compared instead, which is the same order. */
+  private def same(callee: Expr, current: Expr): Expr = (unrefined(callee.getType), unrefined(current.getType)) match {
+    case (t1: ADTType, t2: ADTType) if t1 != t2 => Equals(size(callee), size(current))
+    case _ => Equals(callee, current)
+  }
+
+  /** The size of a value of a sort, with the type arguments of its own type */
+  private def size(e: Expr): Expr = {
+    val ADTType(id, tps) = unrefined(e.getType): @unchecked
+    val sizeId = sizeFunctions.getOrElse(id,
+      context.reporter.fatalError(e.getPos, s"No size function for measures of type ${e.getType.asString}"))
+    FunctionInvocation(sizeId, tps, Seq(e)).setPos(e)
+  }
 
   private val subterms = termination.SubtermOrder(trees)
 
