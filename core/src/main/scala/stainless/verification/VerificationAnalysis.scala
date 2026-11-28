@@ -25,7 +25,7 @@ trait VerificationAnalysis extends AbstractAnalysis {
     val smtFileId = vr.smtLibFileId
     VerificationReport.Record(vc.fid, vc.getPos, time, status, vr.solverName, vc.kind.name, derivedFrom = source, smtId = smtFileId,
       resources = vr.resources.perCheck, resourceUsage = vr.resources.usage,
-      unrollings = vr.resources.maxUnrollings)
+      unrollings = vr.resources.unrollings)
   }
 
   override val name = VerificationComponent.name

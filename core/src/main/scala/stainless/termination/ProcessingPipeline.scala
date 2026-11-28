@@ -56,7 +56,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
       val usage = solver.resourceUsage
       synchronized {
         val all = queryUsage ++ usage
-        queryUsage = inox.solvers.ResourceUsage(all.usage.toSeq, all.maxUnrollings.toSeq)
+        queryUsage = inox.solvers.ResourceUsage(all.usage.toSeq, all.unrollings.toSeq)
       }
     }
 

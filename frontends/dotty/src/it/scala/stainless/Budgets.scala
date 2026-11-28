@@ -152,7 +152,7 @@ object Calibration:
         resources = counted.flatMap(_.resourceUsage).maxOption,
         unrollings = counted.flatMap(_.unrollings).maxOption,
         terminationResources = queries.usage,
-        terminationUnrollings = queries.maxUnrollings)
+        terminationUnrollings = queries.unrollings)
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
