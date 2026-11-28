@@ -3,14 +3,12 @@
 package stainless
 package termination
 
-import scala.annotation.tailrec
-
 /** Finds structural measures: parameters of each function of the problem, of the same sorts for all
- *  functions, that decrease lexicographically by the subterm order (see [[SubtermOrder]]) in every call
- *  between these functions: the callee's parameter is a subterm of the caller's for some component, and
- *  the same value for the components before it. These measures are the parameters themselves, which the
- *  type checker compares by the subterm order instead of the size of their sort. A single function whose
- *  recursive calls pass subtrees of a parameter otherwise gets the size of this parameter as measure. */
+ *  functions, that decrease lexicographically in every call between these functions: the callee's
+ *  parameter is selected from the caller's for some component, and is the same value for the components
+ *  before it. These measures are the parameters themselves. The type checker compares them by the subterm
+ *  order (see [[SubtermOrder]]) where the selections only go through fields of the sort's own type, and
+ *  by the size of their sort otherwise, so measures that need only the subterm order are preferred. */
 class StructuralProcessor(override val checker: ProcessingPipeline)
                          // Alias for checker, as we cannot use it to define ordering
                          (override val chker: checker.type)
@@ -36,23 +34,26 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
   /** The number of choices of parameters that we try for a problem */
   private val maxChoices = 256
 
-  private def isSubtreeOf(expr: Expr, v: Variable): Boolean = {
-    @tailrec
-    def rec(e: Expr, fst: Boolean): Boolean = e match {
-      case v2: Variable if v == v2 => !fst
-      case ADTSelector(cc, _)      => rec(cc, false)
-      case Annotated(e, _)         => rec(e, fst)
-      case _                       => false
-    }
-    rec(expr, true)
-  }
-
   /** The longest lexicographic measures that we try */
   private val maxComponents = 3
 
-  /** Parameters of each function, of the same sorts, which decrease lexicographically by the subterm order
-   *  in every call: some parameter decreases while the ones before it are passed unchanged */
-  private def structuralMeasures(fds: Seq[FunDef], calls: Seq[Relation]): Option[Map[FunDef, Seq[Variable]]] = {
+  /** Whether `arg` is selected from `current` through fields of any type, with the values of `bindings` */
+  private def selectedFrom(arg: Expr, current: Expr, bindings: Map[Variable, Expr]): Boolean = {
+    val root = subterms.inlined(current, bindings)
+    def rec(e: Expr): Boolean = e match {
+      case ADTSelector(b, _) =>
+        val base = subterms.inlined(b, bindings)
+        base == root || rec(base)
+      case _ => false
+    }
+    rec(subterms.inlined(arg, bindings))
+  }
+
+  /** Parameters of each function, of the same sorts, which decrease lexicographically in every call: some
+   *  parameter decreases while the ones before it are passed unchanged. With `subtermsOnly`, they decrease
+   *  by the subterm order, and otherwise they may be selected through any fields. */
+  private def structuralMeasures(fds: Seq[FunDef], calls: Seq[Relation], subtermsOnly: Boolean)
+                                : Option[Map[FunDef, Seq[Variable]]] = {
     type Choice = Map[FunDef, Seq[(Variable, ADTType)]]
 
     def adtParams(fd: FunDef): Seq[(Variable, ADTType)] = fd.params.map(_.toVariable).flatMap { v =>
@@ -80,7 +81,8 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
             subterms.inlined(arg, bindings) == subterms.inlined(current, bindings)
           } && {
             val (current, tpe, arg) = components(i)
-            subterms.subterm(tpe, arg, current, bindings, otherRoots = false).isDefined
+            if (subtermsOnly) subterms.subterm(tpe, arg, current, bindings, otherRoots = false).isDefined
+            else selectedFrom(arg, current, bindings)
           }
         }
     }
@@ -102,7 +104,7 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
     }.nextOption()
   }
 
-  def run(problem: Problem) = timers.termination.processors.recursion.run {
+  def run(problem: Problem) = timers.termination.processors.structural.run {
     val fds = problem.funDefs
     val relations = fds.flatMap(getRelations)
     val (calls, others) = relations.partition {
@@ -123,35 +125,13 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
       None
     } else if (calls.isEmpty) {
       cleared(fds.map(_ -> None).toMap)
-    } else (
+    } else if (fds.exists(_.measure.isDefined)) {
       // The measures of a problem must have the same type, so a measure given by the user rules them out
-      if (fds.exists(_.measure.isDefined)) None else structuralMeasures(fds, calls)
-    ) match {
-      case Some(measures) =>
-        cleared(measures.view.mapValues(params => Some(tupleWrap(params))).toMap)
-
-      case None if fds.size == 1 =>
-        val funDef = fds.head
-        // The measure is the size of a parameter of which every recursive call passes a subtree, which
-        // also covers subtrees through fields of other sorts
-        funDef.params.find { arg =>
-          calls.forall {
-            case Relation(_, path, FunctionInvocation(_, _, args), _) =>
-              args(funDef.params.indexOf(arg)) match {
-                // handle case class deconstruction in match expression!
-                case v: Variable =>
-                  path.bindings.exists {
-                    case (vd, ccs) if vd.toVariable == v => isSubtreeOf(ccs, arg.toVariable)
-                    case _                               => false
-                  }
-                case expr =>
-                  isSubtreeOf(expr, arg.toVariable)
-              }
-          }
-        }.flatMap(p => cleared(Map(funDef -> Some(ordering.measure(Seq(p.toVariable))))))
-
-      case None =>
-        None
+      None
+    } else {
+      structuralMeasures(fds, calls, subtermsOnly = true)
+        .orElse(structuralMeasures(fds, calls, subtermsOnly = false))
+        .flatMap(measures => cleared(measures.view.mapValues(params => Some(tupleWrap(params))).toMap))
     }
   }
 }
