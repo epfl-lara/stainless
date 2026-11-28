@@ -575,6 +575,35 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
       res
     }
 
+    private def checkTypeTest(tree: tpd.Tree, from: Type, to: Type)(using DottyContext): Unit = {
+      val why = TypeTestsCasts.whyUncheckable(from, to, tree.span, trustTypeApplication = false)
+      if (why.nonEmpty)
+        reportError(tree.sourcePos, s"The type test for ${to.show} cannot be checked at runtime because $why.")
+    }
+
+    /** Reports the type tests of `pat`, which matches values of type `scrutinee`, that the JVM can't check. */
+    private def checkPatternTypeTests(pat: tpd.Tree, scrutinee: Type)(using ctx: DottyContext): Unit = pat match {
+      case Typed(inner, tpt) =>
+        checkTypeTest(pat, scrutinee, tpt.tpe)
+        checkPatternTypeTests(inner, tpt.tpe)
+      case Bind(_, body) => checkPatternTypeTests(body, scrutinee)
+      case Alternative(pats) => pats.foreach(checkPatternTypeTests(_, scrutinee))
+      case UnApply(fun, _, pats) =>
+        // the types of the values that the subpatterns match: the fields of a case class, or what an
+        // extractor returns in an `Option`
+        val result = fun.tpe.widen.finalResultType
+        val fields = typer.Applications.productSelectorTypes(result, pat.srcPos)
+        val optionArgs = result.baseType(defn.OptionClass) match {
+          case AppliedType(_, List(arg)) =>
+            if (pats.size == 1) List(arg) else typer.Applications.productSelectorTypes(arg, pat.srcPos)
+          case _ => Nil
+        }
+        val types = if (fields.size == pats.size) fields else if (optionArgs.size == pats.size) optionArgs else Nil
+        // a subpattern whose scrutinee type is unknown is checked against its own type, which skips its test
+        for ((p, i) <- pats.zipWithIndex) checkPatternTypeTests(p, types.lift(i).getOrElse(p.tpe.widen))
+      case _ => ()
+    }
+
     override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
       val sym = tree.symbol
       if (sym.exists) {
@@ -667,9 +696,12 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
         // A type test that the JVM cannot do, on a type parameter or on the type arguments of a class, is erased:
         // its result at runtime is not the one Stainless reasons about. These are the tests scalac warns about.
         case TypeApply(Select(expr, _), List(tpt)) if sym == defn.Any_isInstanceOf =>
-          val why = TypeTestsCasts.whyUncheckable(expr.tpe, tpt.tpe, tree.span, trustTypeApplication = false)
-          if (why.nonEmpty)
-            reportError(tree.sourcePos, s"The type test for ${tpt.tpe.show} cannot be checked at runtime because $why.")
+          checkTypeTest(tree, expr.tpe, tpt.tpe)
+          traverseChildren(tree)
+
+        // The same holds of the type tests of patterns, which scalac also warns about
+        case Match(selector, cases) =>
+          for (cd <- cases) checkPatternTypeTests(cd.pat, selector.tpe.widen)
           traverseChildren(tree)
 
         case Apply(fun, args) if BigInt_ApplyMethods(sym) =>
