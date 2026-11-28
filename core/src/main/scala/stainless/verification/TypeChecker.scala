@@ -283,12 +283,12 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   /** The condition under which the measure `callee` of a call is smaller than the current measure, with
    *  the values that the path binds to variables. Values of a sort are compared by the subterm order when
    *  `callee` is selected from `current` (see [[termination.SubtermOrder]]), and by their size otherwise. */
-  private def decreases(tpe: Type, callee: Expr, current: Expr, bindings: Map[Variable, Expr]): Expr = (tpe match {
-    case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings)
+  private def decreases(tpe: Type, callee: Expr, current: Expr, bindings: Map[Variable, Expr], pos: Position): Expr = (tpe match {
+    case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings, pos)
     case TupleType(tps) =>
       orJoin(tps.indices.map { i =>
         andJoin((0 until i).map(j => Equals(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
-          decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings))
+          decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings, pos))
       })
     // A value doesn't decrease when it is passed unchanged, as the earlier components of lexicographic measures
     case _: ADTType if subterms.inlined(callee, bindings) == subterms.inlined(current, bindings) => BooleanLiteral(false)
@@ -296,6 +296,8 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       subterms.subterm(adt, callee, current, bindings, otherRoots = true).getOrElse {
         val sizeId = sizeFunctions.getOrElse(adt.id,
           context.reporter.fatalError(current.getPos, s"No size function for measures of type ${adt.asString}"))
+        context.reporter.debug(pos, s"Measure of type ${adt.asString} is not a subterm of the current one, comparing by size")(
+          using termination.DebugSectionMeasureInference)
         LessThan(FunctionInvocation(sizeId, adt.tps, Seq(callee)), FunctionInvocation(sizeId, adt.tps, Seq(current)))
       }
     case _ => lessThan(tpe, callee, current)
@@ -966,7 +968,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
               tc.withVCKind(VCKind.MeasureDecreases).setPos(e),
               decreases(tc.measureType.get, calleeMeasureValue, currentMeasure, tc.termVariables.collect {
                 case LetEquality(v, value) => v -> value
-              }.toMap)
+              }.toMap, e.getPos)
             )
           } else {
             TyperResult.valid
