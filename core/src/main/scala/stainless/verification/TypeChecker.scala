@@ -276,6 +276,49 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
    * ==================================== */
 
 
+  /** The size function of each sort, introduced by measure inference */
+  private lazy val sizeFunctions: Map[Identifier, Identifier] =
+    functions.values.flatMap(fd => fd.flags.collectFirst { case SizeOf(sort) => sort -> fd.id }).toMap
+
+  /** The condition under which the measure `callee` of a call is smaller than the current measure, with
+   *  the values that the path binds to variables. Values of a sort are compared by the subterm order when
+   *  `callee` is selected from `current` (see [[termination.SubtermOrder]]), and by their size otherwise. */
+  private def decreases(tpe: Type, callee: Expr, current: Expr, bindings: Map[Variable, Expr], pos: Position): Expr = (tpe match {
+    case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings, pos)
+    case TupleType(tps) =>
+      orJoin(tps.indices.map { i =>
+        andJoin((0 until i).map(j => same(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
+          decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings, pos))
+      })
+    // A value doesn't decrease when it is passed unchanged, as the earlier components of lexicographic measures
+    case _: ADTType if subterms.inlined(callee, bindings) == subterms.inlined(current, bindings) => BooleanLiteral(false)
+    case adt: ADTType =>
+      subterms.subterm(adt, callee, current, bindings, otherRoots = true).getOrElse {
+        context.reporter.debug(pos, s"Measure of type ${adt.asString} is not a subterm of the current one, comparing by size")(
+          using termination.DebugSectionMeasureInference)
+        LessThan(size(callee), size(current))
+      }
+    case _ => lessThan(tpe, callee, current)
+  }).setPos(callee)
+
+  /** Whether the earlier component `callee` of a lexicographic measure is the same as `current`. Through
+   *  polymorphic recursion, values of a sort can have different type arguments, and their sizes are then
+   *  compared instead, which is the same order. */
+  private def same(callee: Expr, current: Expr): Expr = (unrefined(callee.getType), unrefined(current.getType)) match {
+    case (t1: ADTType, t2: ADTType) if t1 != t2 => Equals(size(callee), size(current))
+    case _ => Equals(callee, current)
+  }
+
+  /** The size of a value of a sort, with the type arguments of its own type */
+  private def size(e: Expr): Expr = {
+    val ADTType(id, tps) = unrefined(e.getType): @unchecked
+    val sizeId = sizeFunctions.getOrElse(id,
+      context.reporter.fatalError(e.getPos, s"No size function for measures of type ${e.getType.asString}"))
+    FunctionInvocation(sizeId, tps, Seq(e)).setPos(e)
+  }
+
+  private val subterms = termination.SubtermOrder(trees)
+
   def checkTypes(tc: TypingContext, exprs: Seq[Expr], types: Seq[Type]): TyperResult = {
     exprs.zip(types).foldLeft(TyperResult.valid){
       case (tr, (e, tpe)) => tr ++ checkType(tc, e, tpe)
@@ -937,7 +980,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             val calleeMeasureValue = freshLets(calleeTfd.params, args, calleeMeasure)
             buildVC(
               tc.withVCKind(VCKind.MeasureDecreases).setPos(e),
-              lessThan(tc.measureType.get, calleeMeasureValue, currentMeasure)
+              decreases(tc.measureType.get, calleeMeasureValue, currentMeasure, tc.termVariables.collect {
+                case LetEquality(v, value) => v -> value
+              }.toMap, e.getPos)
             )
           } else {
             TyperResult.valid
@@ -1514,10 +1559,11 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       (if (measureOpt.isDefined) {
         val measure = measureOpt.get
         val (measureType, trMeasureType) = inferType(tcWithPre, measure)
-        val trMeasurePos = buildVC(
-          tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure),
-          positive(measureType, measure)
-        )
+        // Measures of ADT type are positive by construction
+        val trMeasurePos = positive(measureType, measure) match {
+          case BooleanLiteral(true) => TyperResult.valid
+          case pos => buildVC(tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure), pos)
+        }
 
         (Some(measureType), trMeasureType ++ trMeasurePos)
       } else {
@@ -1547,6 +1593,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     (measureType, (trArgs ++ trPre ++ trPreSat.getOrElse(TyperResult.valid) ++ trMeasure ++ trBody).root(OKFunction(id)))
   }
 
+  private val measureTypeParameter = TypeParameter(FreshIdentifier("T"), Seq())
+
+  /** The type of a measure without refinements, and with the type parameters of its function erased. The
+   *  measures of mutually recursive functions over the same sorts can have the type parameters of their own
+   *  function, which calls instantiate. */
+  private def measureShape(tpe: Type): Type =
+    typeOps.postMap { case _: TypeParameter => Some(measureTypeParameter) case _ => None }(tpe.getType)
+
   def checkType(fids: Seq[Identifier]): Seq[StainlessVC] = {
     val checkedFunctions = fids.map(fid => fid -> checkType(fid))
 
@@ -1562,7 +1616,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             checkedFunctions.find { case (id2, (measureType2, _)) =>
               dependencies(id).contains(id2) &&
               dependencies(id2).contains(id) &&
-              measureType2.map(_.getType) != measureType.map(_.getType) // type without refinements
+              measureType2.map(measureShape) != measureType.map(measureShape)
             } match {
               case None => ()
               case Some((id2, (None, _))) =>

@@ -18,13 +18,13 @@ class MeasureInferenceSummarySuite extends AnyFunSuite with InputUtils {
        |import stainless.collection._
        |
        |object Test {
-       |  // A measure on the list, by the recursion processor
+       |  // A measure on the list, by the structural processor
        |  def length(l: List[BigInt]): BigInt = l match {
        |    case Cons(_, t) => 1 + length(t)
        |    case Nil() => BigInt(0)
        |  }
        |
-       |  // Mutually recursive: two measures, by a relation processor (the recursion processor takes single functions)
+       |  // Mutually recursive: two measures, by the structural processor
        |  def even(l: List[BigInt]): Boolean = l match {
        |    case Cons(_, t) => odd(t)
        |    case Nil() => true
@@ -62,8 +62,8 @@ class MeasureInferenceSummarySuite extends AnyFunSuite with InputUtils {
     given inox.Context = stainless.TestContext.empty
     val actual = inferred(extract)
     assert(actual == Map(
-      "recursion" -> Set("length"),
-      "relation (sum)" -> Set("even", "odd", "countdown"),
+      "structural" -> Set("length", "even", "odd"),
+      "relation (sum)" -> Set("countdown"),
     ), actual)
   }
 
@@ -77,7 +77,7 @@ class MeasureInferenceSummarySuite extends AnyFunSuite with InputUtils {
     val base = stainless.TestContext.empty
     given ctx: inox.Context = inox.Context(reporter, base.interruptManager, base.options + inox.optNoColors(true), base.timers)
     new VerificationReport(Seq.empty, Set.empty, extract).emit(ctx)
-    assert(reporter.infos.exists(_.contains("measures inferred: 4 (recursion: 1, relation (sum): 3)")), reporter.infos.mkString("\n"))
+    assert(reporter.infos.exists(_.contains("measures inferred: 4 (relation (sum): 1, structural: 3)")), reporter.infos.mkString("\n"))
   }
 
   private class CapturingReporter extends inox.DefaultReporter(Set()) {
