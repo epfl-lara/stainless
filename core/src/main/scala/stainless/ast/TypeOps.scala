@@ -83,7 +83,8 @@ trait TypeOps extends inox.ast.TypeOps {
             .collectFirst { case IsUnapply(isEmpty, get) => (isEmpty, get) }
             .exists { case (isEmpty, get) =>
               unapplyAccessorResultType(isEmpty, unapp.returnType).exists(isSubtypeOf(_, BooleanType())) &&
-              unapplyAccessorResultType(get, unapp.returnType).exists {
+              // As the field types of class patterns, the result type is erased (e.g. of the path-dependent types of xlang)
+              unapplyAccessorResultType(get, unapp.returnType).map(_.getType).exists {
                 case TupleType(tps) =>
                   tps.size == subs.size &&
                   ((tps zip subs) forall patternIsTyped.tupled)

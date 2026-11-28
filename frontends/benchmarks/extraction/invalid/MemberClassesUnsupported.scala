@@ -1,7 +1,9 @@
 object MemberClassesUnsupported {
 
-  trait WithObject {
-    object Inner
+  trait WithCaseObject {
+    case object Inner {
+      case class InMemberCaseObject()
+    }
   }
 
   case object Obj {
@@ -11,6 +13,7 @@ object MemberClassesUnsupported {
   // Case classes compare structurally, while outer instances are compared by reference
   case class CaseOuter() {
     case class CaseInner()
+    object CaseInnerObject
   }
 
   def local: BigInt = {
