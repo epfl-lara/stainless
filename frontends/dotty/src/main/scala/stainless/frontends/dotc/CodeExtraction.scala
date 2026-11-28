@@ -364,10 +364,11 @@ class CodeExtraction(inoxCtx: inox.Context,
         subs :+= obj
         allClasses ++= newClasses
 
-        // Handling of default arguments
+        // Handling of default arguments (those of member classes are methods of their companion, see `extractClass`)
         val newFunctions = newFunctions0.flatMap { fd =>
           if (fd.id.name.startsWith("<init>$default$") &&
-            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit])) {
+            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit]) &&
+            !fd.flags.exists(_.isInstanceOf[xt.IsMethodOf])) {
             val correspondingClassName = td.name.toTermName.underlying.toString
             val cdOpt = allClasses.find(_.id.name == correspondingClassName)
             // We may not find the corresponding class. This can happen for @ignored classes having default argument
@@ -701,9 +702,15 @@ class CodeExtraction(inoxCtx: inox.Context,
         memberTypeDefs ++= mtds
 
       // The companion objects of member case classes: their `apply` and `unapply` are extracted as
-      // constructors and patterns of the member case classes
+      // constructors and patterns of the member case classes. Those that hold the default arguments of
+      // the constructor are extracted as member objects, as calls refer to these defaults through them.
       case t if (t.symbol `is` Module) && (t.symbol `is` Synthetic) && !(t.symbol `is` Case) &&
-                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) =>
+                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) &&
+                !(t match {
+                  // `<init>$default$N`, the default arguments of the constructor
+                  case td: tpd.TypeDef => td.rhs.asInstanceOf[tpd.Template].body.exists(d => d.symbol.name.toString.startsWith("$lessinit$greater$default$"))
+                  case _ => false
+                }) =>
         // ignore
 
       // Member objects (case objects are matched as classes above)

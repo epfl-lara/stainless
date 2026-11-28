@@ -15,6 +15,14 @@ object MemberObjectsExtractors {
       def fresh(id: BigInt, name: String = "x"): Var = Var(id, name)
     }
 
+    // Default arguments of constructors, with and without a companion written by the user
+    case class Options(indent: BigInt = 0, unique: Boolean = false)
+    object Options {
+      def unique: Options = Options(unique = true)
+    }
+    case class Pos(line: BigInt = 1)
+    final def start: Pos = Pos()
+
     // A recursive extractor
     object Conjuncts {
       def unapply(e: Expr): Option[BigInt] = {
@@ -60,5 +68,8 @@ object MemberObjectsExtractors {
     assert(t.conjuncts(t.And(x, t.And(y, x))) == 3)
     assert(t.Neg(t.Neg(x)) == x)
     assert(t.positive(t.Not(t.Not(y))) == y)
+    assert(t.Options().indent == 0)
+    assert(t.Options.unique.unique)
+    assert(t.start.line == 1 && t.Pos(2).line == 2)
   }
 }
