@@ -51,6 +51,9 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
 
   protected val processors: List[Processor { val checker: self.type }]
 
+  override def processorShortName(reason: String): String =
+    processors.find(_.name == reason).map(_.shortName).getOrElse(reason)
+
   private lazy val processorArray: Array[Processor { val checker: self.type }] = {
     assert(processors.nonEmpty)
     processors.toArray

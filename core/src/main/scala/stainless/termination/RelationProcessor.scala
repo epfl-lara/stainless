@@ -13,6 +13,8 @@ class RelationProcessor(override val checker: ProcessingPipeline)
                        })
   extends OrderingProcessor("Relation Processor " + ordering.description, checker, ordering) {
 
+  override def shortName: String = s"relation (${ordering.shortDescription})"
+
   def this(chker: ProcessingPipeline,
            ordering: OrderingRelation & Strengthener & RelationBuilder {
              val checker: chker.type
