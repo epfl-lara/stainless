@@ -13,18 +13,100 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  previous:
+    name: Look for a passing PR run
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run-id: ${{ steps.lookup.outputs.run-id }}
+    steps:
+    - id: lookup
+      name: Match the merged PR and tested tree
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        repo="repos/$GITHUB_REPOSITORY"
+        pr=$(gh api --paginate "$repo/commits/$GITHUB_SHA/pulls" |
+          jq -cs --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            [.[][] | select(.merged_at != null and .merge_commit_sha == $sha
+              and .base.ref == "main" and .base.repo.full_name == $repo
+              and .head.repo.id != null) | {number, head_sha: .head.sha, head_repo_id: .head.repo.id}]
+            | if length == 1 then .[0] else empty end')
+        [[ -n "$pr" ]] || exit 0
+
+        number=$(jq -er '.number' <<< "$pr")
+        tree=$(gh api "$repo/git/commits/$GITHUB_SHA" --jq '.tree.sha')
+        [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || exit 1
+        artifact="stainless-ci-passed-pr-$number-$tree"
+        runs=$(gh api --method GET --paginate "$repo/actions/artifacts" -f name="$artifact" \
+          --jq '.artifacts[] | select(.expired == false) | .workflow_run.id // empty')
+        [[ -n "$runs" ]] || exit 0
+
+        # GitHub can leave pull_requests empty on runs for fork PRs. In that
+        # case, match the PR artifact name and the run's head repository and SHA.
+        workflow=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY/"}
+        while IFS= read -r run; do
+          match=$(gh api "$repo/actions/runs/$run" |
+            jq -r --argjson pr "$pr" --arg workflow "${workflow%@*}" '
+              select((.path | split("@")[0]) == $workflow and .event == "pull_request"
+                and .status == "completed" and .conclusion == "success"
+                and .head_sha == $pr.head_sha and .head_repository.id == $pr.head_repo_id
+                and ((.pull_requests | length) == 0
+                  or any(.pull_requests[]; .number == $pr.number))) | .id // empty')
+          if [[ -n "$match" ]]; then
+            echo "run-id=$match" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        done <<< "$runs"
+
   tests:
+    needs: previous
+    if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
     uses: ./.github/workflows/stainless-tests.yml
 
-  # The check that branch protection requires, named as the single job that
-  # ran the tests before, so that splitting the tests needs no change to the
-  # settings. It passes only when the build and every shard passed.
+  # Preserve the check required by branch protection. Require a fresh pass or
+  # a passing PR run verified for the tree that reached main.
   status:
     name: tests (JDK 25)
-    needs: tests
+    needs: [previous, tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-    - run: '[ "$RESULT" = success ] || { echo "The tests ended with: $RESULT"; exit 1; }'
+    - name: Report the test result
       env:
         RESULT: ${{ needs.tests.result }}
+        LOOKUP_RESULT: ${{ needs.previous.result }}
+        REUSED_RUN: ${{ needs.previous.outputs.run-id }}
+      run: |
+        if [[ "$RESULT" == skipped && "$LOOKUP_RESULT" == success && -n "$REUSED_RUN" ]]; then
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
+          echo "Reused the successful PR run at $url for the same Git tree."
+          printf 'Reused [PR CI run %s](%s) for the same Git tree.\n' "$REUSED_RUN" "$url" >> "$GITHUB_STEP_SUMMARY"
+        elif [[ "$RESULT" != success ]]; then
+          echo "The tests ended with: $RESULT"
+          exit 1
+        fi
+    - name: Record the tree tested by the PR
+      id: record
+      if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.tests.outputs.stainless-tree != ''
+      continue-on-error: true
+      env:
+        TREE: ${{ needs.tests.outputs.stainless-tree }}
+      run: printf '%s\n' "$TREE" > "$RUNNER_TEMP/stainless-ci-passed-tree"
+    - name: Upload the passing PR record
+      if: steps.record.outcome == 'success'
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-ci-passed-pr-${{ github.event.pull_request.number }}-${{ needs.tests.outputs.stainless-tree }}
+        path: ${{ runner.temp }}/stainless-ci-passed-tree
+        retention-days: 30
+        overwrite: true
+        if-no-files-found: error
