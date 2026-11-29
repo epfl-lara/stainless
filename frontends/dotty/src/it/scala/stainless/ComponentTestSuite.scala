@@ -70,6 +70,8 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
       (unit, file) <- lp.unitsWithFile
       if unit.isMain
       name = unit.id.name
+      // All the files are loaded, as benchmarks can use each other's definitions.
+      if Sharded.keeps(s"$dir/$name")
     } {
       test(s"$dir/$name", ctx => filter(ctx, s"$dir/$name")) { testCtx ?=>
         budgeted(s"$dir/$name", testCtx.options) { extra =>
@@ -120,7 +122,7 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   // Note: Scala files that are not kept will not even be loaded and extracted.
   def loadProgramsWithResource[R](dir: String, recursive: Boolean = false, keepOnly: String => Boolean = _ => true)
                                  (mkResource: LoadedPrograms => R): LoadedProgramsWithResource[R] = {
-    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f) && Sharded.keeps(File(f).getName), recursive).toList
+    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f), recursive).toList
     val ctx: inox.Context = inox.TestContext.empty
     import ctx.given
 

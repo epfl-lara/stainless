@@ -9,9 +9,10 @@ import scala.util.hashing.MurmurHash3
   * so the shards split every suite, new ones and new benchmarks included, without a list
   * to maintain. Without the property, a suite runs all its tests.
   *
-  * The suites that load their benchmarks with `ComponentTestSuite.loadPrograms` or
-  * `ConfigurableTests` don't mix this trait in: they load only the benchmarks of their shard,
-  * keyed by file or directory, so that each shard extracts only its own.
+  * The suites built on `ComponentTestSuite.testAll` or `ConfigurableTests` don't mix this trait
+  * in: they register only the benchmarks of their shard, keyed by benchmark, with all its
+  * configurations. `testAll` still loads every file, as benchmarks can use each other's
+  * definitions.
   */
 trait Sharded extends Suite {
   override def testNames: Set[String] = super.testNames.filter(name => Sharded.keeps(s"$suiteName :: $name"))
