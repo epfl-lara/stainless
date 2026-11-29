@@ -32,7 +32,7 @@ trait SimplifierWithSolver extends inox.transformers.SimplifierWithPC { self =>
     * the time outside of the solver. Otherwise, a query gets 150 ms. */
   protected lazy val solver = {
     val (timeout, limits) =
-      if (termination.SolverProvider.resourceLimited(context.options)) {
+      if (inox.solvers.resourceLimited(context.options)) {
         (context.options.findOption(inox.optTimeout), SimplifierWithSolver.limits(context.options))
       } else {
         (Some(150.millis), Seq())
