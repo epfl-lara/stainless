@@ -60,6 +60,8 @@ class TerminationSuite extends VerificationComponentTestSuite {
 
   testAllTerminating("termination/valid", terminationValid)
 
+  testNegAllWithCheckFiles("termination/invalid", terminationInvalid)
+
   testAllTerminating("verification/valid", verificationValid)
 
   testAllTerminating("imperative/valid", imperativeValid)
@@ -142,6 +144,7 @@ class TerminationSuite extends VerificationComponentTestSuite {
 }
 object TerminationSuite {
   private lazy val terminationValid = ComponentTestSuite.loadPrograms("termination/valid")
+  private lazy val terminationInvalid = VerificationComponentTestSuite.loadProgramsWithCheckFiles("termination/invalid")
   private lazy val verificationValid = ComponentTestSuite.loadPrograms("verification/valid")
   private lazy val imperativeValid = ComponentTestSuite.loadPrograms("imperative/valid")
   private lazy val terminationLooping = ComponentTestSuite.loadPrograms("termination/looping")

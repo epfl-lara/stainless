@@ -4,5 +4,17 @@
       "rlimit": 1,
       "unrollBound": 7
     }
+  },
+  "overrides": {
+    "termination/valid/FPAreFinite": {
+      "smt-z3": {
+        "rlimit": 175
+      }
+    },
+    "termination/valid/FPHalveWhile": {
+      "smt-z3": {
+        "rlimit": 13
+      }
+    }
   }
 }
