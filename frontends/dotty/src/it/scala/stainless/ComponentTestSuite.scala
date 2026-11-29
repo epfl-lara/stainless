@@ -72,7 +72,7 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
       name = unit.id.name
     } {
       test(s"$dir/$name", ctx => filter(ctx, s"$dir/$name")) { testCtx ?=>
-        budgeted(s"$dir/$name", testCtx.options) { extra =>
+        budgeted(s"$dir/$name", s"$dir/$name ${optionsString(testCtx.options)}".stripTrailing, testCtx.options) { extra =>
           given ctx: inox.Context = testCtx.withOpts(budgetOptions(s"$dir/$name", testCtx.options) ++ options(s"$dir/$name") ++ extra*)
           for (_ <- 1 to Calibration.idShift) FreshIdentifier("shift")
           val defs = (unit.allFunctions(using lp.programSymbols).toSet ++ unit.allClasses).filter(identifierFilter)
