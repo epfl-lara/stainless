@@ -103,12 +103,23 @@ object Budgets:
  *  turn, until its test passes. The system property `calibrate-id-shift`
  *  creates that many identifiers before each benchmark, so that a second run with another numbering
  *  of the identifiers shows how much what they need depends on it.
+ *
+ *  The system property `resource-usage` records the same in a run that keeps the budgets of the suites,
+ *  in the directory that it names. Unlike durations, the resources and unrollings of a benchmark don't
+ *  depend on the machine and its load, so CI compares those of two builds to find the benchmarks that a
+ *  change makes harder for the solvers.
  */
 object Calibration:
 
-  val directory: Option[File] = sys.props.get("calibrate").filter(_.nonEmpty).map(File(_))
+  private def dir(property: String): Option[File] = sys.props.get(property).filter(_.nonEmpty).map(File(_))
 
-  def enabled: Boolean = directory.isDefined
+  /** Whether this is a calibration run, whose benchmarks run with the limits of [[generous]]. */
+  def enabled: Boolean = dir("calibrate").isDefined
+
+  /** The directory where each benchmark writes what it needed: that of a calibration run, or of a run
+   *  that records the resource usage of the benchmarks with the budgets of their suites.
+   */
+  val directory: Option[File] = dir("calibrate").orElse(dir("resource-usage"))
 
   val idShift: Int = sys.props.get("calibrate-id-shift").flatMap(_.toIntOption).getOrElse(0)
 
@@ -153,6 +164,9 @@ object Calibration:
 
   /** What a benchmark needed with a solver.
    *
+   *  @param test             the name of the test, as the suite reports it (such as
+   *                          `stainless.verification.VerificationSuite :: verification/valid/Foo
+   *                          solver=smt-z3 lucky=false check=true`)
    *  @param configuration    the key of the configuration of the suite, see [[configurationKey]]
    *  @param conditions       the verification conditions of the benchmark
    *  @param inconclusive     those of them that were inconclusive, which aren't counted
@@ -162,11 +176,16 @@ object Calibration:
    *  @param terminationWork  the lowest termination work of [[terminationLadder]] with which the test
    *                          of the benchmark passed, if it runs the termination checker and passed
    *  @param seconds          how long the benchmark took, with that termination work
+   *  @param totalResources   the resources of all the checks of all the verification conditions,
+   *                          inconclusive ones included: the work of the solvers that count it
+   *  @param totalUnrollings  the unrollings of all the verification conditions, inconclusive ones
+   *                          included
    */
-  case class Usage(suite: String, benchmark: String, solver: String, configuration: String, idShift: Int,
-                   conditions: Int, inconclusive: Int,
+  case class Usage(suite: String, benchmark: String, solver: String, test: String, configuration: String,
+                   idShift: Int, conditions: Int, inconclusive: Int,
                    resources: Option[Long], unrollings: Option[Int],
-                   terminationWork: Option[Double], seconds: Double)
+                   terminationWork: Option[Double], seconds: Double,
+                   totalResources: Option[Long], totalUnrollings: Option[Int])
 
   given Encoder[Usage] = deriveEncoder
 
@@ -183,13 +202,13 @@ object Calibration:
       case r: frontend.StainlessReports#Report => r.reports.flatMap(rr => verificationRecords(rr.report))
       case _ => Seq()
 
-  /** Records what the benchmark `benchmark` of `suite` needed in its `report`, in the `configuration`
-   *  of the suite, with all its `options`: the termination work `terminationWork` with which its test
-   *  passed, if it runs the termination checker, and its time in `seconds`. A benchmark that is
-   *  calibrated by outcome needs the limits `passed` of the step of [[outcomeLadder]] that it passed
-   *  with, rather than what its verification conditions used.
+  /** Records what the benchmark `benchmark` of `suite`, whose test is `test`, needed in its `report`,
+   *  in the `configuration` of the suite, with all its `options`: the termination work
+   *  `terminationWork` with which its test passed, if it runs the termination checker, and its time in
+   *  `seconds`. A benchmark that is calibrated by outcome needs the limits `passed` of the step of
+   *  [[outcomeLadder]] that it passed with, rather than what its verification conditions used.
    */
-  def record(suite: String, benchmark: String, configuration: inox.Options, options: inox.Options,
+  def record(suite: String, benchmark: String, test: String, configuration: inox.Options, options: inox.Options,
              report: AbstractReport[?], terminationWork: Option[Double], seconds: Double,
              passed: Option[Budgets.Limits] = None): Unit =
     for dir <- directory do
@@ -197,11 +216,15 @@ object Calibration:
       val counted = records.filterNot(_.status.isInconclusive)
       val solver = Budgets.solverOf(options)
       val config = configurationKey(configuration)
-      val usage = Usage(suite, benchmark, solver, config, idShift,
+      val allResources = records.flatMap(_.resources)
+      val allUnrollings = records.flatMap(_.unrollings)
+      val usage = Usage(suite, benchmark, solver, test, config, idShift,
         conditions = records.size, inconclusive = records.size - counted.size,
         resources = passed.fold(counted.flatMap(_.resourceUsage).maxOption)(_.rlimit.map(_ * 1000000L)),
         unrollings = passed.fold(counted.flatMap(_.unrollings).maxOption)(_.unrollBound),
-        terminationWork = passed.fold(terminationWork)(_.terminationWork), seconds = seconds)
+        terminationWork = passed.fold(terminationWork)(_.terminationWork), seconds = seconds,
+        totalResources = Option.when(allResources.nonEmpty)(allResources.sum),
+        totalUnrollings = Option.when(allUnrollings.nonEmpty)(allUnrollings.sum))
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
@@ -237,12 +260,12 @@ trait Budgeted:
   protected def calibratedByOutcome: Boolean = false
 
   /** Runs and checks the benchmark `name` of the suite, in its `configuration`, and records what it
-   *  needed in a calibration run (see [[Calibration]]). `run` runs it with the given options added to
-   *  those of its budget, and returns the options it ran with, its report, and what `check` checks.
+   *  needed in a calibration run (see [[Calibration]]), under the name of its `test`. `run` runs it
+   *  with the given options added to those of its budget, and returns the options it ran with, its report, and what `check` checks.
    *  A calibration run of a benchmark that checks termination runs it with each termination work of
    *  [[Calibration.terminationLadder]] in turn, until `check` passes.
    */
-  protected def budgeted[R](name: String, configuration: inox.Options)
+  protected def budgeted[R](name: String, test: String, configuration: inox.Options)
                            (run: Seq[inox.OptionValue[?]] => (inox.Options, Option[AbstractReport[?]], R))
                            (check: R => Unit): Unit =
     var checksTermination = false
@@ -251,7 +274,8 @@ trait Budgeted:
       val (options, report, result) = run(work.map(termination.optTerminationWork(_)).toSeq)
       checksTermination = Calibration.checksTermination(options)
       def record(w: Option[Double]): Unit = report.foreach(r =>
-        Calibration.record(budgetName, name, configuration, options, r, w, (System.nanoTime - start) / 1e9))
+        Calibration.record(budgetName, name, s"${getClass.getName} :: $test", configuration, options, r, w,
+          (System.nanoTime - start) / 1e9))
       // Recorded before the results are checked, so that a failing test doesn't keep the benchmark
       // from being calibrated, and again with the termination work once it passed
       record(None)
@@ -271,7 +295,7 @@ trait Budgeted:
       val start = System.nanoTime
       val (options, report, result) = run(Budgets.options(limits, Budgets.solverOf(configuration)))
       check(result)
-      report.foreach(r => Calibration.record(budgetName, name, configuration, options, r,
+      report.foreach(r => Calibration.record(budgetName, name, s"${getClass.getName} :: $test", configuration, options, r,
         limits.terminationWork, (System.nanoTime - start) / 1e9, passed = Some(limits)))
 
     def climbByOutcome(steps: List[Budgets.Limits]): Unit = steps match

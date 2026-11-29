@@ -46,7 +46,7 @@ class EquivChkSuite extends ComponentTestSuite {
       } else {
         // The name of the benchmark in the budget of the suite and in its calibration
         val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
-        test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, ctx0.options) { extra =>
+        test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, testName, ctx0.options) { extra =>
           // The options of the benchmark's configuration override the step of a calibration run, which
           // overrides the budget. They are added in turn, as the first of two values of an option wins.
           val opts = Seq(
