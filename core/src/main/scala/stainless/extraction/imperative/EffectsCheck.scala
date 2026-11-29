@@ -215,6 +215,12 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
       case Require(pre, _) =>
         ensureNoEffects(pre, "Precondition")
 
+      // The initialiser of a stored field, evaluated at construction (see `methods.StoredFields`)
+      case Annotated(init, Seq(Annotation("fieldInitializer", Seq(StringLiteral(name))))) =>
+        val initEffects = effects(init)
+        if (initEffects.nonEmpty)
+          throw ImperativeEliminationException(init, s"A field must be pure, but $name has effects: ${initEffects.map(_.asString).mkString(", ")}")
+
       case Ensuring(_, post @ Lambda(_, body)) =>
         val bodyEffects = effects(body)
         if (bodyEffects.nonEmpty) {

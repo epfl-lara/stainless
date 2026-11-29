@@ -45,11 +45,12 @@ class UnsignedSemanticsSuite extends AnyFunSuite with inox.ResourceUtils with In
     val expected = parseCheckFile(checkFile)
     lazy val mainOutput = expected.map(_._2).mkString("\n")
 
-    test(s"unsigned/$name: verification") {
+    val testName = s"unsigned/$name: verification"
+    test(testName) {
       // The budget of the suite bounds the queries, and the timeout is only a backstop
       // The VC cache is off, so that the queries are checked on every run, whatever earlier runs left in it
       val opts = Seq("--batched", "--solvers=smt-z3", "--timeout=60", "--vc-cache=false")
-      budgeted(s"unsigned/$name", inox.Options.empty) { extra =>
+      budgeted(s"unsigned/$name", testName, inox.Options.empty) { extra =>
         val (ctx, optReport) = runMainWithArgs(Array(file) ++ opts, o => budgetOptions(s"unsigned/$name", o) ++ extra)
         (ctx.options, optReport, (ctx, optReport))
       } { (ctx, optReport) =>

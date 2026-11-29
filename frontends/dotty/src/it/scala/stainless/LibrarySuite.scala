@@ -49,8 +49,10 @@ abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyF
   ))
   */
 
-  test("Stainless library extraction and verification") {
-    budgeted("library", options) { extra =>
+  private val testName = "Stainless library extraction and verification"
+
+  test(testName) {
+    budgeted("library", testName, options) { extra =>
       val ctx: inox.Context = stainless.TestContext(options ++ budgetOptions("library", options) ++ extra)
       import ctx.{reporter, given}
       import verification.VerificationComponent

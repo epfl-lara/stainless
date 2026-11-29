@@ -6,42 +6,26 @@ name: Stainless Release
 #      what `sbt-git`/`git describe` use as the version for the build (the project
 #      is built with `git.useGitDescribe`).
 #   2. Builds the standalone and sbt-plugin archives.
-#   3. Signs and publishes the Stainless library (ch.epfl.lara:stainless-library_3)
+#   3. Signs and bundles the Stainless library (ch.epfl.lara:stainless-library_3)
 #      and the compiler plugin (ch.epfl.lara:stainless-dotty-plugin_<Scala version>)
-#      to Maven Central, through the Central Portal.
+#      for Maven Central.
 #   4. Pushes the tag.
-#   5. Publishes a GitHub release with auto-generated notes and the archives
-#      attached.
+#   5. Publishes a GitHub release with auto-generated notes, the archives, and
+#      the signed Maven bundle used by stainless-maven-central.yml.
 #   6. When releasing from `main`, re-runs the documentation workflow so the
 #      published docs show the new version.
-#
-# With mode `upload`, it only uploads the artifacts to the Central Portal
-# (https://central.sonatype.com/publishing/deployments), to inspect them and
-# publish or drop them there; it then builds no archive, pushes no tag and
-# creates no release.
-#
-# A version can't be published twice: when it is already on Maven Central, the
-# workflow skips publishing, and only pushes the tag and creates the release if
-# they are missing (e.g. when a previous run failed after publishing).
 #
 # Note: the tag is annotated but NOT GPG-signed.
 #
 # Needs, in the `release` environment of the repository:
 # - secrets PGP_SECRET (the ASCII-armored secret key that signs the artifacts,
-#   `gpg --armor --export-secret-keys <fingerprint>`) and PGP_PASSPHRASE,
-# - secrets SONATYPE_USERNAME and SONATYPE_PASSWORD (a user token of the
-#   Central Portal, for an account that can publish to ch.epfl.lara).
+#   `gpg --armor --export-secret-keys <fingerprint>`) and PGP_PASSPHRASE.
 on:
   workflow_dispatch:
     inputs:
       version:
         description: 'Three-component version to release, with leading v (e.g. v0.11.0).'
         required: true
-      mode:
-        description: 'release: publish, push the tag and create the GitHub release; upload: only upload to the Central Portal, to inspect it there'
-        type: choice
-        options: [release, upload]
-        default: release
 
 permissions:
   contents: write # required to push the tag and create the release
@@ -54,7 +38,7 @@ concurrency:
 
 jobs:
   release:
-    name: Release ${{ inputs.version }} (${{ inputs.mode }})
+    name: Release ${{ inputs.version }}
     runs-on:
       labels: [self-hosted, linux]
     environment: release
@@ -63,7 +47,6 @@ jobs:
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.version }}
-      MODE: ${{ inputs.mode }}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -90,7 +73,7 @@ jobs:
           echo "Tag $TAG already exists on this commit"
         else
           # Tag the checked-out commit as-is (no version bump / no commit). The tag
-          # is pushed only once the version is published.
+          # is pushed once all release assets have been built.
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release $TAG"
@@ -119,82 +102,56 @@ jobs:
           exit 1
         fi
         echo "SCALA_VERSION=$(sbt -batch -no-colors "print stainless-dotty-plugin/scalaVersion" | tail -n 1 | tr -d '[:space:]')" >> "$GITHUB_ENV"
-    - name: Check whether the version is already published
-      id: published
-      run: |
-        base="https://repo1.maven.org/maven2/ch/epfl/lara"
-        library="$base/stainless-library_3/$VERSION/stainless-library_3-$VERSION.pom"
-        plugin="$base/stainless-dotty-plugin_$SCALA_VERSION/$VERSION/stainless-dotty-plugin_$SCALA_VERSION-$VERSION.pom"
-        if curl -sfI "$library" > /dev/null && curl -sfI "$plugin" > /dev/null; then
-          echo "::notice::Stainless $VERSION is already on Maven Central, skipping publishing"
-          echo "already=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "already=false" >> "$GITHUB_OUTPUT"
-        fi
-    # Built before publishing, so that a build failure leaves nothing published.
     - name: Build standalone archives
-      if: inputs.mode == 'release'
       run: ./bin/package-standalone.sh
     - name: Build sbt plugin archive
-      if: inputs.mode == 'release'
       run: ./bin/package-sbt-plugin.sh
     - name: Import the signing key
-      if: steps.published.outputs.already == 'false'
       id: gpg
       uses: crazy-max/ghaction-import-gpg@v7
       with:
         gpg_private_key: ${{ secrets.PGP_SECRET }}
         passphrase: ${{ secrets.PGP_PASSPHRASE }}
-    - name: Publish to Maven Central
-      if: steps.published.outputs.already == 'false'
+    - name: Build the signed Maven Central bundle
       run: |
-        # Only what this run stages is uploaded
+        # This runner can retain staging files from earlier runs.
         rm -rf target/sona-staging
         sbt -batch stainless-library/publishSigned stainless-dotty-plugin/publishSigned
-        # Publishing can't be undone: check that exactly the expected version is staged
+        # Check that exactly the two expected modules and version were staged.
         staged=$(cd target/sona-staging/ch/epfl/lara && echo */*)
         expected="stainless-dotty-plugin_$SCALA_VERSION/$VERSION stainless-library_3/$VERSION"
         if [ "$staged" != "$expected" ]; then
           echo "::error::Staged '$staged' instead of '$expected'"
           exit 1
         fi
-        if [ "$MODE" = "upload" ]; then
-          sbt -batch sonaUpload
-          echo "::notice::Stainless $VERSION uploaded: publish or drop it in the Central Portal. No tag was pushed and no release created."
-        else
-          sbt -batch sonaRelease
-          echo "::notice::Stainless $VERSION released; it shows up on Maven Central within about 30 minutes"
-        fi
+        sbt -batch sonaBundle
+        mv target/sona-bundle/bundle.zip "target/sona-bundle/stainless-maven-central-$TAG.zip"
       env:
         PGP_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
         PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
-        SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
-        SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
     - name: Push the tag
-      if: inputs.mode == 'release'
-      run: |
-        if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
-          echo "Tag $TAG is already pushed"
-        else
-          git push origin "refs/tags/$TAG"
-        fi
+      run: git push origin "refs/tags/$TAG"
     - name: Create GitHub release
-      if: inputs.mode == 'release'
       run: |
-        if gh release view "$TAG" > /dev/null 2>&1; then
-          echo "Release $TAG already exists"
+        bundle="target/sona-bundle/stainless-maven-central-$TAG.zip"
+        assets=(stainless-dotty-standalone-*.zip sbt-stainless.zip "$bundle")
+        if release=$(gh release view "$TAG" --json isDraft,assets --jq '.isDraft, (.assets[] | select(.state == "uploaded") | .name)' 2>/dev/null); then
+          if [[ ${release%%$'\n'*} == true ]]; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+            gh release edit "$TAG" --draft=false
+          elif ! grep -Fxq "${bundle##*/}" <<< "$release"; then
+            gh release upload "$TAG" "$bundle"
+          fi
           exit 0
         fi
-        # Let GitHub auto-generate the release notes from merged PRs, and attach
-        # the archives without renaming them.
+        # gh uploads the assets to a draft before publishing the release.
         gh release create "$TAG" \
           --title "$TAG" \
           --generate-notes \
           --verify-tag \
-          stainless-dotty-standalone-*.zip \
-          sbt-stainless.zip
+          "${assets[@]}"
     - name: Republish the documentation
-      if: inputs.mode == 'release' && github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main'
       # The tag pushed above uses GITHUB_TOKEN, which does not trigger other
       # workflows, so the documentation workflow is dispatched explicitly.
       run: gh workflow run stainless-docs.yml --ref main

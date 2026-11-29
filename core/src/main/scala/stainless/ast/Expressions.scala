@@ -182,7 +182,13 @@ trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
       .filter(_.params.size == 1)
       .getOrElse(throw extraction.MalformedStainlessCode(up, "Invalid unapply accessor"))
     val unapp = up.getFunction
-    val tpMap = s.instantiation(fd.params.head.tpe, unapp.returnType.stripToplevelRefinement)
+    // The result type may depend on the parameters, such as the receiver of a lifted method
+    val returnType = unapplied match {
+      case FunctionInvocation(_, _, args) if args.size == unapp.params.size =>
+        typeOps.replaceFromSymbols((unapp.params zip args).toMap, unapp.returnType)
+      case _ => unapp.returnType
+    }
+    val tpMap = s.instantiation(fd.params.head.tpe, returnType.stripToplevelRefinement)
       .getOrElse(throw extraction.MalformedStainlessCode(up, "Unapply pattern failed type instantiation"))
     fd.typed(fd.typeArgs map tpMap).applied(Seq(unapplied))
   }
@@ -208,8 +214,14 @@ trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
     def get(scrut: Expr)(using s: Symbols): Expr =
       getUnapplied(unapplyScrut(scrut, this).copiedFrom(this))
 
-    def subTypes(in: Type)(using s: Symbols): Seq[Type] =
-      unwrapTupleType(s.unapplyAccessorResultType(getGet, getFunction.returnType).get, subPatterns.size)
+    def subTypes(in: Type)(using s: Symbols): Seq[Type] = {
+      val unapp = getFunction
+      // The result type may depend on the receivers, such as the instance of a lifted method
+      val returnType =
+        if (recs.size == unapp.params.size - 1) typeOps.replaceFromSymbols((unapp.params.init zip recs).toMap, unapp.returnType)
+        else unapp.returnType
+      unwrapTupleType(s.unapplyAccessorResultType(getGet, returnType).get, subPatterns.size)
+    }
   }
 
   /** Symbolic I/O examples as a match/case.

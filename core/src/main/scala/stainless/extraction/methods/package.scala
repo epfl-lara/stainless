@@ -46,6 +46,7 @@ package object methods {
     utils.NamedPipeline("Laws",            Laws(trees))            `andThen`
     utils.NamedPipeline("SuperInvariants", SuperInvariants(trees)) `andThen`
     utils.NamedPipeline("SuperCalls",      SuperCalls(trees))      `andThen`
+    utils.NamedPipeline("StoredFields",    StoredFields(trees))    `andThen`
     utils.NamedPipeline("Sealing",         Sealing(trees))         `andThen`
     utils.NamedPipeline("MethodLifting",   MethodLifting(trees))   `andThen`
     utils.NamedPipeline("MergeInvariants", MergeInvariants(trees)) `andThen`

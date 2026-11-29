@@ -56,8 +56,9 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
     // The VC cache is off, so that the queries are checked on every run, whatever earlier runs left in it
     val extraOpts = Seq("--batched", "--solvers=smt-z3", "--timeout=60", "--vc-cache=false")
     val name = s"genc/valid/${new File(file).getName.stripSuffix(".scala")}"
-    test(s"stainless ${extraOpts.mkString(" ")} $file") {
-      budgeted(name, inox.Options.empty) { extra =>
+    val testName = s"stainless ${extraOpts.mkString(" ")} $file"
+    test(testName) {
+      budgeted(name, testName, inox.Options.empty) { extra =>
         val (localCtx, optReport) = runMainWithArgs(Array(file) ++ extraOpts, o => budgetOptions(name, o) ++ extra)
         (localCtx.options, optReport, (localCtx, optReport))
       } { (localCtx, optReport) =>
