@@ -89,10 +89,9 @@ jobs:
         java-version: 25
         cache: sbt
     - name: Install sbt
-      # Where stainless-ci.sh installs it
       run: |
-        mkdir -p temp && wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C temp
-        echo "$PWD/temp/sbt/bin" >> "$GITHUB_PATH"
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Build and Package
       # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
       run: sbt -batch sbtVersion Universal/stage test:compile it:compile
@@ -154,10 +153,12 @@ jobs:
         cache: sbt
     - name: Install solvers
       uses: ./.github/actions/install-solvers
-    - name: Put sbt and Stainless on the PATH
+    - name: Install sbt
       run: |
-        echo "$PWD/temp/sbt/bin" >> "$GITHUB_PATH"
-        echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Put Stainless on the PATH
+      run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Run tests
       run: ${{ matrix.shard.run }}
     - name: Slowest tests
