@@ -26,7 +26,7 @@ import java.io.File
 // When a custom logic is necessary without involving testAll, care must be again taken to not
 // run "heavy work" in the test class itself but rather in its companion object, saved in a lazy val.
 // See for instance EvaluatorComponentTest.
-trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with InputUtils with FixedThreadPoolParallelExecution { self =>
+trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with InputUtils with FixedThreadPoolParallelExecution with Budgeted { self =>
 
   override def threadPoolSize: Int =
     scala.sys.props.get("testcase-parallelism").flatMap(_.toIntOption).getOrElse(1)
@@ -55,23 +55,6 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
   }
 
   protected def filter(ctx: inox.Context, name: String): FilterStatus = Test
-
-  /** The name of the budget of the suite (see [[Budgets]]). */
-  protected def budgetName: String = getClass.getSimpleName.stripSuffix("$")
-
-  private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
-
-  /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
-  protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options
-
-  /** The options that bound the queries of the benchmark `name` with the solver of `options`: its
-    * budget, or the generous limits and other options of a calibration run (see [[Calibration]]).
-    */
-  protected def budgetOptions(name: String, options: inox.Options): Seq[inox.OptionValue[?]] = {
-    val solver = Budgets.solverOf(options)
-    if (Calibration.enabled) Budgets.options(Calibration.generous, solver) ++ calibrationOptions
-    else budget.flatMap(_.limits(name, solver)).toSeq.flatMap(Budgets.options(_, solver))
-  }
 
   /** The options that the benchmark `name` (such as `verification/valid/Countable`) adds to each
     * configuration.
