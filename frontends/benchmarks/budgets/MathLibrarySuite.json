@@ -1,0 +1,8 @@
+{
+  "budgets": {
+    "smt-cvc5": {
+      "rlimit": 2,
+      "unrollBound": 5
+    }
+  }
+}

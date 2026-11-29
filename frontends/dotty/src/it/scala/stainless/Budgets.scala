@@ -147,15 +147,20 @@ object Calibration:
   def configurationKey(options: inox.Options): String =
     "%08x".format(options.options.map(_.toString).sorted.mkString(" ").hashCode)
 
+  /** The verification conditions of `report`, also of the reports of a run of the command line. */
+  private def verificationRecords(report: AbstractReport[?]): Seq[verification.VerificationReport.Record] =
+    report match
+      case vr: verification.VerificationReport => vr.results
+      case r: frontend.StainlessReports#Report => r.reports.flatMap(rr => verificationRecords(rr.report))
+      case _ => Seq()
+
   /** Records what the benchmark `benchmark` of `suite` needed in its `report`, with the termination
    *  queries of its extraction `summary`, in the `configuration` of the suite, with all its `options`.
    */
   def record(suite: String, benchmark: String, configuration: inox.Options, options: inox.Options,
              report: AbstractReport[?], summary: extraction.ExtractionSummary): Unit =
     for dir <- directory do
-      val records = report match
-        case vr: verification.VerificationReport => vr.results
-        case _ => Seq()
+      val records = verificationRecords(report)
       val counted = records.filterNot(_.status.isInconclusive)
       val queries = summary.leafs.collect {
         case l @ extraction.ExtractionSummary.Leaf(termination.MeasureInference) =>
@@ -172,3 +177,24 @@ object Calibration:
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
+
+/** A test suite whose benchmarks are bounded by the budget of the suite (see [[Budgets]]), or by the
+ *  generous limits of a calibration run (see [[Calibration]]).
+ */
+trait Budgeted:
+
+  /** The name of the budget of the suite. */
+  protected def budgetName: String = getClass.getSimpleName.stripSuffix("$")
+
+  private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
+
+  /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
+  protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options
+
+  /** The options that bound the queries of the benchmark `name` with the solver of `options`: its
+   *  budget, or the generous limits and other options of a calibration run (see [[Calibration]]).
+   */
+  protected def budgetOptions(name: String, options: inox.Options): Seq[inox.OptionValue[?]] =
+    val solver = Budgets.solverOf(options)
+    if Calibration.enabled then Budgets.options(Calibration.generous, solver) ++ calibrationOptions
+    else budget.flatMap(_.limits(name, solver)).toSeq.flatMap(Budgets.options(_, solver))

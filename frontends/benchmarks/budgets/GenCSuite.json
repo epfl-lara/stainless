@@ -1,0 +1,31 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 2,
+      "terminationWork": 1.0,
+      "unrollBound": 9
+    }
+  },
+  "overrides": {
+    "genc/valid/ArrayAlgorithms": {
+      "smt-z3": {
+        "rlimit": 6
+      }
+    },
+    "genc/valid/Global": {
+      "smt-z3": {
+        "terminationWork": 1.5
+      }
+    },
+    "genc/valid/GlobalUninitialized": {
+      "smt-z3": {
+        "terminationWork": 1.5
+      }
+    },
+    "genc/valid/ImageProcessing": {
+      "smt-z3": {
+        "rlimit": 48
+      }
+    }
+  }
+}

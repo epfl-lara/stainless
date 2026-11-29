@@ -14,7 +14,7 @@ import java.io.PrintWriter
 
 import Utils._
 
-class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers {
+class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted {
   val validFiles = resourceFiles("genc/valid", _.endsWith(".scala"), false).map(_.getPath)
   val invalidFiles = resourceFiles("genc/invalid", _.endsWith(".scala"), false).map(_.getPath)
   val tailrecFiles = validFiles.filter(_.toLowerCase.contains("tailrec".toLowerCase)).map { path =>
@@ -48,9 +48,14 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
   // GenC requires the programs to verify with `--strict-arithmetic` (the default), so that the generated C
   // code does not overflow, divide by zero, or shift by too many bits (which is undefined behavior in C).
   for (file <- validFiles) {
-    val extraOpts = Seq("--batched", "--solvers=smt-z3", "--timeout=10")
+    // The budget of the suite bounds the queries, and the timeout is only a backstop
+    // The VC cache is off, so that the queries are checked on every run, whatever earlier runs left in it
+    val extraOpts = Seq("--batched", "--solvers=smt-z3", "--timeout=60", "--vc-cache=false")
+    val name = s"genc/valid/${new File(file).getName.stripSuffix(".scala")}"
     test(s"stainless ${extraOpts.mkString(" ")} $file") {
-      val (localCtx, optReport) = runMainWithArgs(Array(file) ++ extraOpts)
+      val (localCtx, optReport) = runMainWithArgs(Array(file) ++ extraOpts, budgetOptions(name, _))
+      optReport.foreach(report =>
+        Calibration.record(budgetName, name, inox.Options.empty, localCtx.options, report, report.extractionSummary))
       assert(localCtx.reporter.errorCount == 0, "No errors")
       assert(optReport.nonEmpty, "Valid report returned by Stainless")
       assert(optReport.get.isSuccess, "Only valid VCs")
