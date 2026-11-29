@@ -114,72 +114,84 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       }
     }
 
+    /* ====================================
+     *     Reads of mutable state
+     * ==================================== */
+
     private def lookupField(cd: ClassDef, id: Identifier): Option[ValDef] =
       (cd +: cd.ancestors.map(_.cd)).iterator.flatMap(_.fields).find(_.id == id)
-
-    private def isImmutableField(cd: ClassDef, id: Identifier): Boolean =
-      lookupField(cd, id).exists(vd => !vd.flags.contains(IsVar) && !isMutableType(vd.tpe))
-
-    private def isImmutableFieldFunction(id: Identifier): Boolean =
-      symbols.lookupFunction(id).exists(fd => fd.isField && !isMutableType(fd.returnType))
-
-    private def isImmutableAccess(cd: ClassDef, fd: FunDef): Boolean =
-      isImmutableFieldFunction(fd.id) || fd.isGetter && fd.flags.exists {
-        case IsAccessor(Some(fid)) => isImmutableField(cd, fid) || isImmutableFieldFunction(fid)
-        case _ => false
-      }
 
     private def classOf(e: Expr): Option[ClassDef] = e.getType.stripToplevelRefinement match {
       case ct: ClassType => symbols.lookupClass(ct.id)
       case _ => None
     }
 
-    // A `val`, whose value doesn't change once the instance is created
-    private def isStableAccess(cd: ClassDef, fd: FunDef): Boolean =
-      fd.isField || fd.isGetter && fd.flags.exists {
-        case IsAccessor(Some(fid)) =>
-          lookupField(cd, fid).exists(vd => !vd.flags.contains(IsVar)) || symbols.lookupFunction(fid).exists(_.isField)
-        case _ => false
-      }
+    private def symbolOf(id: Identifier): Option[Symbol] = id match {
+      case sid: SymbolIdentifier => Some(sid.symbol)
+      case _ => None
+    }
 
-    // A path from `this` through `val`s, which always denotes the same instance or value
-    private def isStablePath(e: Expr): Boolean = e match {
-      case This(_) => true
-      case ClassSelector(rec, id) =>
-        isStablePath(rec) && classOf(rec).exists(cd => lookupField(cd, id).exists(vd => !vd.flags.contains(IsVar)))
-      case MethodInvocation(rec, id, Seq(), Seq()) =>
-        isStablePath(rec) && classOf(rec).exists(cd => symbols.lookupFunction(id).exists(isStableAccess(cd, _)))
+    // The methods sharing the symbol of a method override each other
+    private val implementations: Map[Symbol, Seq[FunDef]] =
+      symbols.functions.values.toSeq.filter(_.isMethod).flatMap(fd => symbolOf(fd.id).map(_ -> fd)).groupMap(_._1)(_._2)
+
+    // The expressions that don't read the values of their sub-expressions, so that they may have mutable types
+    private def isStructural(e: Expr): Boolean = e match {
+      case _: Let | _: LetVar | _: Assignment | _: Block | _: IfExpr | _: Assert | _: Require | _: Ensuring |
+           _: Annotated | _: Tuple | _: ClassConstructor | _: ADT | _: IsInstanceOf | _: AsInstanceOf => true
       case _ => false
     }
 
-    /** Whether the initialiser of the field `fd` of `cd` reads the mutable state of `this`: a mutable field
-      * (or a field of a mutable type), directly or through a method of the class, or by passing `this`
-      * to a function or to a method that may be overridden. The other fields are assumed not to, as they are
-      * checked on their own. */
-    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = readsMutableState(cd, fd, OrderedSet(fd.id))
-
-    // Recursive calls are assumed not to read mutable state, as their reads are found in the body that they call.
-    private def readsMutableState(cd: ClassDef, fd: FunDef, visited: Set[Identifier]): Boolean = {
-      def notOverridden(callee: FunDef): Boolean =
-        callee.isFinal || callee.getClassDef.exists(_.descendants.isEmpty)
+    /** Whether the evaluation of `e` may read mutable state directly: a `var` field, or the contents of a
+      * value of a mutable type (as an array element), or call a function whose implementation is unknown.
+      * The functions that `e` calls are added to `callees`. Fields are values that don't change, so their
+      * accessors are not followed: they are checked on their own (see `checkFieldInitializers`). */
+    private def readsDirectly(e: Expr, callees: scala.collection.mutable.Set[Identifier]): Boolean = {
+      def call(fd: FunDef): Boolean =
+        if (fd.isField || fd.isAccessor && fd.flags.exists {
+          case IsAccessor(Some(fid)) => symbols.lookupFunction(fid).exists(_.isField)
+          case _ => false
+        }) false
+        else if (fd.flags.contains(Extern)) true
+        else { callees += fd.id; false }
 
       def rec(e: Expr): Boolean = e match {
-        // An immutable value of a field of `this`, or of an instance reached from `this` through `val`s,
-        // such as an immutable field of the outer instance of a member class
-        case _ if !e.isInstanceOf[This] && isStablePath(e) && !isMutableType(e.getType) => false
-        case ClassSelector(This(_), id) => !isImmutableField(cd, id)
-        case MethodInvocation(This(_), id, _, args) => symbols.lookupFunction(id) match {
-          case Some(callee) if isImmutableAccess(cd, callee) => args.exists(rec)
-          case Some(callee) if visited(id) => args.exists(rec)
-          case Some(callee) if notOverridden(callee) && callee.fullBody != NoTree(callee.returnType) =>
-            args.exists(rec) || readsMutableState(cd, callee, visited + id)
-          case _ => true
-        }
-        case _: This => true
-        case Operator(es, _) => es.exists(rec)
+        case ClassSelector(r, id) => classOf(r).forall(cd => lookupField(cd, id).forall(_.flags.contains(IsVar))) || rec(r)
+        case MethodInvocation(r, id, _, args) =>
+          val fd = symbols.getFunction(id)
+          // The classes of the receiver may have an unknown subclass if one of them is open
+          val classes = classOf(r).toSeq.flatMap(cd => cd +: cd.descendants)
+          val unknown = !fd.isFinal && (classes.isEmpty || classes.exists(cd => cd.isAbstract && !cd.isSealed))
+          val impls = symbolOf(id).flatMap(implementations.get).getOrElse(Seq(fd))
+          rec(r) || args.exists(rec) || unknown || impls.exists(call)
+        case FunctionInvocation(id, _, args) => args.exists(rec) || call(symbols.getFunction(id))
+        // Building a closure reads nothing, and Scala and Stainless evaluate its body at the same times
+        case _: Lambda => false
+        case _: Application => true
+        case Operator(es, _) =>
+          (!isStructural(e) && es.exists(e => isMutableType(e.getType))) || es.exists(rec)
       }
 
-      rec(fd.fullBody)
+      rec(e)
+    }
+
+    // The functions whose evaluation may read mutable state, directly or through the functions they call
+    private lazy val readingFunctions: Set[Identifier] = {
+      val callees = symbols.functions.values.map { fd =>
+        val cs = scala.collection.mutable.Set.empty[Identifier]
+        val direct = fd.fullBody != NoTree(fd.returnType) && readsDirectly(fd.fullBody, cs)
+        fd.id -> (direct, cs.toSet)
+      }.toMap
+      inox.utils.fixpoint[Set[Identifier]] { reading =>
+        reading ++ callees.collect { case (id, (_, cs)) if (cs & reading).nonEmpty => id }
+      } (callees.collect { case (id, (true, _)) => id }.toSet)
+    }
+
+    /** Whether the initialiser of the field `fd` of `cd` may read mutable state, directly or through the
+      * functions and methods it calls. The other fields are assumed not to, as they are checked on their own. */
+    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = {
+      val callees = scala.collection.mutable.Set.empty[Identifier]
+      readsDirectly(fd.fullBody, callees) || (callees.toSet & readingFunctions).nonEmpty
     }
 
     // Stainless evaluates the initialiser of a non-constructor field (`val` or `lazy val`) at each access,
