@@ -9,7 +9,7 @@ on:
     inputs:
       suites:
         description: The suites to calibrate, as a pattern of sbt testOnly
-        default: "stainless.verification.* stainless.termination.* stainless.LibrarySuite stainless.MathLibrarySuite stainless.GenCSuite stainless.UnsignedSemanticsSuite"
+        default: "stainless.verification.* stainless.termination.* stainless.equivchk.* stainless.LibrarySuite stainless.MathLibrarySuite stainless.GenCSuite stainless.UnsignedSemanticsSuite"
       margin:
         description: The margin of a resource limit over the resources that are needed
         default: "2"
