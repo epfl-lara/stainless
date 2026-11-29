@@ -139,6 +139,9 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/MapGetOrElse2",
       "verification/valid/MapGetPlus",
       "verification/valid/MemberClasses1", // Princess overflows its stack
+      "verification/valid/MemberObjects", // Princess times out
+      "verification/valid/MemberObjectsExtractors", // Princess times out
+      "verification/valid/MemberObjectsParents", // Princess times out
       "verification/valid/MergeSort",
       "verification/valid/MergeSort2",
       "verification/valid/Monotonicity",

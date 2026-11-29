@@ -340,6 +340,16 @@ trait ASTExtractors {
     (sym `is` Synthetic) && sym.name.isTermName && sym.name.toTermName.toString.startsWith("copy")
   }
 
+  /** Whether `sym` is an object defined in the body of a class or trait (or of such an object), or the class of
+    * such an object.
+    *
+    * Stainless extracts these objects as member classes without fields (see `stainless.extraction.xlang.MemberClasses`).
+    */
+  def isMemberObject(sym: Symbol): Boolean = sym.exists && (sym `is` Module) && {
+    val cls = if (sym.isClass) sym else sym.moduleClass
+    cls.exists && cls.owner.isClass && !(cls.owner `is` Package) && (!(cls.owner `is` ModuleClass) || isMemberObject(cls.owner))
+  }
+
   def canExtractSynthetic(sym: Symbol) = {
     (sym `is` Implicit) ||
     isDefaultGetter(sym) ||
@@ -520,7 +530,7 @@ trait ASTExtractors {
 
         optCall.flatMap { case (id, tps, args) =>
           id.tpe match {
-            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) =>
+            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) || isMemberObject(ref.symbol.owner) =>
               Some((tt, id.symbol, tps, args))
             case _ => None
           }
@@ -721,7 +731,7 @@ trait ASTExtractors {
           // Receivers coming from the call site of an inlined method are wrapped in `Inlined` markers
           val newRec = rec.filterNot { r =>
             val recSym = stripInlineMarkers(r).symbol
-            (recSym `is` Module) && !(recSym `is` Case)
+            (recSym `is` Module) && !(recSym `is` Case) && !isMemberObject(recSym)
           }
           (newRec, sym, tps, args)
         }

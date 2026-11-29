@@ -1,0 +1,5 @@
+[ Error  ] FieldInitializerCallsMethod.scala:7:9: The initialiser of field snap cannot read the mutable state of C.
+[ Error  ] Fields of mutable classes can only read their mutable state through constructor fields and previous fields.
+[ Error  ] Please make it a constructor parameter or a method instead.
+               val snap: BigInt = get
+                   ^

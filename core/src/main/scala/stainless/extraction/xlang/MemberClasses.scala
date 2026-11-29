@@ -66,6 +66,11 @@ import scala.collection.mutable.{Map => MutableMap}
  *  it: in `trait IntLang extends Lang[BigInt] { case class Neg(e: Expr) extends Expr }`, `Neg` extends `Expr[BigInt]`.
  *  Its outer tests use an outer accessor with type `Any` (see `hasGenericOuter`).
  *
+ *  Objects defined in the body of a class are member classes without fields, with the [[IsObject]] flag. Each
+ *  reference `p.O` to such an object is a construction `new p.O()`: as instances of objects have no identity (see
+ *  [[OuterIdentities]]), all of them are equal to each other when their outer instances are the same, so that `p.O`
+ *  denotes a single instance for each `p`, as in Scala.
+ *
  *  The reference equalities `eq` are lowered by [[OuterIdentities]].
  */
 class MemberClasses(override val s: Trees)(override val t: s.type)
@@ -423,7 +428,13 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
         vd.copy(tpe = tpe.getOrElse(stripThisPaths(vd.tpe))).copiedFrom(vd)
       }
       val outerField = outerFieldOf(cd)
-      val tcd = new Transformer(Some(cd.id)).transform(cd.copy(tparams = liftedTypeParams(cd.id), fields = outerField.toSeq ++ fields).copiedFrom(cd))
+      // Member objects get a field for their outer instance, so they are no longer case objects without fields.
+      // They keep a `@memberObject` annotation, as they are constructed at each access (see `methods.StoredFields`)
+      val flags =
+        if (!isMember(cd.id)) cd.flags
+        else if (cd.flags contains IsObject) cd.flags.filterNot(_ == IsCaseObject) :+ Annotation("memberObject", Seq.empty)
+        else cd.flags
+      val tcd = new Transformer(Some(cd.id)).transform(cd.copy(tparams = liftedTypeParams(cd.id), fields = outerField.toSeq ++ fields, flags = flags).copiedFrom(cd))
       // The refinements of field types get their own binders: substitutions in the unrolling of the field types
       // don't avoid capture within the types of variables, which share the binders of `p.C` types
       tcd.copy(fields = tcd.fields.map(vd => vd.copy(tpe = freshenRefinements(vd.tpe)).copiedFrom(vd))).copiedFrom(tcd)

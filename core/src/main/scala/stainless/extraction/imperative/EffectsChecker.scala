@@ -271,6 +271,12 @@ trait EffectsChecker { self: EffectsAnalyzer =>
         if (preEffects.nonEmpty)
           throw ImperativeEliminationException(pre, "Precondition has effects on: " + preEffects.head.receiver.asString)
 
+      // The initialiser of a stored field, evaluated at construction (see `methods.StoredFields`)
+      case Annotated(init, Seq(Annotation("fieldInitializer", Seq(StringLiteral(name))))) =>
+        val initEffects = effects(init)
+        if (initEffects.nonEmpty)
+          throw ImperativeEliminationException(init, s"A field must be pure, but $name has effects: ${initEffects.map(_.asString).mkString(", ")}")
+
       case Ensuring(_, post @ Lambda(_, body)) =>
         val bodyEffects = effects(body)
         if (bodyEffects.nonEmpty)

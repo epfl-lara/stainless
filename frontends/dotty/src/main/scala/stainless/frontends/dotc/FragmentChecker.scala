@@ -658,10 +658,16 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
             case nested @ ExClassDef() if sym `is` Case =>
               // Case classes compare structurally, while outer instances are compared by reference
               reportError(nested.sourcePos, "Classes cannot be defined within case classes")
-            case nested @ ExClassDef() if nested.symbol `is` ModuleClass =>
-              reportError(nested.sourcePos, "Objects cannot be defined within classes or traits")
+            // Member objects (see `stainless.extraction.xlang.MemberClasses`), case objects are matched as classes above
             case nested @ ExObjectDef() if !(nested.symbol `is` Synthetic) =>
-              reportError(nested.sourcePos, "Objects cannot be defined within classes or traits")
+              if (sym `is` ModuleClass)
+                reportError(nested.sourcePos, "Objects cannot be defined within case objects")
+              else if (!sym.owner.isClass)
+                reportError(nested.sourcePos, "Objects cannot be defined within local classes")
+              else if (sym `is` Case)
+                reportError(nested.sourcePos, "Objects cannot be defined within case classes")
+              else
+                traverse(nested)
             case tr => traverse(tr)
           }
 

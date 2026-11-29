@@ -1,12 +1,15 @@
-[ Error  ] MemberClassesUnsupported.scala:4:5: Objects cannot be defined within classes or traits
-               object Inner
-               ^^^^^^^^^^^^
-[ Error  ] MemberClassesUnsupported.scala:8:5: Classes cannot be defined within case objects
+[ Error  ] MemberClassesUnsupported.scala:5:7: Classes cannot be defined within case objects
+                 case class InMemberCaseObject()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] MemberClassesUnsupported.scala:10:5: Classes cannot be defined within case objects
                case class InCaseObject()
                ^^^^^^^^^^^^^^^^^^^^^^^^^
-[ Error  ] MemberClassesUnsupported.scala:13:5: Classes cannot be defined within case classes
+[ Error  ] MemberClassesUnsupported.scala:15:5: Classes cannot be defined within case classes
                case class CaseInner()
                ^^^^^^^^^^^^^^^^^^^^^^
-[ Error  ] MemberClassesUnsupported.scala:18:7: Classes cannot be defined within local classes
+[ Error  ] MemberClassesUnsupported.scala:16:5: Objects cannot be defined within case classes
+               object CaseInnerObject
+               ^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] MemberClassesUnsupported.scala:21:7: Classes cannot be defined within local classes
                  case class InLocal()
                  ^^^^^^^^^^^^^^^^^^^^

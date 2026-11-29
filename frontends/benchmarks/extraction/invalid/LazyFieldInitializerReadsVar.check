@@ -1,0 +1,5 @@
+[ Error  ] LazyFieldInitializerReadsVar.scala:6:14: The initialiser of field snap cannot read the mutable state of C.
+[ Error  ] Lazy fields of mutable classes cannot read their mutable state.
+[ Error  ] Please make it a constructor parameter or a method instead.
+               lazy val snap: BigInt = x
+                        ^
