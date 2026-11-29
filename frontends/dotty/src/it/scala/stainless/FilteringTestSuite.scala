@@ -11,7 +11,7 @@ import stainless.verification.VerificationComponent
 
 import java.io.File
 
-class FilteringTestSuite extends AnyFunSuite with Matchers with TimeLimits with Sharded {
+class FilteringTestSuite extends AnyFunSuite with Matchers with TimeLimits {
   import FilteringTestSuite.*
   for (Benchmark(benchmarkDir, testConfs, programSymbols) <- benchmarkData) {
     given context: inox.Context = inox.TestContext.empty

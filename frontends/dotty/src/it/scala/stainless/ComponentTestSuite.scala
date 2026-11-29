@@ -26,7 +26,7 @@ import java.io.File
 // When a custom logic is necessary without involving testAll, care must be again taken to not
 // run "heavy work" in the test class itself but rather in its companion object, saved in a lazy val.
 // See for instance EvaluatorComponentTest.
-trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with InputUtils with FixedThreadPoolParallelExecution with Budgeted with Sharded { self =>
+trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with InputUtils with FixedThreadPoolParallelExecution with Budgeted { self =>
 
   override def threadPoolSize: Int =
     scala.sys.props.get("testcase-parallelism").flatMap(_.toIntOption).getOrElse(1)
@@ -120,7 +120,7 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   // Note: Scala files that are not kept will not even be loaded and extracted.
   def loadProgramsWithResource[R](dir: String, recursive: Boolean = false, keepOnly: String => Boolean = _ => true)
                                  (mkResource: LoadedPrograms => R): LoadedProgramsWithResource[R] = {
-    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f), recursive).toList
+    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f) && Sharded.keeps(File(f).getName), recursive).toList
     val ctx: inox.Context = inox.TestContext.empty
     import ctx.given
 

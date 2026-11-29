@@ -17,6 +17,7 @@ trait ConfigurableTests extends inox.ResourceUtils with InputUtils {
   val baseFolder: String
 
   lazy val benchmarkData: Seq[Benchmark] = Utils.getFolders(baseFolder)
+    .filter(benchmark => Sharded.keeps(s"$baseFolder/$benchmark"))
     .flatMap(benchmark => loadBenchmark(s"$baseFolder/$benchmark").map { case (runs, syms) => Benchmark(benchmark, runs, syms) })
 
   val testConfPattern: Regex = "test_conf(_(\\d+))?.json".r
