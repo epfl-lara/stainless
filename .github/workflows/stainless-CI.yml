@@ -15,3 +15,16 @@ concurrency:
 jobs:
   tests:
     uses: ./.github/workflows/stainless-tests.yml
+
+  # The check that branch protection requires, named as the single job that
+  # ran the tests before, so that splitting the tests needs no change to the
+  # settings. It passes only when the build and every shard passed.
+  status:
+    name: tests (JDK 25)
+    needs: tests
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+    - run: '[ "$RESULT" = success ] || { echo "The tests ended with: $RESULT"; exit 1; }'
+      env:
+        RESULT: ${{ needs.tests.result }}
