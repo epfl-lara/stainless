@@ -129,6 +129,29 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         case _ => false
       }
 
+    private def classOf(e: Expr): Option[ClassDef] = e.getType.stripToplevelRefinement match {
+      case ct: ClassType => symbols.lookupClass(ct.id)
+      case _ => None
+    }
+
+    // A `val`, whose value doesn't change once the instance is created
+    private def isStableAccess(cd: ClassDef, fd: FunDef): Boolean =
+      fd.isField || fd.isGetter && fd.flags.exists {
+        case IsAccessor(Some(fid)) =>
+          lookupField(cd, fid).exists(vd => !vd.flags.contains(IsVar)) || symbols.lookupFunction(fid).exists(_.isField)
+        case _ => false
+      }
+
+    // A path from `this` through `val`s, which always denotes the same instance or value
+    private def isStablePath(e: Expr): Boolean = e match {
+      case This(_) => true
+      case ClassSelector(rec, id) =>
+        isStablePath(rec) && classOf(rec).exists(cd => lookupField(cd, id).exists(vd => !vd.flags.contains(IsVar)))
+      case MethodInvocation(rec, id, Seq(), Seq()) =>
+        isStablePath(rec) && classOf(rec).exists(cd => symbols.lookupFunction(id).exists(isStableAccess(cd, _)))
+      case _ => false
+    }
+
     /** Whether the initialiser of the field `fd` of `cd` reads the mutable state of `this`: a mutable field
       * (or a field of a mutable type), directly or through a method of the class, or by passing `this`
       * to a function or to a method that may be overridden. The other fields are assumed not to, as they are
@@ -141,6 +164,9 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         callee.isFinal || callee.getClassDef.exists(_.descendants.isEmpty)
 
       def rec(e: Expr): Boolean = e match {
+        // An immutable value of a field of `this`, or of an instance reached from `this` through `val`s,
+        // such as an immutable field of the outer instance of a member class
+        case _ if !e.isInstanceOf[This] && isStablePath(e) && !isMutableType(e.getType) => false
         case ClassSelector(This(_), id) => !isImmutableField(cd, id)
         case MethodInvocation(This(_), id, _, args) => symbols.lookupFunction(id) match {
           case Some(callee) if isImmutableAccess(cd, callee) => args.exists(rec)
