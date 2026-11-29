@@ -22,7 +22,8 @@ package methods
   *
   * The initialiser may read the constructor fields and the previous fields of the class. This is only done
   * for concrete classes without descendants, for the fields they define, and not for lazy fields, which
-  * Scala evaluates at their first access. The initialisers of the other fields that read mutable state
+  * Scala evaluates at their first access, nor for member objects, which are constructed at each access
+  * (see `xlang.MemberClasses`). The initialisers of the other fields that read mutable state
   * are rejected by `Sealing` (see [[MutabilityAnalyzer]]).
   */
 class StoredFields(override val s: Trees)(override val t: s.type)
@@ -82,7 +83,7 @@ class StoredFields(override val s: Trees)(override val t: s.type)
 
     /** The fields of each class that are stored, with the constructor fields that store them. */
     val storedFields: Map[Identifier, Seq[(FunDef, ValDef)]] = symbols.classes.values.flatMap { cd =>
-      if (!isMutable(cd) || cd.isAbstract || cd.descendants.nonEmpty) None
+      if (!isMutable(cd) || cd.isAbstract || cd.descendants.nonEmpty || isMemberObject(cd)) None
       else {
         val fds = cd.methods.map(symbols.getFunction)
           .filter(fd => fd.isField(isLazy = false) && fd.getFieldDefPosition.isDefined)

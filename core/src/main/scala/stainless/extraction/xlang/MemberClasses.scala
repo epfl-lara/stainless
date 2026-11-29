@@ -428,8 +428,12 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
         vd.copy(tpe = tpe.getOrElse(stripThisPaths(vd.tpe))).copiedFrom(vd)
       }
       val outerField = outerFieldOf(cd)
-      // Member objects get a field for their outer instance, so they are no longer case objects without fields
-      val flags = if (isMember(cd.id)) cd.flags.filterNot(_ == IsCaseObject) else cd.flags
+      // Member objects get a field for their outer instance, so they are no longer case objects without fields.
+      // They keep a `@memberObject` annotation, as they are constructed at each access (see `methods.StoredFields`)
+      val flags =
+        if (!isMember(cd.id)) cd.flags
+        else if (cd.flags contains IsObject) cd.flags.filterNot(_ == IsCaseObject) :+ Annotation("memberObject", Seq.empty)
+        else cd.flags
       val tcd = new Transformer(Some(cd.id)).transform(cd.copy(tparams = liftedTypeParams(cd.id), fields = outerField.toSeq ++ fields, flags = flags).copiedFrom(cd))
       // The refinements of field types get their own binders: substitutions in the unrolling of the field types
       // don't avoid capture within the types of variables, which share the binders of `p.C` types

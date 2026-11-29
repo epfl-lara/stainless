@@ -166,6 +166,7 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       ) {
         val reason =
           if (fd.isField(isLazy = true)) "Lazy fields of mutable classes cannot read their mutable state."
+          else if (isMemberObject(cd)) "Fields of objects in mutable classes cannot read their mutable state."
           else if (cd.isAbstract) "Fields of abstract classes and traits cannot read their mutable state."
           else "Fields of mutable classes can only read their mutable state through constructor fields and previous fields."
         throw MethodsException(fd,
@@ -175,6 +176,9 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         )
       }
     }
+
+    /** Whether `cd` is an object defined in a class (see `xlang.MemberClasses`) */
+    def isMemberObject(cd: ClassDef): Boolean = cd.flags contains Annotation("memberObject", Seq.empty)
 
     /** Whether to check the classes, which `StoredFields` doesn't, as it runs before `Sealing`. */
     protected def checkClasses: Boolean = true
