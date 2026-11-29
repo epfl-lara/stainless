@@ -49,6 +49,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     verification.optSilent -> Description(Verification, "Do not print any message when a verification condition fails due to invalidity or timeout"),
     verification.optFailEarly -> Description(Verification, "Halt verification as soon as a check fails (invalid or unknown)"),
     verification.optFailInvalid -> Description(Verification, "Halt verification as soon as a check is invalid"),
+    verification.optPartialEvalWork -> Description(Verification, "Scale how much work each of the partial evaluator's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc5-rlimit): 1.0 is 1 million resource units per check for z3 and cvc5, and 8 unrollings, which replace\nthose limits and --unroll-bound for these queries, which otherwise get 150 ms each"),
     verification.optVCCache -> Description(Verification, "Enable caching of verification conditions"),
     verification.optCoq -> Description(Verification, "Transform the program into a Coq program, and let Coq generate subgoals automatically"),
     verification.optAdmitAll -> Description(Verification, "Admit all obligations when translated into a coq program"),
