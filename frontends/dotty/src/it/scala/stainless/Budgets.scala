@@ -94,7 +94,13 @@ object Budgets:
  *
  *  It is enabled by the system property `calibrate`, the directory where each benchmark writes what it
  *  needed (see [[Calibration.Usage]]). The benchmarks then run with the limits of
- *  [[Calibration.generous]], and their timeout as a backstop. The system property `calibrate-id-shift`
+ *  [[Calibration.generous]], and their timeout as a backstop.
+ *
+ *  The termination checker searches for measures: most of its queries are expected to fail, and how
+ *  much work they may do decides which measure is found, not only whether one is. What a benchmark
+ *  needs of it is therefore found by its outcome rather than by its queries: a benchmark that runs the
+ *  termination checker is run with each termination work of [[Calibration.terminationLadder]] in
+ *  turn, until its test passes. The system property `calibrate-id-shift`
  *  creates that many identifiers before each benchmark, so that a second run with another numbering
  *  of the identifiers shows how much what they need depends on it.
  */
@@ -106,14 +112,23 @@ object Calibration:
 
   val idShift: Int = sys.props.get("calibrate-id-shift").flatMap(_.toIntOption).getOrElse(0)
 
-  /** The limits of a calibration run, which are much higher than any budget: what a benchmark needs is
-   *  only recorded for the queries that answered within them.
+  /** The limits of the verification conditions in a calibration run, which are much higher than any
+   *  budget: what a benchmark needs is only recorded for the conditions that are conclusive within them.
    */
   val generous: Budgets.Limits = Budgets.Limits(
     rlimit = Some(sys.props.get("calibrate-rlimit").flatMap(_.toIntOption).getOrElse(2000)),
-    unrollBound = Some(sys.props.get("calibrate-unroll-bound").flatMap(_.toIntOption).getOrElse(-1)),
-    terminationWork = Some(sys.props.get("calibrate-termination-work").flatMap(_.toDoubleOption).getOrElse(8.0))
+    unrollBound = Some(sys.props.get("calibrate-unroll-bound").flatMap(_.toIntOption).getOrElse(-1))
   )
+
+  /** The termination work that a benchmark that runs the termination checker is calibrated with, in
+   *  turn, until its test passes. Each step doubles the work, so the steps before the one that passes
+   *  take at most as long as it does.
+   */
+  val terminationLadder: Seq[Double] = Seq(0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+
+  /** Whether the benchmarks of a configuration with `options` run the termination checker. */
+  def checksTermination(options: inox.Options): Boolean =
+    options.findOptionOrDefault(termination.optCheckMeasures) != stainless.utils.YesNoOnly.No
 
   /** The options of a calibration run besides its limits: every verification condition is checked,
    *  rather than only those that are checked before the first one that fails (`--fail-early`,
@@ -123,21 +138,22 @@ object Calibration:
   val options: Seq[inox.OptionValue[?]] =
     Seq(verification.optFailEarly(false), verification.optFailInvalid(false))
 
-  /** What a benchmark needed with a solver, over the queries that answered within their limits.
+  /** What a benchmark needed with a solver.
    *
-   *  @param configuration          the key of the configuration of the suite, see [[configurationKey]]
-   *  @param conditions             the verification conditions of the benchmark
-   *  @param inconclusive           those of them that were inconclusive, which aren't counted
-   *  @param resources              the resources of the largest check of a verification condition, in
-   *                                units of the solver's resource limit
-   *  @param unrollings             the most unrollings of a verification condition
-   *  @param terminationResources   the resources of the largest check of the termination checker
-   *  @param terminationUnrollings  the most unrollings of a query of the termination checker
+   *  @param configuration    the key of the configuration of the suite, see [[configurationKey]]
+   *  @param conditions       the verification conditions of the benchmark
+   *  @param inconclusive     those of them that were inconclusive, which aren't counted
+   *  @param resources        the resources of the largest check of a verification condition, in units
+   *                          of the solver's resource limit
+   *  @param unrollings       the most unrollings of a verification condition
+   *  @param terminationWork  the lowest termination work of [[terminationLadder]] with which the test
+   *                          of the benchmark passed, if it runs the termination checker and passed
+   *  @param seconds          how long the benchmark took, with that termination work
    */
   case class Usage(suite: String, benchmark: String, solver: String, configuration: String, idShift: Int,
                    conditions: Int, inconclusive: Int,
                    resources: Option[Long], unrollings: Option[Int],
-                   terminationResources: Option[Long], terminationUnrollings: Option[Int])
+                   terminationWork: Option[Double], seconds: Double)
 
   given Encoder[Usage] = deriveEncoder
 
@@ -154,26 +170,22 @@ object Calibration:
       case r: frontend.StainlessReports#Report => r.reports.flatMap(rr => verificationRecords(rr.report))
       case _ => Seq()
 
-  /** Records what the benchmark `benchmark` of `suite` needed in its `report`, with the termination
-   *  queries of its extraction `summary`, in the `configuration` of the suite, with all its `options`.
+  /** Records what the benchmark `benchmark` of `suite` needed in its `report`, in the `configuration`
+   *  of the suite, with all its `options`: the termination work `terminationWork` with which its test
+   *  passed, if it runs the termination checker, and its time in `seconds`.
    */
   def record(suite: String, benchmark: String, configuration: inox.Options, options: inox.Options,
-             report: AbstractReport[?], summary: extraction.ExtractionSummary): Unit =
+             report: AbstractReport[?], terminationWork: Option[Double], seconds: Double): Unit =
     for dir <- directory do
       val records = verificationRecords(report)
       val counted = records.filterNot(_.status.isInconclusive)
-      val queries = summary.leafs.collect {
-        case l @ extraction.ExtractionSummary.Leaf(termination.MeasureInference) =>
-          l.summary.asInstanceOf[termination.MeasureInference.SummaryData].queries
-      }.foldLeft(inox.solvers.ResourceUsage.empty)(_ ++ _)
       val solver = Budgets.solverOf(options)
       val config = configurationKey(configuration)
       val usage = Usage(suite, benchmark, solver, config, idShift,
         conditions = records.size, inconclusive = records.size - counted.size,
         resources = counted.flatMap(_.resourceUsage).maxOption,
         unrollings = counted.flatMap(_.unrollings).maxOption,
-        terminationResources = queries.usage,
-        terminationUnrollings = queries.unrollings)
+        terminationWork = terminationWork, seconds = seconds)
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
@@ -198,3 +210,36 @@ trait Budgeted:
     val solver = Budgets.solverOf(options)
     if Calibration.enabled then Budgets.options(Calibration.generous, solver) ++ calibrationOptions
     else budget.flatMap(_.limits(name, solver)).toSeq.flatMap(Budgets.options(_, solver))
+
+  /** Runs and checks the benchmark `name` of the suite, in its `configuration`, and records what it
+   *  needed in a calibration run (see [[Calibration]]). `run` runs it with the given options added to
+   *  those of its budget, and returns the options it ran with, its report, and what `check` checks.
+   *  A calibration run of a benchmark that checks termination runs it with each termination work of
+   *  [[Calibration.terminationLadder]] in turn, until `check` passes.
+   */
+  protected def budgeted[R](name: String, configuration: inox.Options)
+                           (run: Seq[inox.OptionValue[?]] => (inox.Options, Option[AbstractReport[?]], R))
+                           (check: R => Unit): Unit =
+    var checksTermination = false
+    def once(work: Option[Double]): Unit =
+      val start = System.nanoTime
+      val (options, report, result) = run(work.map(termination.optTerminationWork(_)).toSeq)
+      checksTermination = Calibration.checksTermination(options)
+      def record(w: Option[Double]): Unit = report.foreach(r =>
+        Calibration.record(budgetName, name, configuration, options, r, w, (System.nanoTime - start) / 1e9))
+      // Recorded before the results are checked, so that a failing test doesn't keep the benchmark
+      // from being calibrated, and again with the termination work once it passed
+      record(None)
+      check(result)
+      if checksTermination then record(work)
+
+    def climb(steps: List[Double]): Unit = steps match
+      case work :: (rest @ (_ :: _)) =>
+        scala.util.Try(once(Some(work))) match
+          case scala.util.Failure(e) if checksTermination => climb(rest)
+          case scala.util.Failure(e) => throw e
+          case scala.util.Success(_) => ()
+      case work :: Nil => once(Some(work))
+      case Nil => once(None)
+
+    if Calibration.enabled then climb(Calibration.terminationLadder.toList) else once(None)

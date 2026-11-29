@@ -1,8 +1,8 @@
 {
   "budgets": {
     "smt-z3": {
-      "rlimit": 2,
-      "terminationWork": 1.0,
+      "rlimit": 1,
+      "terminationWork": 0.5,
       "unrollBound": 9
     }
   },
@@ -12,19 +12,19 @@
         "rlimit": 6
       }
     },
-    "genc/valid/Global": {
+    "genc/valid/GenericPairs": {
       "smt-z3": {
-        "terminationWork": 1.5
-      }
-    },
-    "genc/valid/GlobalUninitialized": {
-      "smt-z3": {
-        "terminationWork": 1.5
+        "rlimit": 2
       }
     },
     "genc/valid/ImageProcessing": {
       "smt-z3": {
         "rlimit": 48
+      }
+    },
+    "genc/valid/Return": {
+      "smt-z3": {
+        "rlimit": 2
       }
     }
   }

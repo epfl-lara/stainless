@@ -2,7 +2,7 @@
   "budgets": {
     "smt-z3": {
       "rlimit": 3,
-      "terminationWork": 1.75,
+      "terminationWork": 0.5,
       "unrollBound": 5
     }
   },
@@ -12,21 +12,24 @@
         "rlimit": 5
       }
     },
-    "termination/looping/LambdaCalculus": {
+    "termination/valid/HOTermination": {
       "smt-z3": {
-        "rlimit": 38,
-        "terminationWork": 7.5
+        "terminationWork": 1.0
       }
     },
-    "verification/valid/ParBalance": {
+    "verification/valid/Float8": {
       "smt-z3": {
-        "rlimit": 45,
-        "terminationWork": 9.0
+        "terminationWork": 2.0
       }
     },
-    "verification/valid/StableSorter": {
+    "verification/valid/MergeSort": {
       "smt-z3": {
-        "rlimit": 5
+        "terminationWork": 1.0
+      }
+    },
+    "verification/valid/MergeSort2": {
+      "smt-z3": {
+        "terminationWork": 1.0
       }
     }
   }

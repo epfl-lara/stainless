@@ -53,12 +53,14 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
     val extraOpts = Seq("--batched", "--solvers=smt-z3", "--timeout=60", "--vc-cache=false")
     val name = s"genc/valid/${new File(file).getName.stripSuffix(".scala")}"
     test(s"stainless ${extraOpts.mkString(" ")} $file") {
-      val (localCtx, optReport) = runMainWithArgs(Array(file) ++ extraOpts, budgetOptions(name, _))
-      optReport.foreach(report =>
-        Calibration.record(budgetName, name, inox.Options.empty, localCtx.options, report, report.extractionSummary))
-      assert(localCtx.reporter.errorCount == 0, "No errors")
-      assert(optReport.nonEmpty, "Valid report returned by Stainless")
-      assert(optReport.get.isSuccess, "Only valid VCs")
+      budgeted(name, inox.Options.empty) { extra =>
+        val (localCtx, optReport) = runMainWithArgs(Array(file) ++ extraOpts, o => budgetOptions(name, o) ++ extra)
+        (localCtx.options, optReport, (localCtx, optReport))
+      } { (localCtx, optReport) =>
+        assert(localCtx.reporter.errorCount == 0, "No errors")
+        assert(optReport.nonEmpty, "Valid report returned by Stainless")
+        assert(optReport.get.isSuccess, "Only valid VCs")
+      }
     }
   }
 
