@@ -424,9 +424,8 @@ lazy val root = (project in file("."))
 // from the latest tag, through `git describe` (sbt-git): v0.11.0 gives 0.11.0, and -SNAPSHOT is
 // appended when the working tree has uncommitted changes.
 // `sbt stainless-library/publishSigned stainless-dotty-plugin/publishSigned` signs the artifacts
-// and stages them locally (in target/sona-staging), `sbt sonaRelease` uploads them to the Central
-// Portal and releases them (`sbt sonaUpload` only uploads them, to inspect them in the Portal
-// first). Both read the Portal token from SONATYPE_USERNAME and SONATYPE_PASSWORD.
+// and stages them locally in target/sona-staging. `sbt sonaBundle` packages them for the GitHub
+// release. The stainless-maven-central.yml workflow submits that bundle to the Central Portal.
 def publishMavenSettings: Seq[Setting[_]] = Seq(
   homepage := Some(url("https://epfl-lara.github.io/stainless/")),
   scmInfo := Some(ScmInfo(

@@ -1,0 +1,183 @@
+name: Publish Stainless to Maven Central
+
+# Publishes the signed bundle attached by stainless-release.yml. The `release`
+# environment provides SONATYPE_USERNAME and SONATYPE_PASSWORD, a Central Portal
+# user token for an account that can publish to ch.epfl.lara.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub release tag (e.g. v0.11.0). Leave blank to use the latest stable release.'
+        type: string
+      mode:
+        description: 'release publishes automatically after validation. upload leaves publication for review in the Central Portal.'
+        type: choice
+        options: [release, upload]
+        default: release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maven-central
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 30
+    steps:
+    - name: Download the signed release bundle
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        REQUESTED_TAG: ${{ inputs.tag }}
+      run: |
+        tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+        release_args=()
+        if [[ -n "$REQUESTED_TAG" ]]; then
+          if [[ ! "$REQUESTED_TAG" =~ $tag_pattern ]]; then
+            echo '::error::The release tag must look like vX.Y.Z.'
+            exit 1
+          fi
+          release_args+=("$REQUESTED_TAG")
+        fi
+
+        tag=$(gh release view "${release_args[@]}" --json tagName,isDraft,isPrerelease \
+          --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')
+        if [[ ! "$tag" =~ $tag_pattern ]]; then
+          echo '::error::Expected a published stable GitHub release with a vX.Y.Z tag.'
+          exit 1
+        fi
+
+        asset="stainless-maven-central-$tag.zip"
+        bundle="$RUNNER_TEMP/$asset"
+        if ! gh release download "$tag" --pattern "$asset" --output "$bundle"; then
+          echo "::error::Could not download $asset from release $tag. The release must include a signed Maven Central bundle."
+          exit 1
+        fi
+        echo "Using the signed Maven Central bundle from GitHub release $tag"
+        printf 'TAG=%s\nBUNDLE=%s\n' "$tag" "$bundle" >> "$GITHUB_ENV"
+
+    - name: Validate the bundle and check whether it is already published
+      id: published
+      run: |
+        poms=$(python3 - "$BUNDLE" "${TAG#v}" <<'PY'
+        import re
+        import sys
+        from zipfile import ZipFile
+
+        bundle, version = sys.argv[1:]
+        artifacts = {}
+        with ZipFile(bundle) as archive:
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+                parts = entry.filename.split("/")
+                if len(parts) != 6 or parts[:3] != ["ch", "epfl", "lara"] or parts[4] != version:
+                    sys.exit(f"Unexpected Maven bundle path: {entry.filename}")
+                _, _, _, artifact, _, filename = parts
+                files = artifacts.setdefault(artifact, set())
+                if filename in files:
+                    sys.exit(f"Duplicate Maven bundle path: {entry.filename}")
+                files.add(filename)
+
+        plugin = r"stainless-dotty-plugin_3\.[0-9]+\.[0-9]+[A-Za-z0-9.+-]*"
+        if len(artifacts) != 2 or "stainless-library_3" not in artifacts or not any(
+            re.fullmatch(plugin, artifact) for artifact in artifacts
+        ):
+            sys.exit(f"Expected the Stainless library and compiler plugin, found {sorted(artifacts)}")
+
+        for artifact, files in sorted(artifacts.items()):
+            base = f"{artifact}-{version}"
+            for extension in (".pom", ".jar", "-sources.jar", "-javadoc.jar"):
+                for sidecar in ("", ".asc", ".md5", ".sha1"):
+                    filename = base + extension + sidecar
+                    if filename not in files:
+                        sys.exit(f"Missing Maven bundle file: {filename}")
+            print(f"ch/epfl/lara/{artifact}/{version}/{base}.pom")
+        PY
+        )
+
+        count=0
+        while IFS= read -r pom; do
+          code=$(curl --silent --show-error --head --max-time 30 --output /dev/null \
+            --write-out '%{http_code}' "https://repo1.maven.org/maven2/$pom")
+          case "$code" in
+            200) count=$((count + 1)) ;;
+            404) ;;
+            *) echo "::error::Maven Central returned HTTP $code for $pom"; exit 1 ;;
+          esac
+        done <<< "$poms"
+
+        case "$count" in
+          0) echo 'already=false' >> "$GITHUB_OUTPUT" ;;
+          2)
+            echo "::notice::Stainless $TAG is already on Maven Central."
+            echo 'already=true' >> "$GITHUB_OUTPUT"
+            ;;
+          *) echo "::error::Only one of the two artifacts for $TAG is visible on Maven Central."; exit 1 ;;
+        esac
+
+    - name: Submit the bundle to the Central Portal
+      if: steps.published.outputs.already == 'false'
+      env:
+        MODE: ${{ inputs.mode }}
+        SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+        SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+      run: |
+        token=$(printf '%s:%s' "${SONATYPE_USERNAME:?}" "${SONATYPE_PASSWORD:?}" | base64 -w 0)
+        echo "::add-mask::$token"
+        auth="Authorization: Bearer $token"
+        api=https://central.sonatype.com/api/v1/publisher
+        publishing_type=AUTOMATIC
+        if [[ "$MODE" == upload ]]; then
+          publishing_type=USER_MANAGED
+        fi
+
+        if ! deployment=$(curl --fail-with-body --silent --show-error --max-time 600 \
+          --header "$auth" --form "bundle=@$BUNDLE;type=application/octet-stream" \
+          "$api/upload?name=stainless-$TAG&publishingType=$publishing_type"); then
+          echo "::error::Central Portal upload failed: $deployment"
+          exit 1
+        fi
+        if [[ ! "$deployment" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+          echo '::error::Central Portal did not return a deployment ID.'
+          exit 1
+        fi
+        echo "Central Portal deployment for $TAG: $deployment"
+        printf 'Central Portal deployment for `%s`: `%s`\n\n' "$TAG" "$deployment" >> "$GITHUB_STEP_SUMMARY"
+
+        deadline=$((SECONDS + 900))
+        while (( SECONDS < deadline )); do
+          status=$(curl --fail --silent --show-error --max-time 30 --retry 2 \
+            --header "$auth" --request POST "$api/status?id=$deployment")
+          state=$(jq -er '.deploymentState' <<< "$status")
+          case "$state" in
+            PUBLISHED)
+              echo "Stainless $TAG was published to Maven Central."
+              echo 'Published to Maven Central.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            VALIDATED)
+              if [[ "$MODE" == upload ]]; then
+                echo "Stainless $TAG is ready for review in the Central Portal."
+                echo 'Validated and ready for review in the Central Portal.' >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              ;;
+            FAILED)
+              echo "::error::Central Portal deployment $deployment failed."
+              jq '.errors' <<< "$status"
+              exit 1
+              ;;
+          esac
+          sleep 10
+        done
+        echo "::error::Timed out waiting for deployment $deployment (last state: $state). Check the Central Portal before rerunning."
+        exit 1
