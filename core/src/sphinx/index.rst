@@ -17,10 +17,12 @@ Contents:
    tutorial
    options
    verification
+   quantifiedproperties
    laws
    imperative
    equivalence
    ghost
+   refinementtypes
    wrap
    purescala
    library

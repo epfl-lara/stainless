@@ -38,10 +38,15 @@ class Scala2IRPhase(val arrayLengthsMap: Map[Identifier, Int])
     val impl = new S2IRImpl(tt, tt, ctxDB, syms, arrayLengthsMap)
     impl.run()
 
+    // Sort functions and classes by their (unique) id so that the IR — and therefore the
+    // generated C — is deterministic. `funResults`/`classResults` are mutable maps whose
+    // `values` iteration order is not stable across JVM runs; leaving it unsorted makes
+    // downstream output (e.g. fresh-variable numbering in the Normaliser, which shares a
+    // counter across functions, and datatype declaration order in IR2C) non-deterministic.
     CIR.Prog(
       impl.declResults.toList,
-      impl.funResults.values.toList,
-      impl.classResults.filter { case ((ct, _), _) => !isGlobal(ct)(using syms) }.values.toList,
+      impl.funResults.values.toList.sortBy(_.id),
+      impl.classResults.filter { case ((ct, _), _) => !isGlobal(ct)(using syms) }.values.toList.sortBy(_.id),
     )
   }
 }
@@ -84,15 +89,17 @@ private class S2IRImpl(override val s: tt.type,
   def run(): Unit = {
     checkGlobalUsage()
 
-    // Start the transformation from `@cCode.export` (and `@cCode.global`) functions and classes
-    for (fd <- symbols.functions.values if fd.isExported || fd.flags.exists(_.name == "cCode.define")) {
+    // Start the transformation from `@cCode.export` (and `@cCode.global`) functions and classes.
+    // Iterate in a deterministic (id-sorted) order: the order in which `val`s and global fields
+    // get registered is the order of the global declarations in the generated C.
+    for (fd <- symbols.functions.values.toSeq.sortBy(_.id) if fd.isExported || fd.flags.exists(_.name == "cCode.define")) {
       if (fd.isVal)
         registerVal(fd)
       else
-        rec(Outer(fd), Seq())(using Map.empty, Env(Map.empty, Map.empty, fd.isExported))
+        rec(Outer(fd), Seq())(using Map.empty, emptyEnv(fd.isExported))
     }
 
-    for (cd <- symbols.classes.values if cd.isExported || cd.isGlobal)
+    for (cd <- symbols.classes.values.toSeq.sortBy(_.id) if cd.isExported || cd.isGlobal)
       rec(cd.typed.toType)(using Map.empty)
   }
 
@@ -110,6 +117,8 @@ private class S2IRImpl(override val s: tt.type,
   // The `classResults` might be queried with a generic class type, which is why we keep the concrete
   // type mapping in the cache key
   val classResults = MutableMap[(ClassType, TypeMapping), CIR.ClassDef]()
+  val classResultsById = MutableMap[CIR.Id, CIR.ClassDef]()
+  val tupleResultsById = MutableMap[CIR.Id, CIR.ClassDef]()
 
 
 
@@ -119,18 +128,28 @@ private class S2IRImpl(override val s: tt.type,
   // When converting expressions, we keep track of the variable in scope to build Bindings
   // Also, the identifier might not have the correct type (e.g. when generic). We therefore
   // need an external *concrete* type.
-  case class Env(
+  private case class Env(
     bindings: Map[(ValDef, Type), CIR.ValDef],
     lfds: Map[Identifier, LocalFunDef],
-    inExported: Boolean // true when we're inside an exported function
+    inExported: Boolean, // true when we're inside an exported function
+    inGlobalInit: Boolean, // true when converting the initial value of a global declaration
+    inHeaderInit: Boolean, // true when the value of that global declaration is given in the header file
+    localNames: LocalNameAllocator
   )
 
   // Keep track of generic to concrete type mapping
   private type TypeMapping = Map[TypeParameter, Type]
 
+  private def emptyEnv(inExported: Boolean = false, inGlobalInit: Boolean = false, inHeaderInit: Boolean = false): Env =
+    Env(Map.empty, Map.empty, inExported, inGlobalInit, inHeaderInit, new LocalNameAllocator(globalReservedNames))
+
   // Here, when contexts are translated, there might remain some generic types. We use `tm` to make them disapear.
-  private def convertVarInfoToArg(vi: VarInfo)(using tm: TypeMapping) = CIR.ValDef(rec(vi.vd.id), rec(vi.typ), vi.isVar)
-  private def convertVarInfoToParam(vi: VarInfo)(using tm: TypeMapping) = CIR.Binding(convertVarInfoToArg(vi))
+  private def convertVarInfoToArg(vi: VarInfo)(using tm: TypeMapping, names: LocalNameAllocator) =
+    CIR.ValDef(names(vi.vd.id), rec(vi.typ), vi.isVar)
+  private def convertVarInfoToParam(vi: VarInfo)(using env: Env, tm: TypeMapping) = {
+    val typ = instantiateType(vi.typ, tm)
+    CIR.Binding(env.bindings(vi.vd, typ))
+  }
 
   def flagsToModes(flags: Seq[Flag]): Seq[DeclarationMode] = flags.flatMap {
     case flag if flag.name == "cCode.static" => Some(Static)
@@ -142,17 +161,51 @@ private class S2IRImpl(override val s: tt.type,
     case _ => None
   }
 
+  /** Adds the `Const` mode to the declaration `modes` of an immutable global (i.e., not a `var` and
+    * not of a mutable type), unless it is translated to a macro or is not declared at all.
+    */
+  private def withConst(vd: CIR.ValDef, modes: Seq[DeclarationMode]): Seq[DeclarationMode] =
+    if (vd.isMutable || modes.exists(m => m == Const || m == Define || m == External)) modes
+    else modes :+ Const
+
+  /** Declaration modes of a top-level `val`: `static const` in the generated C file, unless it is
+    * exported, in which case it is defined in the header file instead (see `CPrinter`).
+    */
+  private def valModes(vd: CIR.ValDef, flags: Seq[Flag]): Seq[DeclarationMode] = {
+    val modes = withConst(vd, flagsToModes(flags))
+    if (modes.contains(Const) && !modes.contains(Export) && !modes.contains(Static)) modes :+ Static
+    else modes
+  }
+
+  /** The `val`s whose value is being translated, innermost first. */
+  private var valsInProgress: List[FunDef] = Nil
+
+  /** Translates the value of the `val` `fd` with `translate`, reporting an error if that value depends on
+    * itself (which would otherwise make the inlining of constants loop).
+    */
+  private def translateValue[T](fd: FunDef)(translate: => T): T = {
+    if (valsInProgress.contains(fd)) {
+      val cycle = (fd :: valsInProgress.takeWhile(_ != fd).reverse) :+ fd
+      reporter.fatalError(fd.getPos, s"Cyclic definition of constants: ${cycle.map(_.id.asString).mkString(" -> ")}")
+    }
+    valsInProgress = fd :: valsInProgress
+    try translate finally valsInProgress = valsInProgress.tail
+  }
+
   val registered = MutableSet[FunDef]()
   def registerVal(fd: FunDef): Unit = {
     if (!registered(fd)) {
       registered += fd
-      val newId = rec(fd.id, withUnique = !fd.isExported && !fd.isDropped && !fd.noMangling)
-      val newType = rec(fd.returnType)(using Map.empty)
+      val vd = CIR.ValDef(buildId(fd), rec(fd.returnType)(using Map.empty), false)
       if (fd.isDropped) {
-        declResults += ((CIR.Decl(CIR.ValDef(newId, newType, false), None), flagsToModes(fd.flags)))
+        checkDefinedTypes(vd.typ, fd.getPos)
+        declResults += ((CIR.Decl(vd, None), flagsToModes(fd.flags)))
       } else {
-        val newBody = rec(fd.fullBody)(using Env(Map.empty, Map.empty, fd.isExported), Map.empty)
-        declResults += ((CIR.Decl(CIR.ValDef(newId, newType, false), Some(newBody)), flagsToModes(fd.flags)))
+        val modes = valModes(vd, fd.flags)
+        if (modes.contains(Define)) checkDefinedTypes(vd.typ, fd.getPos) else checkDeclaredType(vd.typ, fd.getPos)
+        val initEnv = emptyEnv(fd.isExported, inGlobalInit = true, inHeaderInit = isDefinedInHeader(modes))
+        val init = translateValue(fd)(rec(fd.fullBody)(using initEnv, Map.empty))
+        declResults += ((CIR.Decl(vd, Some(init)), modes))
       }
     }
   }
@@ -171,26 +224,44 @@ private class S2IRImpl(override val s: tt.type,
       val cd = syms.getClass(ct.id)
       cd.parents.isEmpty && cd.children.isEmpty && args.forall(onlyZeroes(_, debug))
     case FiniteArray(elems, _) => elems.forall(onlyZeroes(_, debug))
-    case LargeArray(elems, default, _, _) => elems.values.forall(onlyZeroes(_, debug)) && onlyZeroes(default)
+    case LargeArray(elems, default, size, _) =>
+      // The size is not evaluated when the value is zero-filled
+      analysis.effects(size).isEmpty && elems.values.forall(onlyZeroes(_, debug)) && onlyZeroes(default)
+    case _ => false
+  }
+
+  /** Whether `typ` contains an array whose length no class invariant fixes. C represents such an array by a
+    * pointer to its elements and its length, which zero-filling would turn into an empty array.
+    */
+  private def containsVariableLengthArray(typ: CIR.Type): Boolean = typ match {
+    case CIR.ArrayType(_, None) => true
+    case CIR.ArrayType(base, Some(_)) => containsVariableLengthArray(base)
+    case CIR.ClassType(cd) => cd.fields exists { case (vd, _) => containsVariableLengthArray(vd.typ) }
     case _ => false
   }
 
   private def buildLet(x: ValDef, e: Expr, body: Expr, isVar: Boolean)
                       (using env: Env, tm: TypeMapping): CIR.Expr = {
     val tpe = rec(x.tpe)
-    val vd = CIR.ValDef(rec(x.id), tpe, isVar)
+    checkDeclaredType(tpe, x.getPos)
+    if (isMutableFunctionPointer(tpe) && isVariableOrField(e))
+      reporter.fatalError(x.getPos, "References to mutable classes with a single field of function type are not supported by GenC")
+    val vd = CIR.ValDef(env.localNames(x.id), tpe, isVar)
     val newBindings = env.bindings + ((x, instantiateType(x.tpe, tm)) -> vd)
 
-    val decl: Seq[CIR.Expr] = try {
-      Seq(CIR.Decl(vd, Some(rec(e))))
-    } catch {
-      case t: Throwable if onlyZeroes(e) && (t.toString.contains("VLAs cannot") || t.toString.contains("VLA elements")) =>
-        reporter.reset()
+    // An array field whose length is fixed by a class invariant is part of the C struct, and can only be
+    // initialised from within the struct literal, which GenC only does for static arrays of scalars. A value
+    // that only contains zeroes is therefore built by zero-filling the variable, if its type contains arrays
+    // and all their lengths are fixed (see `containsVariableLengthArray`). The sizes given to the arrays of the
+    // value are then not evaluated: the class invariants give their lengths (see `onlyZeroes` for their effects).
+    val decl: Seq[CIR.Expr] =
+      if (onlyZeroes(e) && tpe.containsArray && !containsVariableLengthArray(tpe))
         Seq(
           CIR.Decl(vd, None),
           CIR.MemSet(CIR.Binding(vd), CIR.Lit(L.Int8Lit(0)), CIR.SizeOf(tpe))
         )
-    }
+      else
+        Seq(CIR.Decl(vd, Some(rec(e))))
     val rest = rec(body)(using env.copy(bindings = newBindings), tm)
     CIR.buildBlock(decl :+ rest)
   }
@@ -200,22 +271,57 @@ private class S2IRImpl(override val s: tt.type,
   //   rec(tfd.fd.id) + (if (tfd.tps.nonEmpty) buildIdPostfix(tfd.tps) else buildIdFromTypeMapping(tm))
 
   // Include the "nesting path" in case of generic functions to avoid ambiguity
-  private def buildId(fa: FunAbstraction, tps: Seq[Type])(using tm: TypeMapping): CIR.Id = {
-    val exported = fa.isInstanceOf[Outer] && fa.asInstanceOf[Outer].fd.isExported
-    rec(fa.id, withUnique = !exported && !fa.isDropped && !fa.noMangling) + (if (tps.nonEmpty) buildIdPostfix(tps) else buildIdFromTypeMapping(tm))
+  private def buildId(fa: FunAbstraction, tps: Seq[Type])(using tm: TypeMapping): CIR.Id = fa match {
+    case outer: Outer if outer.fd.isVal && tps.isEmpty =>
+      buildId(outer.fd)
+
+    case _ =>
+      val postfix = if (tps.nonEmpty) buildIdPostfix(tps) else buildIdFromTypeMapping(tm)
+      val preferred = fa.id.name + postfix
+      globalName(("function", fa.id, postfix), preferred)
   }
 
-  private def buildId(ct: ClassType)(using TypeMapping): CIR.Id = {
-    val exported = ct.tcd.cd.isExported
-    rec(ct.tcd.id, withUnique = !exported && !ct.tcd.cd.noMangling) + buildIdPostfix(ct.tps)
+  private def buildId(fd: FunDef): CIR.Id = {
+    globalName(("value", fd.id), fd.id.name)
+  }
+
+  private def buildId(ct: ClassType)(using tm: TypeMapping): CIR.Id = {
+    val postfix =
+      if (ct.tps.nonEmpty) buildIdPostfix(ct.tps)
+      else if (ct.tcd.cd.isGeneric) buildIdFromTypeMapping(tm)
+      else ""
+    val preferred = ct.tcd.id.name + postfix
+    globalName(("type", preferred), preferred)
   }
 
   private def buildIdPostfix(tps: Seq[Type])(using TypeMapping): CIR.Id = if (tps.isEmpty) "" else {
-    "_" + (tps filterNot { _ == Untyped } map rec map CIR.repId mkString "_")
+    "_" + (tps filterNot { _ == Untyped } map typeIdPart mkString "_")
   }
 
   private def buildIdFromTypeMapping(tm: TypeMapping): CIR.Id = if (tm.isEmpty) "" else {
-    "_" + (tm.values map { t => CIR.repId(rec(t)(using tm)) } mkString "_")
+    "_" + (tm.values map { t => typeIdPart(t)(using tm) } mkString "_")
+  }
+
+  private def typeIdPart(typ: Type)(using tm: TypeMapping): String = typ match {
+    case UnitType() => "unit"
+    case BooleanType() => "bool"
+    case BVType(true, 8) => "int8"
+    case BVType(true, 16) => "int16"
+    case BVType(true, 32) => "int32"
+    case BVType(true, 64) => "int64"
+    case BVType(false, 8) => "uint8"
+    case BVType(false, 16) => "uint16"
+    case BVType(false, 32) => "uint32"
+    case BVType(false, 64) => "uint64"
+    case CharType() => "char"
+    case StringType() => "string"
+    case ct: ClassType => ct.tcd.id.name + buildIdPostfix(ct.tps)
+    case ArrayType(base) => "array_" + typeIdPart(base)
+    case TupleType(bases) => "Tuple" + buildIdPostfix(bases)
+    case FunctionType(from, to) => "function_" + ((from :+ to) map typeIdPart mkString "_")
+    case tp: TypeParameter => typeIdPart(instantiateType(tp, tm))
+    case Untyped => "untyped"
+    case t => reporter.fatalError(t.getPos, s"Cannot build GenC type name for ${t.asString}")
   }
 
   // Check validity of the operator
@@ -230,7 +336,17 @@ private class S2IRImpl(override val s: tt.type,
 
     def isLogical: Boolean = ops forall { _.isLogical }
     def isIntegral: Boolean = ops forall { _.isIntegral }
-    def isPairOfT: Boolean = (ops.size == 2) && (ops forall { _ == ops(0) }) // or use <=???
+    /** Whether `==` can compare values of types `t1` and `t2`. The classes of a hierarchy are all represented
+      * by the C type of its top class (see ClassLifter), the static length of an array field is not part of
+      * its type in Stainless, and C promotes integers before comparing them as Scala widens them (a literal
+      * pattern can compare a `Byte` scrutinee with an `Int` literal, for instance).
+      */
+    def isComparable(t1: CIR.Type, t2: CIR.Type): Boolean = (t1, t2) match {
+      case (CIR.ClassType(cd1), CIR.ClassType(cd2)) => cd1.hierarchyTop == cd2.hierarchyTop
+      case (CIR.ArrayType(base1, _), CIR.ArrayType(base2, _)) => base1 == base2
+      case _ => t1 == t2 || (t1.isIntegral && t2.isIntegral)
+    }
+    def isPairOfT: Boolean = (ops.size == 2) && isComparable(ops(0), ops(1))
 
     op match {
       case _: O.FromPairOfT => check(isPairOfT)
@@ -252,6 +368,8 @@ private class S2IRImpl(override val s: tt.type,
       case CIR.Binding(vd) => isVdMutable(vd)
       case CIR.Block(exprs :+ CIR.Binding(vd)) => isVdMutable(vd) && !exprs.exists {
         case CIR.Decl(`vd`, Some(e)) => !isRefToMutableVar((e, arg._2))
+        // A variable that the block declares without initial value is zero-filled (see `buildLet`)
+        case CIR.Decl(`vd`, None) => true
         case _ => false
       }
       case _ => false
@@ -265,13 +383,26 @@ private class S2IRImpl(override val s: tt.type,
     }
   }
 
+  /** Rejects the arguments `args` of the constructor of `cd` that give something else than a new array of a
+    * constant length to a field that is an array of a fixed length. Such an array is part of the C struct of the
+    * class: it has to be initialised within the struct literal, and cannot refer to another array.
+    */
+  private def checkFixedArrayArgs(cd: CIR.ClassDef, args: Seq[(CIR.Expr, Position)]): Unit = {
+    for (((arg, pos), (field, _)) <- args zip cd.fields if field.typ.isFixedArray) arg match {
+      case CIR.ArrayInit(_: CIR.ArrayAllocStatic) =>
+      case _ =>
+        reporter.fatalError(pos, s"The array field ${field.id} has a fixed length: it must be initialised with " +
+          "an array literal or with `Array.fill`")
+    }
+  }
+
   private def buildBinOp(lhs0: Expr, op: O.BinaryOperator, rhs0: Expr)
                         (pos: Position)
                         (using env: Env, tm: TypeMapping) = {
     val lhs = rec(lhs0)
     val rhs = rec(rhs0)
 
-    checkOp(op, Seq(lhs.getType, lhs.getType), pos)
+    checkOp(op, Seq(lhs.getType, rhs.getType), pos)
 
     CIR.BinOp(op, lhs, rhs)
   }
@@ -299,16 +430,76 @@ private class S2IRImpl(override val s: tt.type,
   // Tuples are converted to classes
   private def tuple2Class(typ: Type)(using TypeMapping): CIR.ClassDef = typ match {
     case TupleType(bases) =>
-      val types = bases map rec
-      val fields = types.zipWithIndex map { case (typ, i) => (CIR.ValDef("_" + (i+1), typ, isVar = false), Seq.empty) }
       val id = "Tuple" + buildIdPostfix(bases)
-      CIR.ClassDef(id, None, fields, isAbstract = false, isExported = false, isPacked = false)
+      tupleResultsById.getOrElseUpdate(id, {
+        val types = bases map rec
+        val fields = types.zipWithIndex map { case (typ, i) => (CIR.ValDef("_" + (i+1), typ, isVar = false), Seq.empty) }
+        CIR.ClassDef(id, None, fields, isAbstract = false, isExported = false, isPacked = false)
+      })
 
     case _ => reporter.fatalError(typ.getPos, s"Unexpected ${typ.getClass} instead of TupleType")
   }
 
   private def castNotSupported(ct: ClassType): Boolean =
     ct.tcd.cd.isAbstract && ct.tcd.parents.nonEmpty
+
+  /** Whether GenC represents the values of type `typ` by C function pointers: the values of function types, and
+    * those of classes with a single field of such a type, which StructInliner replaces with their field. The C
+    * printer can only declare variables, fields and parameters of such types: it cannot print arrays of them,
+    * pointers to them, or function types taking or returning them.
+    */
+  private def isFunctionPointer(typ: CIR.Type): Boolean = typ match {
+    case _: CIR.FunType => true
+    case CIR.ClassType(cd) => cd.parent.isEmpty && cd.fields.size == 1 && isFunctionPointer(cd.fields.head._1.typ)
+    case _ => false
+  }
+
+  /** Rejects at `pos` the type `typ` of a variable, field or parameter that GenC declares, if the C printer cannot
+    * print it: a function type taking or returning functions, or a type for which [[checkDefinedTypes]] fails.
+    */
+  private def checkDeclaredType(typ: CIR.Type, pos: Position): Unit = {
+    typ match {
+      case CIR.FunType(_, params, ret) if (ret +: params) exists isFunctionPointer =>
+        reporter.fatalError(pos, "Function types taking or returning functions are not supported by GenC")
+      case _ =>
+    }
+    checkDefinedTypes(typ, pos)
+  }
+
+  /** Rejects at `pos` the type `typ` if GenC defines types for it that the C printer cannot print: an array of
+    * function pointers, or a tuple with an element of a type for which [[checkDeclaredType]] fails. (Classes
+    * check their fields themselves.) GenC defines these types even for the parameters of the dropped and the
+    * manually defined functions, whose signatures it does not print.
+    */
+  private def checkDefinedTypes(typ: CIR.Type, pos: Position): Unit = typ match {
+    case CIR.ArrayType(base, _) =>
+      if (isFunctionPointer(base))
+        reporter.fatalError(pos, "Arrays of functions are not supported by GenC")
+      checkDefinedTypes(base, pos)
+    case CIR.FunType(_, params, ret) =>
+      (ret +: params) foreach { checkDefinedTypes(_, pos) }
+    case CIR.ClassType(cd) if tupleResultsById.get(cd.id).contains(cd) =>
+      cd.fields foreach { case (vd, _) => checkDeclaredType(vd.typ, pos) }
+    case _ =>
+  }
+
+  /** Whether `typ` is a mutable class with a single field of function type, of which a reference would be a pointer
+    * to a function (see [[isFunctionPointer]]). GenC passes the parameters of mutable types by reference, and makes
+    * the local variables initialised with a variable or a field of such types references to them.
+    */
+  private def isMutableFunctionPointer(typ: CIR.Type): Boolean = typ.isMutable && isFunctionPointer(typ)
+
+  /** Whether the value of `e` is a variable or a field, of which a local variable initialised with `e` becomes a
+    * reference if it has a mutable type.
+    */
+  private def isVariableOrField(e: Expr): Boolean = e match {
+    case _: Variable | _: ClassSelector | _: TupleSelect => true
+    case Annotated(body, _) => isVariableOrField(body)
+    case Let(_, _, body) => isVariableOrField(body)
+    case LetVar(_, _, body) => isVariableOrField(body)
+    case Block(_, last) => isVariableOrField(last)
+    case _ => false
+  }
 
   /****************************************************************************************************
    *                                                       Pattern Matching helper functions          *
@@ -324,19 +515,12 @@ private class S2IRImpl(override val s: tt.type,
     }
   }
 
-  private object ElseCase {
-    def unapply(caze: PMCase): Option[CIR.Expr] = {
-      if (CIR.True == caze.fullCondition) Some(caze.body)
-      else None
-    }
-  }
-
   private def convertPatMap(scrutinee0: Expr, cases0: Seq[MatchCase])(using env: Env, tm: TypeMapping): CIR.Expr = {
     require(cases0.nonEmpty)
 
     def withTmp(typ: Type, value: Expr, env: Env): (Variable, Some[CIR.Decl], Env) = {
       val tmp0 = ValDef.fresh("tmp", typ)
-      val tmpId = rec(tmp0.id)
+      val tmpId = env.localNames(tmp0.id)
       val tmpTyp = rec(typ)
       val tmp = CIR.ValDef(tmpId, tmpTyp, isVar = false)
       val pre = CIR.Decl(tmp, Some(rec(value)(using env, tm)))
@@ -351,8 +535,12 @@ private class S2IRImpl(override val s: tt.type,
       case Block(Nil, v: Variable) => (v, None, env)
       case Block(init, v: Variable) => (v, Some(rec(Block(init.init, init.last))), env)
 
-      // case field @ CaseClassSelector(_, _: Variable, _) => (field, None, env)
-      case field @ ADTSelector(_, _) => (field, None, env)
+      // A field selection is bound to a temporary rather than re-evaluated in each case, so that a
+      // case body that reassigns the field does not change what the pattern binders refer to. If
+      // the field has a mutable type, the Referentiator makes the temporary a pointer to the field,
+      // so mutations through the binders still reach the original object.
+      case _: ClassSelector | _: TupleSelect =>
+        withTmp(scrutinee0.getType, scrutinee0, env)
 
       case select @ ArraySelect(_: Variable, _: Variable | _: BVLiteral) => (select, None, env)
       case select @ ArraySelect(array: Variable, index) =>
@@ -378,14 +566,10 @@ private class S2IRImpl(override val s: tt.type,
 
     val cases = cases0 map { caze => convertCase(scrutinee, caze)(using newEnv, tm) }
 
-    // Identify the last case
-    val last = cases.last match {
-      case ElseCase(body) => body
-      case caze => CIR.If(caze.fullCondition, caze.body)
-    }
-
-    // Combine all cases, using a foldRight
-    val patmat = cases.init.foldRight(last) { case (caze, acc) =>
+    // Stainless verifies that matches are exhaustive, so the last case needs no condition (as in `matchToIfThenElse`):
+    // with one, the C compiler would see a path through no case, and warn that the function may not return a value.
+    // Guards have no effects (see `EffectsChecker`), so dropping the last one drops no effect.
+    val patmat = cases.init.foldRight(cases.last.body) { case (caze, acc) =>
       CIR.IfElse(caze.fullCondition, caze.body, acc)
     }
 
@@ -468,6 +652,9 @@ private class S2IRImpl(override val s: tt.type,
       case AlternativePattern(_, _) =>
         reporter.fatalError(pat.getPos, s"Alternative Pattern, a.k.a pattern disjunction, is not yet supported by GenC")
 
+      case RefinementPattern(pat, pred) =>
+        reporter.fatalError(pat.getPos, s"Refinement Pattern, a.k.a pattern with a predicate, is not yet supported by GenC")
+
       case UnapplyPattern(_, _, _, _, _) =>
         reporter.fatalError(pat.getPos, s"Unapply Pattern, a.k.a. Extractor Objects, is not supported by GenC")
     }
@@ -485,6 +672,81 @@ private class S2IRImpl(override val s: tt.type,
   private def rec(id: Identifier, withUnique: Boolean = true): CIR.Id = {
     if (withUnique) id.uniqueNameDelimited("_")
     else id.name
+  }
+
+  private lazy val globalReservedNames: Set[String] = {
+    val functionNames = syms.functions.values.flatMap(fd => Seq(fd.id.name, fd.id.uniqueNameDelimited("_")))
+    val classNames = syms.classes.values.flatMap(cd => Seq(cd.id.name, cd.id.uniqueNameDelimited("_")))
+    val globalFieldNames = syms.classes.values.filter(_.isGlobal).flatMap { cd =>
+      cd.fields.flatMap(vd => Seq(vd.id.name, vd.id.uniqueNameDelimited("_")))
+    }
+
+    (functionNames ++ classNames ++ globalFieldNames).toSet
+  }
+
+  private val globalNames = new LocalNameAllocator()
+  private val globalNameCache = MutableMap[Any, CIR.Id]()
+
+  private def globalName(key: Any, preferred: String): CIR.Id =
+    globalNameCache.getOrElseUpdate(key, globalNames(preferred))
+
+  private def globalFieldName(cd: ClassDef, vd: ValDef): CIR.Id =
+    globalName(("global-field", cd.id, vd.id), vd.id.name)
+
+  private class LocalNameAllocator(initiallyUsed: Iterable[String] = Nil) {
+    private val used = MutableSet[String]()
+    initiallyUsed.foreach(name => used += name)
+    LocalNameAllocator.cReservedNames.foreach(name => used += name)
+
+    def apply(id: Identifier): CIR.Id = apply(id.name)
+
+    def apply(name: String): CIR.Id = {
+      val base = cleanCIdentifier(name)
+      if (!used(base)) {
+        used += base
+        base
+      } else {
+        var index = 1
+        var candidate = s"${base}_$index"
+        while (used(candidate)) {
+          index += 1
+          candidate = s"${base}_$index"
+        }
+        used += candidate
+        candidate
+      }
+    }
+  }
+
+  private def cleanCIdentifier(name: String): String = {
+    def validFirst(c: Char) = c == '_' || c.isLetter
+    def validRest(c: Char) = c == '_' || c.isLetterOrDigit
+
+    val cleaned = name.zipWithIndex.map { case (c, i) =>
+      if ((i == 0 && validFirst(c)) || (i > 0 && validRest(c))) c else '_'
+    }.mkString
+
+    if (cleaned.nonEmpty && validFirst(cleaned.head)) cleaned else "local"
+  }
+
+  private object LocalNameAllocator {
+    val cReservedNames: Set[String] = Set(
+      "auto", "break", "case", "char", "const", "continue", "default", "do",
+      "double", "else", "enum", "extern", "float", "for", "goto", "if",
+      "inline", "int", "long", "register", "restrict", "return", "short",
+      "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+      "unsigned", "void", "volatile", "while", "_Bool", "_Complex", "_Imaginary",
+      "bool", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
+      "uint32_t", "uint64_t"
+    )
+  }
+
+  private def convertedField(ct: ClassType, fieldId: Identifier)(using tm: TypeMapping): CIR.ValDef = {
+    val cd = rec(ct)
+    val idx = ct.tcd.fields.indexWhere(_.id == fieldId)
+    if (idx < 0)
+      reporter.fatalError(ct.getPos, s"Unexpected field ${fieldId.asString} in class ${ct.id.asString}")
+    cd.fields(idx)._1
   }
 
   // Try first to fetch the function from cache to handle recursive funcitons.
@@ -519,18 +781,37 @@ private class S2IRImpl(override val s: tt.type,
 
     // Make sure to get the id from the function definition, not the typed one, as they don't always match.
     // Remove global parameters
+    given localNames: LocalNameAllocator = new LocalNameAllocator(globalReservedNames ++ globalNameCache.values + id)
     val newParams = fa.params.filter(vd => !isGlobal(vd.tpe))
     val paramTypes = newParams map { p => rec(p.getType) }
-    val paramIds = newParams map { p => rec(p.id) }
+    val paramIds = newParams map { p => localNames(p.id) }
     val params = (paramIds zip paramTypes) map { case (id, typ) => CIR.ValDef(id, typ, isVar = false) }
 
     // Extract the context for the function definition, taking care of the remaining generic types in the context.
 
     val funCtx = ctxDBAbs map { c => convertVarInfoToArg(c) }
 
+    // Captured variables are passed by reference, but the C printer cannot print pointers to functions
+    for ((c, vd) <- ctxDBAbs zip funCtx if isFunctionPointer(vd.typ))
+      reporter.fatalError(fa.getPos, s"Nested functions capturing a function (${c.vd.id.asString}) are not supported by GenC")
+
     val returnType = rec(fa.returnType)
     if (!fa.isManuallyDefined && !fa.isDropped && returnType.containsArray)
       reporter.fatalError(fa.getPos, "Returning arrays from function is not supported by GenC")
+
+    // The C printer prints the signatures of the functions that GenC defines, not those of the dropped and the
+    // manually defined functions
+    if (!fa.isManuallyDefined && !fa.isDropped) {
+      for ((p, typ) <- newParams zip paramTypes) {
+        checkDeclaredType(typ, p.getPos)
+        if (isMutableFunctionPointer(typ))
+          reporter.fatalError(p.getPos, "References to mutable classes with a single field of function type are not supported by GenC")
+      }
+      checkDeclaredType(returnType, fa.getPos)
+    } else {
+      for ((p, typ) <- newParams zip paramTypes) checkDefinedTypes(typ, p.getPos)
+      checkDefinedTypes(returnType, fa.getPos)
+    }
 
     val isPure = fa.flags.contains(IsPure) || (
       analysis.effects(fa.fullBody).isEmpty &&
@@ -572,7 +853,10 @@ private class S2IRImpl(override val s: tt.type,
         val bodyWithoutSpecs = exprOps.BodyWithSpecs(fa.fullBody).letsAndBody
 
         // Recurse on the FunDef body, and not the TypedFunDef one, in order to keep the correct identifiers.
-        CIR.FunBodyAST(rec(bodyWithoutSpecs)(using env.copy(bindings = newBindings), tm1))
+        // A function body is never a global initialiser, even when the function is first reached from one
+        // (e.g., through a constant of function type).
+        val bodyEnv = env.copy(bindings = newBindings, localNames = localNames, inGlobalInit = false, inHeaderInit = false)
+        CIR.FunBodyAST(rec(bodyWithoutSpecs)(using bodyEnv, tm1))
       }
 
     // Now that we have a body, we can fully build the FunDef
@@ -607,7 +891,7 @@ private class S2IRImpl(override val s: tt.type,
         CIR.DroppedType
       } else if (cd.isManuallyTyped) {
         val typeDef = cd.getManualType
-        CIR.TypeDefType(cd.id.name, typeDef.alias, typeDef.include, cd.isExported)
+        CIR.TypeDefType(buildId(ct), typeDef.alias, typeDef.include, cd.isExported)
       } else {
         CIR.ClassType(rec(ct))
       }
@@ -643,17 +927,32 @@ private class S2IRImpl(override val s: tt.type,
       if (cd.isCaseObject)
         reporter.fatalError(ct.getPos, s"Case objects (${ct.id.asString}) are not convertible to ClassDef in GenC")
 
-      // disable name mangling for fields of exported and global classes
-      val mangling = !cd.isExported && !cd.isGlobal && !cd.noMangling
+      val clazz = classResultsById.getOrElse(id, {
+        val fieldNames = new LocalNameAllocator()
 
-      val fields = tcd.fields.map(vd => vd.tpe match {
-        case ArrayType(base) if arrayLengthsMap.contains(vd.id) =>
-          (CIR.ValDef(rec(vd.id, withUnique = mangling), CIR.ArrayType(rec(base), Some(arrayLengthsMap(vd.id))), vd.flags.contains(IsVar)), flagsToModes(vd.flags))
-        case typ =>
-          (CIR.ValDef(rec(vd.id, withUnique = mangling), rec(typ), vd.flags.contains(IsVar)), flagsToModes(vd.flags))
+        def buildFieldId(vd: ValDef): CIR.Id =
+          if (cd.isGlobal) globalFieldName(cd, vd)
+          else fieldNames(vd.id)
+
+        val fields = tcd.fields.map(vd => vd.tpe match {
+          case ArrayType(base) if arrayLengthsMap.contains(vd.id) =>
+            val length = arrayLengthsMap(vd.id)
+            // The array is a fixed-length C array, and C forbids zero-length arrays
+            if (length <= 0)
+              reporter.fatalError(vd.getPos,
+                s"The length of array ${vd.id.asString} specified in the class invariant of ${cd.id.asString} " +
+                s"must be positive, but is $length")
+            (CIR.ValDef(buildFieldId(vd), CIR.ArrayType(rec(base), Some(length)), vd.flags.contains(IsVar)), flagsToModes(vd.flags))
+          case typ =>
+            (CIR.ValDef(buildFieldId(vd), rec(typ), vd.flags.contains(IsVar)), flagsToModes(vd.flags))
+        })
+        (fields zip tcd.fields) foreach { case ((field, _), vd) => checkDeclaredType(field.typ, vd.getPos) }
+
+        val newClazz = CIR.ClassDef(id, parent, fields, cd.isAbstract, cd.isExported, cd.isPacked)
+        classResultsById.update(id, newClazz)
+        newClazz
       })
-
-      val clazz = CIR.ClassDef(id, parent, fields, cd.isAbstract, cd.isExported, cd.isPacked)
+      val fields = clazz.fields
       val newAcc = acc + (ct -> clazz)
       if (cd.isGlobal) {
         assert(parent.isEmpty, "Classes annotated with `@cCode.global` cannot have parents")
@@ -668,8 +967,9 @@ private class S2IRImpl(override val s: tt.type,
               s"We found ${paramInits.length} initializations instead of ${fields.length}."
             )
           }
-          for ((((field, modes), paramInit), vd) <- fields.zip(paramInits).zip(tcd.fields)) {
-            given emptyEnv: Env = Env(Map(), Map(), false)
+          for ((((field, modes0), paramInit), vd) <- fields.zip(paramInits).zip(tcd.fields)) {
+            val modes = withConst(field, modes0)
+            given initEnv: Env = emptyEnv(inGlobalInit = true, inHeaderInit = isDefinedInHeader(modes))
             val decl = (CIR.Decl(field, Some(rec(paramInit.fullBody))), modes)
             if (declResults.map(_._1.vd).contains(field)) {
               reporter.fatalError(cd.getPos, s"Global variable ${field.id} is defined twice")
@@ -789,16 +1089,10 @@ private class S2IRImpl(override val s: tt.type,
     case FieldAssignment(obj, fieldId, expr) =>
       obj.getType match {
         case ct: ClassType if isGlobal(ct) =>
-          val cd2 = rec(ct)
-          val fieldId2 = rec(fieldId, withUnique = false)
-          val field2 = cd2.fields.find(_._1.id == fieldId2).get
-          val vd = CIR.ValDef(rec(fieldId, withUnique = false), field2._1.typ, isVar = field2._1.isVar)
-          CIR.Assign(CIR.Binding(vd), rec(expr))
+          CIR.Assign(CIR.Binding(convertedField(ct, fieldId)), rec(expr))
 
         case ct: ClassType =>
-          val cd = ct.tcd.cd
-          val mangling = !cd.isExported && !cd.isManuallyTyped && !cd.noMangling
-          CIR.Assign(CIR.FieldAccess(rec(obj), rec(fieldId, withUnique = mangling)), rec(expr))
+          CIR.Assign(CIR.FieldAccess(rec(obj), convertedField(ct, fieldId).id), rec(expr))
 
         case typ =>
           reporter.fatalError(e.getPos, s"Unexpected type $typ. Only class type are expected to update fields")
@@ -810,8 +1104,19 @@ private class S2IRImpl(override val s: tt.type,
 
     case FunctionInvocation(id, Seq(), Seq()) if syms.getFunction(id).isVal =>
       val fd = syms.getFunction(id)
-      registerVal(fd)
-      CIR.Binding(CIR.ValDef(rec(id, !fd.isExported && !fd.isDropped && !fd.noMangling), rec(fd.returnType), false))
+      val isDefine = fd.flags.exists(_.name == "cCode.define")
+      // A macro is visible from the value of a global given in the C file, and from the value of a
+      // global given in the header file (an exported constant or macro) only if it is exported as well.
+      val isVisibleMacro = isDefine && (!env.inHeaderInit || fd.isExported)
+      if (env.inGlobalInit && !fd.isDropped && !isVisibleMacro) {
+        // In C, the initial value of a global must be a constant expression, which a `const`
+        // variable is not. We therefore inline the values of constants referenced from the
+        // initial values of other globals (macros are kept by name where they are visible).
+        translateValue(fd)(rec(fd.fullBody))
+      } else {
+        registerVal(fd)
+        CIR.Binding(CIR.ValDef(buildId(fd), rec(fd.returnType), false))
+      }
 
     case fi @ FunctionInvocation(id, tps, args) =>
       val fd = syms.getFunction(id)
@@ -877,28 +1182,35 @@ private class S2IRImpl(override val s: tt.type,
     case ClassConstructor(ct, args) =>
       val cd = syms.getClass(ct.id)
       val ct2 = rec(ct)
-      val args2 = recArgs(args)
+      // The array given to a field of a fixed length has the length that the class invariant gives, so its size
+      // is not evaluated, and must not have effects
+      val sizedArgs = args.zip(ct2.fields).map {
+        case (array @ LargeArray(elems, default, size, base), (field @ CIR.ValDef(_, CIR.ArrayType(_, Some(length)), _), _)) =>
+          if (analysis.effects(size).nonEmpty)
+            reporter.fatalError(array.getPos, s"The array field ${field.id} has a fixed length, so the size given to " +
+              "`Array.fill` is not evaluated: it must not have effects")
+          LargeArray(elems, default, Int32Literal(length), base).copiedFrom(array)
+        case (arg, _) => arg
+      }
+      val args2 = recArgs(sizedArgs)
       val positions = args map { _.getPos }
 
       checkConstructArgs(args2 zip positions)
+      checkFixedArrayArgs(ct2, args2 zip positions)
 
       CIR.Construct(ct2, args2)
 
     case ClassSelector(obj, fieldId) =>
       val ct = obj.getType.asInstanceOf[ClassType]
-      val cd = ct.tcd.cd
       if (isGlobal(ct)) {
-        val cd2 = rec(ct)
-        val fieldId2 = rec(fieldId, withUnique = false)
-        val field2 = cd2.fields.find(_._1.id == fieldId2).get
-        val vd = CIR.ValDef(rec(fieldId, withUnique = false), field2._1.typ, isVar = field2._1.isVar)
-        CIR.Binding(vd)
+        CIR.Binding(convertedField(ct, fieldId))
       } else {
-        CIR.FieldAccess(rec(obj), rec(fieldId, withUnique = !cd.isExported && !cd.isManuallyTyped && !cd.noMangling))
+        CIR.FieldAccess(rec(obj), convertedField(ct, fieldId).id)
       }
 
     case tuple @ Tuple(args0) =>
       val clazz = tuple2Class(tuple.getType)
+      checkDefinedTypes(CIR.ClassType(clazz), tuple.getPos)
       val args = recArgs(args0)
       val poss = args0 map { _.getPos }
 
@@ -937,25 +1249,28 @@ private class S2IRImpl(override val s: tt.type,
       val cellBaseType = cell1.getType.asInstanceOf[ClassType].tps.head
       val cellClassDef = symbols.lookup.get[ClassDef]("stainless.lang.Cell").get
       val vFieldId: Identifier = cellClassDef.fields.head.id
+      val fieldId = convertedField(cell1.getType.asInstanceOf[ClassType], vFieldId).id
       val c1 = rec(cell1)
       val c2 = rec(cell2)
       val tmpId = rec(FreshIdentifier("tmp"))
       val tmpVd = CIR.ValDef(tmpId, rec(cellBaseType), false)
       val tmp = CIR.Binding(tmpVd)
       CIR.buildBlock(Seq(
-        CIR.Decl(tmpVd, Some(CIR.FieldAccess(c2, rec(vFieldId, withUnique = false)))),
-        CIR.Assign(CIR.FieldAccess(c2, rec(vFieldId, withUnique = false)), CIR.FieldAccess(c1, rec(vFieldId, withUnique = false))),
-        CIR.Assign(CIR.FieldAccess(c1, rec(vFieldId, withUnique = false)), tmp),
+        CIR.Decl(tmpVd, Some(CIR.FieldAccess(c2, fieldId))),
+        CIR.Assign(CIR.FieldAccess(c2, fieldId), CIR.FieldAccess(c1, fieldId)),
+        CIR.Assign(CIR.FieldAccess(c1, fieldId), tmp),
       ))
 
 
     case array @ FiniteArray(elems, base) =>
       val arrayType = CIR.ArrayType(rec(base), None)
+      checkDefinedTypes(arrayType, array.getPos)
       val length = elems.size
       CIR.ArrayInit(CIR.ArrayAllocStatic(arrayType, length, Right(elems.map(rec))))
 
     case array @ LargeArray(elems, default, size, base) =>
       val arrayType = CIR.ArrayType(rec(base), None)
+      checkDefinedTypes(arrayType, array.getPos)
 
       // Convert to VLA or normal array
       val alloc = rec(exprOps.simplifyArithmetic(size)) match {
@@ -1008,6 +1323,10 @@ private class S2IRImpl(override val s: tt.type,
     case BVShiftLeft(lhs, rhs)    => buildBinOp(lhs, O.BLeftShift, rhs)(e.getPos)
     case BVAShiftRight(lhs, rhs)  => reporter.fatalError(e.getPos, "Operator >> is not supported by GenC")
     case BVLShiftRight(lhs, rhs)  => buildBinOp(lhs, O.BRightShift, rhs)(e.getPos)
+    // GenC programs are verified with `--strict-arithmetic`, which requires the amount to be within the width
+    case JVMShiftLeft(lhs, rhs)   => buildBinOp(lhs, O.BLeftShift, rhs)(e.getPos)
+    case JVMAShiftRight(lhs, rhs) => reporter.fatalError(e.getPos, "Operator >> is not supported by GenC")
+    case JVMLShiftRight(lhs, rhs) => buildBinOp(lhs, O.BRightShift, rhs)(e.getPos)
 
     case BVWideningCast(e, t)  => CIR.IntegralCast(rec(e), rec(t).asInstanceOf[CIR.PrimitiveType].primitive.asInstanceOf[PT.IntegralPrimitiveType])
     case BVNarrowingCast(e, t) => CIR.IntegralCast(rec(e), rec(t).asInstanceOf[CIR.PrimitiveType].primitive.asInstanceOf[PT.IntegralPrimitiveType])

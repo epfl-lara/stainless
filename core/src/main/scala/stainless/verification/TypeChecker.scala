@@ -20,7 +20,7 @@ import inox.utils.Position
 trait VCFilter extends (StainlessVC => Boolean) { self =>
   def inverse: VCFilter = vc => !self(vc)
   def withEmitVCs(emit: Boolean): VCFilter =
-    vc => emit || vc.kind.isMeasureRelated // We always emit VCs for measures, even under DropVCs
+    vc => self(vc) && (emit || vc.kind.isMeasureRelated) // We always emit VCs for measures, even under DropVCs
 }
 
 object VCFilter {
@@ -34,7 +34,7 @@ object VCFilter {
 
   def except(kinds: VCKind*): VCFilter = {
     val set = kinds.toSet
-    vc => set.contains(vc.kind)
+    vc => !set.contains(vc.kind)
   }
 
   val measuresOnly: VCFilter = only(VCKind.MeasureDecreases, VCKind.MeasurePositive)
@@ -188,6 +188,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
           case StringType() => ()
           case CharType() => ()
           case BVType(_, _) => ()
+          case FPType(_, _) => ()
 
           case SetType(tpe) => explore(tpe, currentPath :+ SetEdge)
           case BagType(tpe) => explore(tpe, currentPath :+ BagEdge)
@@ -275,6 +276,49 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
    * ==================================== */
 
 
+  /** The size function of each sort, introduced by measure inference */
+  private lazy val sizeFunctions: Map[Identifier, Identifier] =
+    functions.values.flatMap(fd => fd.flags.collectFirst { case SizeOf(sort) => sort -> fd.id }).toMap
+
+  /** The condition under which the measure `callee` of a call is smaller than the current measure, with
+   *  the values that the path binds to variables. Values of a sort are compared by the subterm order when
+   *  `callee` is selected from `current` (see [[termination.SubtermOrder]]), and by their size otherwise. */
+  private def decreases(tpe: Type, callee: Expr, current: Expr, bindings: Map[Variable, Expr], pos: Position): Expr = (tpe match {
+    case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings, pos)
+    case TupleType(tps) =>
+      orJoin(tps.indices.map { i =>
+        andJoin((0 until i).map(j => same(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
+          decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings, pos))
+      })
+    // A value doesn't decrease when it is passed unchanged, as the earlier components of lexicographic measures
+    case _: ADTType if subterms.inlined(callee, bindings) == subterms.inlined(current, bindings) => BooleanLiteral(false)
+    case adt: ADTType =>
+      subterms.subterm(adt, callee, current, bindings, otherRoots = true).getOrElse {
+        context.reporter.debug(pos, s"Measure of type ${adt.asString} is not a subterm of the current one, comparing by size")(
+          using termination.DebugSectionMeasureInference)
+        LessThan(size(callee), size(current))
+      }
+    case _ => lessThan(tpe, callee, current)
+  }).setPos(callee)
+
+  /** Whether the earlier component `callee` of a lexicographic measure is the same as `current`. Through
+   *  polymorphic recursion, values of a sort can have different type arguments, and their sizes are then
+   *  compared instead, which is the same order. */
+  private def same(callee: Expr, current: Expr): Expr = (unrefined(callee.getType), unrefined(current.getType)) match {
+    case (t1: ADTType, t2: ADTType) if t1 != t2 => Equals(size(callee), size(current))
+    case _ => Equals(callee, current)
+  }
+
+  /** The size of a value of a sort, with the type arguments of its own type */
+  private def size(e: Expr): Expr = {
+    val ADTType(id, tps) = unrefined(e.getType): @unchecked
+    val sizeId = sizeFunctions.getOrElse(id,
+      context.reporter.fatalError(e.getPos, s"No size function for measures of type ${e.getType.asString}"))
+    FunctionInvocation(sizeId, tps, Seq(e)).setPos(e)
+  }
+
+  private val subterms = termination.SubtermOrder(trees)
+
   def checkTypes(tc: TypingContext, exprs: Seq[Expr], types: Seq[Type]): TyperResult = {
     exprs.zip(types).foldLeft(TyperResult.valid){
       case (tr, (e, tpe)) => tr ++ checkType(tc, e, tpe)
@@ -350,6 +394,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case StringType() => TyperResult.valid
       case CharType() => TyperResult.valid
       case BVType(_, _) => TyperResult.valid
+      case FPType(_, _) => TyperResult.valid
 
       case SetType(tpe) => isType(tc, tpe)
       case BagType(tpe) => isType(tc, tpe)
@@ -453,7 +498,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     reporter.debug(s"${tc0.indent}in context:")
     reporter.debug(tc0.asString(tc0.indent))
     val tc = tc0.inc()
-    val (t, tr): (Type, TyperResult) = e match {
+    val (t, tr) = (e match {
       case UnitLiteral() => (UnitType(), TyperResult.valid)
       case BooleanLiteral(_) => (BooleanType(), TyperResult.valid)
       case IntegerLiteral(_) => (IntegerType(), TyperResult.valid)
@@ -461,6 +506,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case CharLiteral(_) => (CharType(), TyperResult.valid)
       case FractionLiteral(_, _) => (RealType(), TyperResult.valid)
       case BVLiteral(signed, _, size) => (BVType(signed, size), TyperResult.valid)
+      case FPLiteral(exponent, significand, _) => (FPType(exponent, significand), TyperResult.valid)
 
       case UncheckedExpr(e) => inferType(tc.withEmitVCs(false), e)
       case Annotated(e, _) => inferType(tc, e)
@@ -473,13 +519,42 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case Times(lhs, rhs) => inferOperationType("times", e, tc, isArithmeticType, None, lhs, rhs)
       case Division(lhs, rhs) => inferOperationType("division", e, tc, isArithmeticType, None, lhs, rhs)
 
-      case Remainder(lhs, rhs) => inferOperationType("remainer", e, tc, t => t.isInstanceOf[BVType] || t.isInstanceOf[IntegerType], None, lhs, rhs)
+      case FPAdd(rm, lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-add", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr ++ checkType(tc, rm, RoundingMode))
+      case FPSub(rm, lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-sub", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr ++ checkType(tc, rm, RoundingMode))
+      case FPUMinus(e2)        => inferOperationType("fp-uminus", e, tc, isFloatType, None, e2)
+      case FPMul(rm, lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-mul", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr ++ checkType(tc, rm, RoundingMode))
+      case FPDiv(rm, lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-div", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr ++ checkType(tc, rm, RoundingMode))
+      case FPFMA(rm, e1, e2, e3) =>
+        val (tpe, tr) = inferOperationType("fp-fma", e, tc, isFloatType, None, e1, e2, e3)
+        (tpe, tr ++ checkType(tc, rm, RoundingMode))
+      case FPMin(lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-min", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr)
+      case FPMax(lhs, rhs) =>
+        val (tpe, tr) = inferOperationType("fp-max", e, tc, isFloatType, None, lhs, rhs)
+        (tpe, tr)
+
+
+      case Remainder(lhs, rhs) => inferOperationType("remainder", e, tc, t => t.isInstanceOf[BVType] || t.isInstanceOf[IntegerType], None, lhs, rhs)
       case Modulo(lhs, rhs) => inferOperationType("modulo", e, tc, t => t.isInstanceOf[BVType] || t.isInstanceOf[IntegerType], None, lhs, rhs)
 
       case GreaterEquals(lhs, rhs) => inferOperationType(">=", e, tc, isComparableType, Some(BooleanType()), lhs, rhs)
       case LessEquals(lhs, rhs) => inferOperationType("<=", e, tc, isComparableType, Some(BooleanType()), lhs, rhs)
       case GreaterThan(lhs, rhs) => inferOperationType(">", e, tc, isComparableType, Some(BooleanType()), lhs, rhs)
       case LessThan(lhs, rhs) => inferOperationType("<", e, tc, isComparableType, Some(BooleanType()), lhs, rhs)
+
+      case FPGreaterEquals(lhs, rhs) => inferOperationType("(fp >=)", e, tc, isFloatType, Some(BooleanType()), lhs, rhs)
+      case FPLessEquals(lhs, rhs) => inferOperationType("(fp <=)", e, tc, isFloatType, Some(BooleanType()), lhs, rhs)
+      case FPGreaterThan(lhs, rhs) => inferOperationType("(fp >)", e, tc, isFloatType, Some(BooleanType()), lhs, rhs)
+      case FPLessThan(lhs, rhs) => inferOperationType("(fp <)", e, tc, isFloatType, Some(BooleanType()), lhs, rhs)
 
       case BVNot(e2) => inferOperationType("bvnot (~)", e, tc, _.isInstanceOf[BVType], None, e2)
       case BVAnd(lhs, rhs) => inferOperationType("bvand (&)", e, tc, _.isInstanceOf[BVType], None, lhs, rhs)
@@ -525,6 +600,20 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         stripRefinementsAndAnnotations(tpe) match {
           case BVType(true, size) => (BVType(false, size), vcs)
           case _ => reporter.fatalError(e.getPos, s"Cannot use `toUnsigned` on ${e2.asString}")
+        }
+
+      case c@BVToInt(e2) =>
+        val (tpe, vcs) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case BVType(_, _) => (IntegerType(), vcs)
+          case _ => reporter.fatalError(e.getPos, s"Cannot convert ${e2.asString} to an integer")
+        }
+
+      case c@IntToBV(size, signed, e2) =>
+        val (tpe, vcs) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case IntegerType() => (BVType(signed, size), vcs)
+          case _ => reporter.fatalError(e.getPos, s"Cannot convert ${e2.asString} to a bitvector")
         }
 
       case FiniteSet(elements, tpe) =>
@@ -699,6 +788,115 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         }
         (BooleanType(), tr1 ++ tr2)
 
+      case FPEquals(e1, e2) =>
+        val (tpe1, tr1) = inferType(tc, e1)
+        val (tpe2, tr2) = inferType(tc, e2)
+        if (tpe1.getType != tpe2.getType) {
+          reporter.fatalError(e.getPos, s"Comparing incompatible floating point numbers:\n${e1.asString} of type ${tpe1.asString} and\n${e2.asString} of type ${tpe2.asString}")
+        }
+        if (!isFloatType(tpe1.getType)) {
+          reporter.fatalError(e.getPos, s"Cannot apply fp-equals to non-floats:\n${e1.asString} of type ${tpe1.asString} and\n${e2.asString} of type ${tpe2.asString}")
+        }
+        (BooleanType(), tr1 ++ tr2)
+
+      case FPFromBinary(exponent, significand, expr) =>
+        val tr = checkType(tc0, expr, BVType(true, exponent + significand))
+        (FPType(exponent, significand), tr)
+
+      case FPCast(exponent, significand, roundingMode, e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) | BVType(true, _) | RealType => (FPType(exponent, significand), tr ++ checkType(tc, roundingMode, RoundingMode))
+          case _ => reporter.fatalError(e.getPos, s"Cannot convert type ${tpe.asString} to a floating point number")
+        }
+
+      case FPToBV(size, signed, roundingMode, e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) => (BVType(signed, size), tr ++ checkType(tc, roundingMode, RoundingMode))
+          case _ => reporter.fatalError(e.getPos, s"Cannot convert type ${tpe.asString} using FPToBV")
+        }
+
+      case RoundNearestTiesToEven | RoundNearestTiesToAway | RoundTowardZero | RoundTowardNegative | RoundTowardPositive =>
+        (RoundingMode, TyperResult.valid)
+
+      case FPIsNaN(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is NaN")
+        }
+
+      case FPIsInfinite(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is infinite")
+        }
+
+      case FPIsZero(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is a floating-point zero")
+        }
+
+      case FPIsPositive(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is a positive floating point value")
+        }
+
+      case FPIsNegative(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is a negative floating point value")
+        }
+
+      case FPIsNormal(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is a normal floating point value")
+        }
+
+      case FPIsSubnormal(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(exponent, significand) => (BooleanType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Checking if non-floating point type ${e2.asString} is a subnormal floating point value")
+        }
+
+      case Sqrt(rm, e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) => (tpe, tr ++ checkType(tc, rm, RoundingMode))
+          case _ => reporter.fatalError(e.getPos, s"Square root applied to non-floating type ${e2.asString}")
+        }
+
+      case FPAbs(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) => (tpe, tr)
+          case _ => reporter.fatalError(e.getPos, s"Square root applied to non-floating type ${e2.asString}")
+        }
+
+      case FPRound(rm, e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) => (tpe, tr ++ checkType(tc, rm, RoundingMode))
+          case _ => reporter.fatalError(e.getPos, s"Round applied to non-floating type ${e2.asString}")
+        }
+
+      case FPToReal(e2) =>
+        val (tpe, tr) = inferType(tc, e2)
+        stripRefinementsAndAnnotations(tpe) match {
+          case FPType(_, _) => (RealType(), tr)
+          case _ => reporter.fatalError(e.getPos, s"Cast to Real applied to non-floating type ${e2.asString}")
+        }
+
       case Lambda(params, body) =>
         val trParams = areDependentTypes(tc, params)
         val (tpe, trBody) = inferType(tc.bind(params), body)
@@ -782,14 +980,16 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             val calleeMeasureValue = freshLets(calleeTfd.params, args, calleeMeasure)
             buildVC(
               tc.withVCKind(VCKind.MeasureDecreases).setPos(e),
-              lessThan(tc.measureType.get, calleeMeasureValue, currentMeasure)
+              decreases(tc.measureType.get, calleeMeasureValue, currentMeasure, tc.termVariables.collect {
+                case LetEquality(v, value) => v -> value
+              }.toMap, e.getPos)
             )
           } else {
             TyperResult.valid
           }
         }
 
-        val argsKind = VCKind.Error(s"argument types (call $fiS)")
+        val argsKind = VCKind.Info(VCKind.Precondition, s"argument types: call $fiS")
         (insertFreshLets(calleeTfd.params, args, calleeTfd.returnType),
           checkDependentTypes(tc.withVCKind(argsKind), args, calleeTfd.params) ++
           trPre ++
@@ -804,8 +1004,15 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
               lookupSort(id)
                 .filter(_.tparams.size == tps.size)
                 .map(_.typed(tps)).toSeq
-                .flatMap(_.constructors.flatMap(_.fields))
-                .find(_.id == selector).map(_.tpe).getOrElse(
+                .flatMap(_.constructors)
+                .find(_.fields.exists(_.id == selector))
+                // Field types may refer to the previous fields
+                .map { cons =>
+                  val fields = cons.fields.takeWhile(_.id != selector)
+                  val tpe = cons.fields.find(_.id == selector).get.tpe
+                  if (fields.isEmpty) tpe
+                  else typeOps.replaceFromSymbols(fields.map(f => f -> (ADTSelector(expr, f.id).setPos(e): Expr)).toMap, tpe)
+                }.getOrElse(
                   reporter.fatalError(e.getPos, s"Unexpected type ${tpe.asString} for selector ${selector.asString}")
                 )
             (selectorType, tr)
@@ -840,8 +1047,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
                 .find(_.id == id)
                 .filter(_.fields.size == args.size)
             }
+        // `@dropVCs` invariants aren't checked when values are built
         val trInv =
-          if (sort.hasInvariant) {
+          if (sort.hasInvariant && !sort.invariant.get.flags.contains(DropVCs)) {
             val inv = sort.typed(tps).invariant.get
             val invKind = VCKind.AdtInvariant(id)
             val tc2 = tc.withVCKind(invKind).setPos(e)
@@ -879,8 +1087,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         val sortId = cons.sort
         val sort = getSort(sortId)
 
+        // `@dropVCs` invariants aren't checked when values are built
         val trInv =
-          if (sort.hasInvariant) {
+          if (sort.hasInvariant && !sort.invariant.get.flags.contains(DropVCs)) {
             val inv = sort.typed(tps).invariant.get
             val invKind = VCKind.AdtInvariant(inv.id)
             val tc2 = tc.withVCKind(invKind).setPos(e)
@@ -942,7 +1151,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
       case _ =>
         reporter.fatalError(e.getPos, s"The type-checker doesn't support expressions: ${e.getClass}")
-    }
+    }): (Type, TyperResult)
 
     reporter.debug(s"\n${tc0.indent}Inferred type: ${t.asString} for ${e.asString}")
 
@@ -1060,6 +1269,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case (Tuple(es), TupleType(tps)) =>
         checkTypes(tc, es, tps)
 
+      case (e, TupleType(tps)) =>
+        checkTypes(tc, (1 to tps.size).map(i => TupleSelect(e, i).copiedFrom(e)), tps)
+
       case (Tuple(es), SigmaType(from, to)) =>
         checkDependentTypes(tc, es.init, from) ++
         checkType(tc.bindWithValues(from, es.init), es.last, to)
@@ -1151,13 +1363,28 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         tr ++ isSubtype(tc2, freshener.transform(to1), freshener.transform(to2))
 
       case (RefinementType(vd1, prop1), RefinementType(vd2, prop2)) if (vd1.tpe == vd2.tpe) =>
+        // The binder is freshened as `vd1` can already be in the context, e.g. when the same
+        // refinement type appears several times in a type
+        val (tc2, id) = tc.freshBind(vd1)
+        val v = vd1.copy(id = id).toVariable
         buildVC(
-          tc.bind(vd1).withTruth(prop1).withVCKind(VCKind.RefinementSubtype),
-          substVar(prop2, vd2.id, vd1.toVariable)
+          tc2.withTruth(substVar(prop1, vd1.id, v)).withVCKind(VCKind.RefinementSubtype),
+          substVar(prop2, vd2.id, v)
         )
 
       case (_, RefinementType(vd, prop)) =>
-        isSubtype(tc, tp1, vd.tpe) ++ buildVC(tc.withVCKind(VCKind.RefinementSubtype), prop)
+        // The property must hold for any value of type `tp1`, so we check it for a fresh binder of that type,
+        // assuming the (possibly nested) refinements of `tp1`
+        val base = unrefined(tp1)
+        val (tc2, id) = tc.freshBind(vd.copy(tpe = base))
+        val v = vd.copy(id = id, tpe = base).toVariable
+        def refinements(tp: Type): Seq[Expr] = exprOps.stripAnnotations(tp) match {
+          case RefinementType(vd1, prop1) => refinements(vd1.tpe) :+ substVar(prop1, vd1.id, v)
+          case _ => Seq()
+        }
+        val tc3 = refinements(tp1).foldLeft(tc2)(_ `withTruth` _)
+        isSubtype(tc, tp1, vd.tpe) ++
+        buildVC(tc3.withVCKind(VCKind.RefinementSubtype), substVar(prop, vd.id, v))
 
       case (RefinementType(vd, prop), _) =>
         isSubtype(tc, vd.tpe, tp2)
@@ -1263,7 +1490,11 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
     val fd = getFunction(id)
     val deps = dependencies(id)
-    val mutuallyRecursiveDeps = deps.filter { id2 => dependencies(id2).contains(id) }
+    // A function that only inspects the values of a sort may be used by the field types of the sort, as its body
+    // inlined would be (see `onlyInspects`)
+    val mutuallyRecursiveDeps = deps.filter { id2 =>
+      dependencies(id2).contains(id) && !(lookupSort(id2).isDefined && onlyInspects(fd, id2))
+    }
 
     // NOTE: We currently trust that synthetic functions with mutual
     // recursion with an ADT are sound (eg. those generated by TypeEncoding).
@@ -1295,18 +1526,18 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     // arguments of the function
     // `trArgs` are the verification conditions for ensuring that the type of
     // the arguments are well-formed
-    val (tc0, trArgs): (TypingContext, TyperResult) = fd.params.foldLeft(nonMutuallyRecursiveContext, TyperResult.valid) {
+    val (tc0, trArgs) = (fd.params.foldLeft(nonMutuallyRecursiveContext, TyperResult.valid) {
       case ((tcAcc, trAcc), vd) =>
         val freshVd: ValDef = freshener.transform(vd)
         (
           tcAcc.bind(freshVd),
           trAcc ++ isType(tcAcc, freshVd.tpe)
         )
-    }
+    }): (TypingContext, TyperResult)
 
     // `tcWithPre` is `tc0` to which we add the preconditions and lets
     // and `trPre` is the `TyperResult` corresponding to type-checking those
-    val (tcWithPre, trPre): (TypingContext, TyperResult) = specced.specs.filter(spec => spec.kind == LetKind || spec.kind == PreconditionKind).foldLeft (tc0, TyperResult.valid) {
+    val (tcWithPre, trPre) = (specced.specs.filter(spec => spec.kind == LetKind || spec.kind == PreconditionKind).foldLeft (tc0, TyperResult.valid) {
       case ((tcAcc, trAcc), LetInSpec(vd, e)) =>
         val e2 = freshener.transform(e)
         val freshVd = freshener.transform(vd)
@@ -1315,7 +1546,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         val cond2 = freshener.transform(cond)
         (tcAcc.withTruth(cond2), trAcc ++ checkType(tcAcc, cond2, BooleanType()))
       case _ => sys.error("shouldn't be possible because of the filtering above")
-    }
+    }): (TypingContext, TyperResult)
 
     // We check that the specification is SAT to avoid false => P(body(x)) type of proofs
     // To do so, we create a VC phi(x) => false, where phi(x) is the precondition. This will be checked as phi(x) => not false
@@ -1324,19 +1555,20 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
     val measureOpt = specced.getSpec(MeasureKind).map(measure => freshener.transform(measure.expr))
 
-    val (measureType, trMeasure): (Option[Type], TyperResult) =
-      if (measureOpt.isDefined) {
+    val (measureType, trMeasure) =
+      (if (measureOpt.isDefined) {
         val measure = measureOpt.get
         val (measureType, trMeasureType) = inferType(tcWithPre, measure)
-        val trMeasurePos = buildVC(
-          tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure),
-          positive(measureType, measure)
-        )
+        // Measures of ADT type are positive by construction
+        val trMeasurePos = positive(measureType, measure) match {
+          case BooleanLiteral(true) => TyperResult.valid
+          case pos => buildVC(tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure), pos)
+        }
 
         (Some(measureType), trMeasureType ++ trMeasurePos)
       } else {
         (None, TyperResult.valid)
-      }
+      }): (Option[Type], TyperResult)
 
     val postOpt = specced.getSpec(PostconditionKind).map(post => freshener.transform(post.expr))
 
@@ -1361,6 +1593,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     (measureType, (trArgs ++ trPre ++ trPreSat.getOrElse(TyperResult.valid) ++ trMeasure ++ trBody).root(OKFunction(id)))
   }
 
+  private val measureTypeParameter = TypeParameter(FreshIdentifier("T"), Seq())
+
+  /** The type of a measure without refinements, and with the type parameters of its function erased. The
+   *  measures of mutually recursive functions over the same sorts can have the type parameters of their own
+   *  function, which calls instantiate. */
+  private def measureShape(tpe: Type): Type =
+    typeOps.postMap { case _: TypeParameter => Some(measureTypeParameter) case _ => None }(tpe.getType)
+
   def checkType(fids: Seq[Identifier]): Seq[StainlessVC] = {
     val checkedFunctions = fids.map(fid => fid -> checkType(fid))
 
@@ -1376,7 +1616,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             checkedFunctions.find { case (id2, (measureType2, _)) =>
               dependencies(id).contains(id2) &&
               dependencies(id2).contains(id) &&
-              measureType2.map(_.getType) != measureType.map(_.getType) // type without refinements
+              measureType2.map(measureShape) != measureType.map(measureShape)
             } match {
               case None => ()
               case Some((id2, (None, _))) =>
@@ -1415,30 +1655,77 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     }
   }
 
+  /** Whether `e`, the refinement of a field of the sort `sortId` or the body of a function called there, only
+    * inspects the values of the sort. The refinements of the fields of a sort are part of its definition, so they
+    * must not construct values of the sort, which would make the sort depend on its own values. They may call
+    * functions over the sort whose bodies only inspect its values as well: such functions mean the same as their
+    * bodies, inlined. These functions must not be recursive (their termination would rely on the sort). Calls in
+    * types, as in the refinements of the binders of patterns, don't count, since types don't evaluate.
+    *
+    * The quantifiers and choices over the values of the sort are rejected by Inox, as for sort invariants (see
+    * `inox.ast.Definitions.ensureStratifiedInvariant`).
+    *
+    * The synthetic functions are trusted, as they are elsewhere: the instance test of a covariant list is recursive,
+    * and it depends on each class that some list holds, including one that has a list as a field.
+    *
+    * `calling` holds the functions whose bodies are being checked, so that recursion is rejected.
+    */
+  def onlyInspects(e: Expr, sortId: Identifier, calling: Set[Identifier] = Set.empty): Boolean = {
+    def overSort(id: Identifier): Boolean =
+      lookupFunction(id).exists(!_.flags.contains(Synthetic)) && dependencies(id).contains(sortId)
+
+    !exprOps.exists {
+      case ADT(id, _, _) => getConstructor(id).sort == sortId
+      case FunctionInvocation(id, _, _) if overSort(id) =>
+        calling(id) || !onlyInspects(getFunction(id).fullBody, sortId, calling + id)
+      case _ => false
+    } (e)
+  }
+
+  /** Whether `fd`, a function over the sort `sortId`, only inspects the values of the sort (see above). */
+  def onlyInspects(fd: FunDef, sortId: Identifier): Boolean = onlyInspects(fd.fullBody, sortId, Set(fd.id))
+
   // NOTE: We currently trust that synthetic sorts with mutual
   // recursion with a function are sound (eg. those generated by TypeEncoding).
   def checkADTRefinementRecursion(sort: ADTSort): Unit =
     if (!sort.flags.contains(Synthetic)) {
+      // The refinements of the fields, and the functions they call, are checked the same way
+      for (cons <- sort.constructors; vd <- cons.fields) {
+        val preds = typeOps.collect[Expr] {
+          case RefinementType(_, pred) => Set(pred)
+          case _ => Set.empty
+        } (vd.tpe)
+        if (!preds.forall(onlyInspects(_, sort.id))) {
+          reporter.fatalError(vd.getPos, s"The type of field ${vd.id.asString} of ${sort.id.asString} may only inspect the values of ${sort.id.asString}: it must not construct them or call recursive functions over them")
+        }
+      }
+
       val deps = dependencies(sort.id)
 
-      deps.find(fid => lookupFunction(fid).isDefined && dependencies(fid).contains(sort.id)) match {
+      deps.find(fid => lookupFunction(fid).exists { fd =>
+        !fd.flags.contains(Synthetic) && dependencies(fid).contains(sort.id) && !onlyInspects(fd, sort.id)
+      }) match {
         case Some(fid) =>
           reporter.fatalError(sort.getPos, s"An ADT (${sort.id.asString}), and a function (${fid.asString}) cannot be mutually recursive")
         case None => ()
       }
     }
 
-  def wellFormedADT(sort: ADTSort): Seq[StainlessVC] = {
+  def wellFormedADT(sort: ADTSort, funs: Set[Identifier]): Seq[StainlessVC] = {
     checkADTRefinementRecursion(sort)
 
     val id = sort.id
     val deps = dependencies(id)
 
-    val tc = TypingContext.empty.
+    // The VCs of the field types (as in the refinements of member classes, see `xlang.MemberClasses`) are
+    // those of the invariant of the sort, and are only emitted with it. A sort without invariant can't have any.
+    val owner = sort.invariant.map(_.id)
+    val tc0 = TypingContext.empty.
       withIdentifiers(deps).
       withTypeVariables(sort.tparams.map(_.tp).toSet).
       inADT(id).
       setPos(sort)
+    val tc = owner.fold(tc0)(fid => tc0.inFunction(fid).withEmitVCs(funs(fid)).setPos(sort))
 
     val TyperResult(vcs, trees) = TyperResult(
       sort.constructors.map(cons =>
@@ -1453,12 +1740,12 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     vcs
   }
 
-  def wellFormedADTs(): Seq[StainlessVC] = {
-    sorts.toSeq.flatMap { case (_, sort) => wellFormedADT(sort) }
+  def wellFormedADTs(funs: Set[Identifier]): Seq[StainlessVC] = {
+    sorts.toSeq.flatMap { case (_, sort) => wellFormedADT(sort, funs) }
   }
 
   def checkFunctionsAndADTs(funs: Seq[Identifier]): Seq[StainlessVC] = {
-    wellFormedADTs() ++ checkType(funs)
+    wellFormedADTs(funs.toSet) ++ checkType(funs)
   }
 }
 

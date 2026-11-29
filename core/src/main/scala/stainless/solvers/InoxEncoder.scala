@@ -68,7 +68,7 @@ private def keepFlag(sourceProgram: Program)(flag: sourceProgram.trees.Flag): Bo
     case Opaque | Private | Final | Law | Ghost | Erasable | Wrapping | Lazy => false
     case Derived(_) | IsField(_) | IsUnapply(_, _) | IndexedAt(_) | ClassParamInit(_) => false
     case TerminationStatus(_) => false
-    case InlineInvariant | Template => false
+    case InlineInvariant | Template | SizeOf(_) => false
     case _ => true
   }
 }
@@ -88,6 +88,30 @@ private class TreeEncoder[Prog <: Program](val sourceProgram: Prog)
   def this(sourceProgram: Prog)(using semantics: sourceProgram.Semantics, context: inox.Context) =
     this(sourceProgram)(sourceProgram.trees, inox.trees)
 
+  /** The functions whose body is a choose, into which chooses are lifted over the variables in their
+    * scope (see [[extraction.inlining.ChooseEncoder]]), call an uninterpreted function of their
+    * parameters, whose results satisfy the choose's predicate. The uninterpreted function is
+    * identified by the choose's result, so that models give the choose at the function's type
+    * arguments. */
+  override def transform(fd: s.FunDef): t.FunDef = fd.fullBody match {
+    case c @ s.Choose(res, pred) =>
+      val tparams = fd.tparams.map(transform)
+      val params = fd.params.map(transform)
+      val vd = transform(res)
+      val result = pred match {
+        case s.BooleanLiteral(true) => vd.tpe
+        case _ => t.RefinementType(vd, transform(pred)).copiedFrom(c)
+      }
+      val tpe = if (params.isEmpty) t.FunctionType(Seq.empty, result) else t.PiType(params, result)
+      new t.FunDef(
+        transform(fd.id), tparams, params, transform(fd.returnType),
+        t.UninterpretedCall(res.id, tparams.map(_.tp), params.map(_.toVariable), tpe.copiedFrom(c)).copiedFrom(c),
+        fd.flags.map(transform)
+      ).copiedFrom(fd)
+
+    case _ => super.transform(fd)
+  }
+
   override def transform(e: s.Expr): t.Expr = {
     e match {
       case m: s.MatchExpr =>
@@ -97,16 +121,15 @@ private class TreeEncoder[Prog <: Program](val sourceProgram: Prog)
         transform(matchToIfThenElse(p.asConstraint))
 
       case s.NoTree(tpe) =>
-        t.Choose(
-          t.ValDef(FreshIdentifier("empty", true), transform(tpe)).copiedFrom(e),
-          t.BooleanLiteral(true).copiedFrom(e)
-        ).copiedFrom(e)
+        t.exprOps.freshUninterpretedCall("empty", Seq.empty, transform(tpe)).copiedFrom(e)
 
       case s.Error(tpe, _) =>
-        t.Choose(
-          t.ValDef(FreshIdentifier("err", true), transform(tpe)).copiedFrom(e),
-          t.BooleanLiteral(true).copiedFrom(e)
-        ).copiedFrom(e)
+        t.exprOps.freshUninterpretedCall("err", Seq.empty, transform(tpe)).copiedFrom(e)
+
+      // The chooses that aren't the bodies of functions (see `transform(fd)`) depend on their free
+      // variables only
+      case c: s.Choose =>
+        transform(s.exprOps.chooseCall(c))
 
       case s.Require(pred, body) =>
         transform(body)
@@ -147,10 +170,7 @@ private class TreeEncoder[Prog <: Program](val sourceProgram: Prog)
             elems.zipWithIndex.map { case (e, i) => t.Int32Literal(i).copiedFrom(e) -> transform(e) },
             if (hasInstance(base) contains true) transform(simplestValue(base)).copiedFrom(e)
             else if (elems.nonEmpty) transform(elems.head)
-            else t.Choose(
-              t.ValDef(FreshIdentifier("res"), transform(base)).copiedFrom(e),
-              t.BooleanLiteral(true).copiedFrom(e)
-            ).copiedFrom(e),
+            else t.exprOps.freshUninterpretedCall("res", Seq.empty, transform(base)).copiedFrom(e),
             t.Int32Type(),
             transform(base)),
           t.Int32Literal(elems.size).copiedFrom(e)
@@ -188,6 +208,67 @@ private class TreeEncoder[Prog <: Program](val sourceProgram: Prog)
 
       case m: s.Max =>
         transform(maxToIfThenElse(m))
+
+      // In Stainless, `Division` and `Remainder` on integers are the JVM's `BigInt./` and `BigInt.%`: the
+      // quotient rounds toward zero and the remainder has the sign of the dividend. Inox's are SMT-LIB's
+      // euclidean `div` and `mod`, which agree with them when the dividend is non-negative, so they are
+      // encoded as `sign(a) * (|a| div b)` and `sign(a) * (|a| mod b)`.
+      case s.Division(lhs, rhs) if e.getType == s.IntegerType() => lhs match {
+        case s.IntegerLiteral(n) if n >= 0 => t.Division(transform(lhs), transform(rhs)).copiedFrom(e)
+        case _ =>
+          val a = t.ValDef.fresh("a", t.IntegerType().copiedFrom(e), true).copiedFrom(e)
+          val q = t.ValDef.fresh("q", t.IntegerType().copiedFrom(e), true).copiedFrom(e)
+          val (av, qv) = (a.toVariable.copiedFrom(e), q.toVariable.copiedFrom(e))
+          val nonNegative = t.GreaterEquals(av, t.IntegerLiteral(0).copiedFrom(e)).copiedFrom(e)
+          t.Let(a, transform(lhs),
+            t.Let(q, t.Division(t.IfExpr(nonNegative, av, t.UMinus(av).copiedFrom(e)).copiedFrom(e), transform(rhs)).copiedFrom(e),
+              t.IfExpr(nonNegative, qv, t.UMinus(qv).copiedFrom(e)).copiedFrom(e)
+            ).copiedFrom(e)
+          ).copiedFrom(e)
+      }
+
+      case s.Remainder(lhs, rhs) if e.getType == s.IntegerType() => lhs match {
+        case s.IntegerLiteral(n) if n >= 0 => t.Remainder(transform(lhs), transform(rhs)).copiedFrom(e)
+        case _ =>
+          val a = t.ValDef.fresh("a", t.IntegerType().copiedFrom(e), true).copiedFrom(e)
+          val r = t.ValDef.fresh("r", t.IntegerType().copiedFrom(e), true).copiedFrom(e)
+          val (av, rv) = (a.toVariable.copiedFrom(e), r.toVariable.copiedFrom(e))
+          val nonNegative = t.GreaterEquals(av, t.IntegerLiteral(0).copiedFrom(e)).copiedFrom(e)
+          t.Let(a, transform(lhs),
+            t.Let(r, t.Remainder(t.IfExpr(nonNegative, av, t.UMinus(av).copiedFrom(e)).copiedFrom(e), transform(rhs)).copiedFrom(e),
+              t.IfExpr(nonNegative, rv, t.UMinus(rv).copiedFrom(e)).copiedFrom(e)
+            ).copiedFrom(e)
+          ).copiedFrom(e)
+      }
+
+      // In Stainless, `FPToBV` toward zero to a signed bit-vector is the JVM's cast from a floating point
+      // number (`.toInt` and others): NaN is 0 and values out of range saturate, which SMT-LIB leaves open.
+      case s.FPToBV(toSize, true, s.RoundTowardZero, expr) =>
+        val s.FPType(eb, sb) = expr.getType: @unchecked
+        toSize match {
+          // as on the JVM, conversions to `Byte` and `Short` go through `Int`
+          case 8 | 16 =>
+            t.BVNarrowingCast(transform(s.FPToBV(32, true, s.RoundTowardZero, expr).copiedFrom(e)), t.BVType(true, toSize)).copiedFrom(e)
+          case _ =>
+            val (maxVal, minVal) = (BigInt(2).pow(toSize - 1) - 1, -BigInt(2).pow(toSize - 1))
+            val max = t.BVLiteral(true, maxVal, toSize).copiedFrom(e)
+            val min = t.BVLiteral(true, minVal, toSize).copiedFrom(e)
+            val x = t.ValDef.fresh("x", t.FPType(eb, sb), true).copiedFrom(e)
+            val xv = x.toVariable.copiedFrom(e)
+            t.Let(x, transform(expr),
+              t.IfExpr(t.FPIsNaN(xv).copiedFrom(e), t.BVLiteral(true, 0, toSize).copiedFrom(e),
+                t.IfExpr(t.FPGreaterThan(xv, t.FPCast(eb, sb, t.RoundTowardZero, max).copiedFrom(e)).copiedFrom(e), max,
+                  t.IfExpr(t.FPLessThan(xv, t.FPCast(eb, sb, t.RoundTowardZero, min).copiedFrom(e)).copiedFrom(e), min,
+                    t.FPToBV(toSize, true, t.RoundTowardZero, xv).copiedFrom(e)
+                  ).copiedFrom(e)
+                ).copiedFrom(e)
+              ).copiedFrom(e)
+            ).copiedFrom(e)
+        }
+
+      // the bit-vector shifts of inox follow SMT-LIB: the amount has to be taken modulo the width first
+      case shift: s.JVMShift =>
+        transform(shift.masked)
 
       case _ => super.transform(e)
     }
@@ -251,6 +332,17 @@ private class TreeDecoder[Prog <: Program](val sourceProgram: Prog)
         transform(size),
         transform(base)
       ).copiedFrom(e)
+
+    // The refinements of the types of model values (e.g. the domains of the defaults of functions)
+    // may select the fields of arrays, or check their invariant
+    case s.ADTSelector(array, `size`) =>
+      t.ArrayLength(transform(array)).copiedFrom(e)
+
+    case s.MapApply(s.ADTSelector(array, `arr`), index) =>
+      t.ArraySelect(transform(array), transform(index)).copiedFrom(e)
+
+    case s.FunctionInvocation(`arrayInvariantID`, _, Seq(array)) =>
+      t.GreaterEquals(t.ArrayLength(transform(array)).copiedFrom(e), t.Int32Literal(0).copiedFrom(e)).copiedFrom(e)
 
     case _ => super.transform(e)
   }

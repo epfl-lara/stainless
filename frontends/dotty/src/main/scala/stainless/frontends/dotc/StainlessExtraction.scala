@@ -21,12 +21,25 @@ import inox.DebugSection
 import extraction.xlang.{trees => xt}
 import frontend.{CallBack, Frontend, FrontendFactory, ThreadedFrontend, UnsupportedCodeException, DebugSectionFrontend}
 import Utils._
-import stainless.verification.CoqEncoder.m
 
 case class ExtractedUnit(file: String, unit: xt.UnitDef, classes: Seq[xt.ClassDef], functions: Seq[xt.FunDef], typeDefs: Seq[xt.TypeDef])
 
 class StainlessExtraction(val inoxCtx: inox.Context) {
   private val symbolMapping = new SymbolMapping
+
+  /** Strips the `PackageDef` of the empty package wrapping the tree of a unit.
+    *
+    * Since Scala 3.10.1, the typed tree of a compilation unit that declares a
+    * package, as well as the root tree of a Tasty unit, is wrapped in a
+    * `PackageDef` for the empty package (e.g. `<empty>` -> `stainless` ->
+    * `collection`). Stripping it keeps units declaring a package named after
+    * their file rather than after their package, and keeps the statements of a
+    * unit being its definitions rather than a single nested `PackageDef`.
+    */
+  private def unwrapEmptyPackage(tree: tpd.Tree)(using DottyContext): tpd.Tree = tree match {
+    case PackageDef(pid, (inner: tpd.PackageDef) :: Nil) if pid.symbol.isEmptyPackage => inner
+    case _ => tree
+  }
 
   def extractUnit(exportedSymsMapping: ExportedSymbolsMapping)(using ctx: DottyContext): Option[ExtractedUnit] = {
     val unit = ctx.compilationUnit
@@ -46,7 +59,7 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
     val extraction = new CodeExtraction(inoxCtx, symbolMapping, exportedSymsMapping)
     import extraction._
 
-    val (id, stats) = tree match {
+    val (id, stats) = unwrapEmptyPackage(tree) match {
       case pd@PackageDef(pid, lst) =>
         val id = lst.collectFirst { case PackageDef(ref, _) => ref } match {
           case Some(ref) => extractRef(ref)
@@ -59,6 +72,7 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
     }
 
     val fragmentChecker = new FragmentChecker(inoxCtx)
+    fragmentChecker.ghostPropagater(tree)
     fragmentChecker.ghostChecker(tree)
     fragmentChecker.checker(tree)
 
@@ -87,7 +101,8 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
       val (imports, unitClasses, unitFunctions, _, subs, classes, functions, typeDefs) = extraction.extractStatic(filteredStats)
       assert(unitFunctions.isEmpty, "Packages shouldn't contain functions")
       val xtUnit = xt.UnitDef(id, imports, unitClasses, subs, isFromSource)
-      Some(ExtractedUnit(file.absolute.path, xtUnit, classes, functions, typeDefs))
+      val absolutePath = Option(file.jpath).map(_.toAbsolutePath.toString).getOrElse(file.path)
+      Some(ExtractedUnit(absolutePath, xtUnit, classes, functions, typeDefs))
     } catch {
       case UnsupportedCodeException(pos, msg) =>
         inoxCtx.reporter.error(pos, msg)
@@ -122,11 +137,11 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
   def extractTastyUnits(exportedSymsMapping: ExportedSymbolsMapping, inoxCtx: inox.Context)(using DottyContext): Seq[ExtractedUnit] = {
     given DebugSection = DebugSectionFrontend
 
-    def extractTastyUnit(tree: tpd.Tree, info: CompilationUnitInfo): Option[ExtractedUnit] = {
-      val res = extractUnit(tree, info.associatedFile, exportedSymsMapping, isFromSource = false)
+    def extractTastyUnit(file: AbstractFile, tree: tpd.Tree): Option[ExtractedUnit] = {
+      val res = extractUnit(tree, file, exportedSymsMapping, isFromSource = false)
       res match {
         case Some(extracted) => inoxCtx.reporter.debug(s"- Extracted ${extracted.unit.id}.")
-        case None => inoxCtx.reporter.debug(s"- Failed to extract Tasty unit from ${info.associatedFile.path}.")
+        case None => inoxCtx.reporter.debug(s"- Failed to extract Tasty unit from ${file.path}.")
       }
       res
     }
@@ -134,16 +149,22 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
     // We avoid extracting Tasty units under `scala` because these are generally
     // not supported by Stainless, and because only a fragment of the Scala
     // standard library is available as Tasty files. Trying to extract units
-    // from `scala` would therefore cause missing dependencies errors.  
+    // from `scala` would therefore cause missing dependencies errors.
     //
     // TODO(mbovel): However, this is not a general fix. A similar situation
     // could happen for non-library files: extracting the Tasty unit of a symbol
-    // accessed only from within an `@exern` method could yield failures when
+    // accessed only from within an `@extern` method could yield failures when
     // extracting the unit is not required in the first place. This is an edge
     // case to be addressed later, either by making sure that the body of
     // `@extern` methods is not visited at all, or by not registering used Tasty
     // units for symbols accessed only from within `@extern` methods.
-    val unextractedPackages: Set[Symbol] = Set(defn.ScalaPackageClass)
+    //
+    // Note: the symbol of a `PackageDef` is a term symbol (the package value),
+    // so we compare it against `defn.ScalaPackageVal`. Its owners however are
+    // class symbols, so we compare those against `defn.ScalaPackageClass`.
+    def ignoreTastyUnit(tree: tpd.Tree): Boolean =
+      val sym = unwrapEmptyPackage(tree).symbol
+      sym.isEmptyPackage || sym == defn.ScalaPackageVal || sym.ownersIterator.exists(_ == defn.ScalaPackageClass)
 
     // Potential performance improvement: share the Map of extracted Tasty units
     // accross runs, so that we don't extract the same units multiple times in
@@ -155,12 +176,10 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
 
     while depth < 100 do
       inoxCtx.reporter.debug(f"Extracting Tasty units at depth $depth:")
-      val newUnits =
-        symbolMapping
-          .popUsedTastyUnits()
-          .filterNot((tree, _) => extractedTastyUnits.contains(tree))
-          .filterNot((tree, _) => tree.symbol.ownersIterator.exists(unextractedPackages))
-          .map((tree, info) => tree -> extractTastyUnit(tree, info))
+      val newUnits = symbolMapping.popUsedTastyUnits()
+        .filterNot((tree, _) => extractedTastyUnits.contains(tree))
+        .filterNot((tree, _) => ignoreTastyUnit(tree))
+        .map((tree, file) => tree -> extractTastyUnit(file, tree))
       if newUnits.isEmpty then
         inoxCtx.reporter.debug(f"- No more units to extract.")
         return extractedTastyUnits.values.flatten.toSeq

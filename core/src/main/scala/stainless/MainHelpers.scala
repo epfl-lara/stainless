@@ -27,7 +27,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     override def toString: String = "Equivalence checking"
   }
 
-  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked ++ Map(
+  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked - inox.solvers.optStringsBMP ++ Map(
     optVersion -> Description(General, "Display the version number"),
     optConfigFile -> Description(General, "Path to configuration file, set to false to disable (default: stainless.conf or .stainless.conf)"),
     optFunctions -> Description(General, "Only consider functions f1,f2,..."),
@@ -40,6 +40,8 @@ trait MainHelpers extends inox.MainHelpers { self =>
       extraction.phases.map { case (name, desc) => f"$nl  $name%-26s : $desc" }.mkString("")
     }),
     extraction.imperative.optFullImperative -> Description(Verification, "Use the full imperative phase. That might be unstable because it is still under development."),
+    extraction.imperative.optOldAliasing -> Description(Verification, "Use AntiAliasing, which rejects aliasing of mutable objects, instead of AssignmentRewrite."),
+    extraction.imperative.optHeapMaxChanges -> Description(Verification, "How many times the heap approximation of a program point may change before AssignmentRewrite reports that its analysis does not stabilize (default: 20)"),
     extraction.imperative.optCheckHeapContracts -> Description(Verification, "Check that heap reads and modifies clauses are valid"),
     evaluators.optCodeGen -> Description(Evaluators, "Use code generating evaluator"),
     codegen.optInstrumentFields -> Description(Evaluators, "Instrument ADT field access during code generation"),
@@ -52,6 +54,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     verification.optAdmitAll -> Description(Verification, "Admit all obligations when translated into a coq program"),
     verification.optStrictArithmetic -> Description(Verification, "Check arithmetic operations for unintended behavior and overflows"),
     verification.optAdmitVCs -> Description(Verification, "Admit all verification conditions"),
+    verification.optSkipVerification -> Description(Verification, "Skip measure inference, VC generation and checking entirely"),
     verification.optSimplifier -> Description(Verification, "Select which simplifier to use for VC simplification\n" +
       "Available:\n" +
       "  vanilla:             : Standard simplifier\n" +
@@ -61,6 +64,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
       "  bland (experimental) : Common simplification logic to OL and OCBSL, but without any boolean algebra flavor"),
     termination.optCheckMeasures -> Description(Termination, "Check that measures are valid (both inferred and user-defined)"),
     termination.optInferMeasures -> Description(Termination, "Automatically infer measures for recursive functions"),
+    termination.optTerminationWork -> Description(Termination, "Scale how much work each of the termination checker's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc5-rlimit): 1.0 is 5 million resource units per check for z3, 1 million for cvc5, and 8 unrollings, which\nreplace those limits and --unroll-bound for these queries, and the small part of the timeout that each query gets otherwise"),
     inox.optTimeout -> Description(General, "Set a timeout n (in sec) such that\n" +
       "  - verification: each proof attempt takes at most n seconds\n" +
       "  - termination: each solver call takes at most n / 100 seconds"),

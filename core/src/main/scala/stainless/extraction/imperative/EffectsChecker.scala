@@ -37,6 +37,25 @@ trait EffectsChecker { self: EffectsAnalyzer =>
     // which is where we will want to report the error from, and abort the pipeline.
     if (isMutableSynthetic(fd.id)) return CheckResult.Skip
 
+    /* Checks that refinements of variable types do not reference mutable states.
+     * Otherwise refinements on variables are treated as invariants.
+     */
+    def checkNoMutableStateInVariableType(tpe: Type): Unit = {
+      object variableTypeTraverser extends ConcreteSelfTreeTraverser {
+        override def traverse(tpe: Type): Unit = tpe match {
+          case rt @ RefinementType(refVd, pred) =>
+            val refs = refsToMutable(pred)
+            if refs.nonEmpty then 
+              throw ImperativeEliminationException(tpe, s"Cannot reference a mutable state from a type of a variable")
+            else checkNoMutableStateInVariableType(refVd.tpe)
+            super.traverse(rt)
+          case _ => super.traverse(tpe)
+        }
+      }
+
+      variableTypeTraverser.traverse(tpe)
+    }
+
     def check(fd: FunAbstraction): Unit = {
       checkMutableField(fd)
       checkEffectsLocations(fd)
@@ -49,6 +68,14 @@ trait EffectsChecker { self: EffectsAnalyzer =>
 
       object traverser extends ConcreteSelfTreeTraverser {
         override def traverse(tpe: Type): Unit = tpe match {
+          case rt @ RefinementType(_, pred) =>
+            val predEffects = effects(pred)
+            if (predEffects.nonEmpty)
+              throw ImperativeEliminationException(rt,
+                "Refinement type predicate has effects on: " + predEffects.head.receiver.asString)
+
+            super.traverse(rt)
+
           case at @ ADTType(id, tps) =>
             (at.getSort.definition.tparams zip tps).foreach { case (tdef, instanceType) =>
               if (isMutableType(instanceType) && !(tdef.flags contains IsMutable))
@@ -127,6 +154,8 @@ trait EffectsChecker { self: EffectsAnalyzer =>
             super.traverse(l)
 
           case l @ LetVar(vd, e, b) =>
+            checkNoMutableStateInVariableType(vd.tpe)
+
             if (isMutableType(vd.tpe))
               throw ImperativeEliminationException(e, "Cannot bind expression of a mutable type to a `var`: " + e.asString)
 
@@ -242,6 +271,12 @@ trait EffectsChecker { self: EffectsAnalyzer =>
         if (preEffects.nonEmpty)
           throw ImperativeEliminationException(pre, "Precondition has effects on: " + preEffects.head.receiver.asString)
 
+      // The initialiser of a stored field, evaluated at construction (see `methods.StoredFields`)
+      case Annotated(init, Seq(Annotation("fieldInitializer", Seq(StringLiteral(name))))) =>
+        val initEffects = effects(init)
+        if (initEffects.nonEmpty)
+          throw ImperativeEliminationException(init, s"A field must be pure, but $name has effects: ${initEffects.map(_.asString).mkString(", ")}")
+
       case Ensuring(_, post @ Lambda(_, body)) =>
         val bodyEffects = effects(body)
         if (bodyEffects.nonEmpty)
@@ -343,13 +378,15 @@ trait EffectsChecker { self: EffectsAnalyzer =>
     }
 
     def checkEnforcedPurity(fd: FunAbstraction, effs: Set[Effect], callsToImpure: Seq[(Identifier, Set[Variable])]): Unit = {
-      val isPure = fd.flags contains IsPure
-      val isInv = fd.flags contains IsInvariant
+      val isPure = fd.flags.contains(IsPure)
+      val isObsPure = fd.flags.contains(IsObservationallyPure)
+      val isInv = fd.flags.contains(IsInvariant)
+      // println(f"\nEffects of ${fd.id.asString} (annotated as pure: $isPure): ${effs.map(_.asString).mkString(", ")}\n")
       if ((isPure || isInv) && effs.nonEmpty) {
-        val isInv = fd.flags contains IsInvariant
+        val isInv = fd.flags.contains(IsInvariant)
         val fnName = if (isInv) "the invariant" else fd.id.asString
         val head = Seq(if (isInv) "Invariants cannot have side-effects" else "Functions marked @pure cannot have side-effects")
-        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags contains Extern }.map(_._1).toSet
+        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toSet
         val hint1 = {
           if (callsToImpure.isEmpty) Seq.empty[String]
           else Seq(s"Hint: $fnName calls the following impure functions:") ++
@@ -364,6 +401,23 @@ trait EffectsChecker { self: EffectsAnalyzer =>
         }
         throw ImperativeEliminationException(fd, (head ++ hint1 ++ hint2).mkString("\n"))
       }
+      // Observationally pure functions (with a `sameAs` postcondition) must be pure except for their
+      // internally mutable state: every effect must be on an `@internallyMutable` field. Such fields can only
+      // be accessed on `this` (see `methods.InternallyMutableFields`), so these effects are on `this`.
+      if (isObsPure) {
+        val illegal = effs.filterNot { eff =>
+          eff.path.toSeq.headOption match {
+            case Some(ClassFieldAccessor(field)) => field.flags.contains(IsInternallyMutable)
+            case _ => false
+          }
+        }
+        if (illegal.nonEmpty) {
+          val targets = illegal.map(eff => eff.receiver.asString + eff.path.asString).toSeq.sorted.mkString(", ")
+          throw ImperativeEliminationException(fd,
+            s"Observationally pure functions (with a `sameAs` postcondition) can only have side-effects on " +
+            s"@internallyMutable fields, but ${fd.id.asString} has side-effects on: $targets")
+        }
+      }
     }
 
     def checkPureParameters(fd: FunAbstraction, effs: Set[Effect], callsToImpure: Seq[(Identifier, Set[Variable])]): Unit = {
@@ -372,7 +426,7 @@ trait EffectsChecker { self: EffectsAnalyzer =>
       if (mutatedPure.nonEmpty) {
         val head = Seq(s"Function `${fd.id.asString}` has effect on the following @pure parameters:",
           mutatedPure.map(_.id.asString).mkString("  -", ", ", ""))
-        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags contains Extern }.map(_._1).toSet
+        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toSet
         val hint1 = mutatedPure.flatMap { v =>
           val fns = callsToImpure.filter(_._2(v)).map(_._1)
           if (fns.isEmpty) Seq.empty

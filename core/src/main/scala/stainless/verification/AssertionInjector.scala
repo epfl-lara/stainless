@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import smtlib.theories.FloatingPoint.FPLit
+
 /**
  * Transform trees by inserting assertions. Those verify that all array access are valid,
  * casts are legal, no division by zero occur and, when using the [[strictArithmetic]] mode,
@@ -35,6 +37,7 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
     case _: s.IntegerLiteral => true
     case _: s.StringLiteral => true
     case _: s.Variable => true
+    case _: s.FPLiteral => true
     case s.Tuple(es) => es.forall(canDuplicate)
     case _ => false
   }
@@ -171,20 +174,26 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
     case BVTyped(signed, size, e0 @ s.Times(lhs0, rhs0)) if checkOverflow =>
       bindIfCannotDuplicate(lhs0, "lhs") { lhsx =>
       bindIfCannotDuplicate(rhs0, "rhs") { rhsx =>
-        t.Assert(
-          // when lhs is not null, rhs === (lhs * rhs) / lhs
-          t.Or(
-            t.Equals(lhsx, zero(signed, size, e.getPos)).copiedFrom(e),
-            t.Equals(
-              rhsx,
-              t.Division(
-                t.Times(lhsx, rhsx).copiedFrom(e),
-                lhsx
-              ).copiedFrom(e)
-            ).copiedFrom(e)
+        // The product of two `size`-bit values fits in `2 * size` bits, so it is computed exactly on that
+        // width and compared with the bounds of the `size`-bit type. Checking `rhs == (lhs * rhs) / lhs` in
+        // the original width instead needs a bitvector division, which is much harder for the solvers (tens
+        // of seconds even for small bounded operands), and it accepts `-1 * MinValue` for signed bitvectors.
+        val wide = t.BVType(signed, 2 * size)
+        val (lo, hi) =
+          if (signed) (-BigInt(2).pow(size - 1), BigInt(2).pow(size - 1) - 1)
+          else        (BigInt(0),               BigInt(2).pow(size) - 1)
+        val product = t.ValDef.fresh("product", wide).setPos(e)
+        val fits = t.And(
+          t.GreaterEquals(product.toVariable, t.BVLiteral(signed, lo, 2 * size).copiedFrom(e)).copiedFrom(e),
+          t.LessEquals(product.toVariable, t.BVLiteral(signed, hi, 2 * size).copiedFrom(e)).copiedFrom(e)
+        ).copiedFrom(e)
+        t.Let(
+          product,
+          t.Times(
+            t.BVWideningCast(lhsx, wide).copiedFrom(lhs0),
+            t.BVWideningCast(rhsx, wide).copiedFrom(rhs0)
           ).copiedFrom(e),
-          Some("Multiplication overflow"),
-          t.Times(lhsx, rhsx).copiedFrom(e)
+          t.Assert(fits, Some("Multiplication overflow"), t.Times(lhsx, rhsx).copiedFrom(e)).copiedFrom(e)
         ).copiedFrom(e)
       }}
 
@@ -210,15 +219,19 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
 
         }
 
-        t.Assert(
-          t.Not(t.Equals(dx, d.getType match {
-            case s.IntegerType() => t.IntegerLiteral(0).copiedFrom(d)
-            case s.BVType(signed, i) => t.BVLiteral(signed, 0, i).copiedFrom(d)
-            case s.RealType() => t.FractionLiteral(0, 1).copiedFrom(d)
-          }).copiedFrom(d)).copiedFrom(d),
-          Some("Division by zero"),
-          rest
-        ).copiedFrom(e)
+        d.getType match {
+          case s.FPType(_, _) => rest
+          case _ =>
+            t.Assert(
+              t.Not(t.Equals(dx, d.getType match {
+                case s.IntegerType() => t.IntegerLiteral(0).copiedFrom(d)
+                case s.BVType(signed, i) => t.BVLiteral(signed, 0, i).copiedFrom(d)
+                case s.RealType() => t.FractionLiteral(0, 1).copiedFrom(d)
+              }).copiedFrom(d)).copiedFrom(d),
+              Some("Division by zero"),
+              rest
+            ).copiedFrom(e)
+        }
       }}
 
     case s.Remainder(n, d) =>
@@ -293,16 +306,64 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
         }
       }
 
-    case BVTyped(signed, size, BVShift(rhs, recons)) if strictArithmetic =>
+    case s.IntToBV(size, signed, value) if checkOverflow =>
+      bindIfCannotDuplicate(value, "i") { x =>      // x : IntegerType
+        val (lo, hi) =
+          if (signed) (-BigInt(2).pow(size - 1), BigInt(2).pow(size - 1) - 1)
+          else        (BigInt(0),               BigInt(2).pow(size) - 1)
+        t.Assert(
+          t.GreaterEquals(x, t.IntegerLiteral(lo).copiedFrom(e)).copiedFrom(e),
+          Some("BigInteger to bitvector conversion underflow"),
+          t.Assert(
+            t.LessEquals(x, t.IntegerLiteral(hi).copiedFrom(e)).copiedFrom(e),
+            Some("BigInteger to bitvector conversion overflow"),
+            t.IntToBV(size, signed, x).copiedFrom(e)
+          ).copiedFrom(e)
+        ).copiedFrom(e)
+      }
+
+
+    // Casts from floating point numbers, which have the JVM's semantics in Stainless (see InoxEncoder)
+    case s.FPToBV(toSize, true, s.RoundTowardZero, FPTyped(exponent, significand, expr)) if checkOverflow =>
+      bindIfCannotDuplicate(expr, "expr") { expr =>
+        // a FP -> BV cast of the value `f` is considered safe iff `f` is not NaN and `bvLb < f < bvUb`.
+        val bvLb = t.BVLiteral(true, -BigInt(2).pow(toSize-1) - 1, toSize + 1).copiedFrom(e)
+        val bvUb = t.BVLiteral(true, BigInt(2).pow(toSize-1), toSize + 1).copiedFrom(e)
+        t.Assert(
+          t.Not(t.FPIsNaN(expr)).copiedFrom(e),
+          Some("Safe floating-point to integer cast non-NaN check"),
+          t.Assert( // For this assertion and the next one, we may assume that `expr` is not `NaN`.
+            t.FPGreaterEquals(expr, t.FPCast(exponent, significand, t.RoundTowardNegative, bvLb)).copiedFrom(e),
+            Some("Safe floating-point to integer cast lower bound"),
+            t.Assert(
+              t.FPLessEquals(expr, t.FPCast(exponent, significand, t.RoundTowardPositive, bvUb)).copiedFrom(e),
+              Some("Safe floating-point to integer cast upper bound"),
+              t.FPToBV(toSize, true, t.RoundTowardZero, expr).copiedFrom(e)
+            ).copiedFrom(e)
+          ).copiedFrom(e)
+        ).copiedFrom(e)
+      }
+
+    case BVTyped(signed, size, Shift(jvm, rhs, recons)) if strictArithmetic =>
       bindIfCannotDuplicate(rhs, "rhs") { rhsx =>
-        val leq = t.LessEquals(rhsx, t.BVLiteral(signed, size, size).copiedFrom(rhs)).copiedFrom(rhs)
+        // the amount must be less than the width: on the JVM, `1 << 32 == 1`, but SMT-LIB `bvshl` gives 0
+        val leq = t.LessEquals(rhsx, t.BVLiteral(signed, size - 1, size).copiedFrom(rhs)).copiedFrom(rhs)
         // positivity check is only relevant for signed bitvectors
         val pos = t.GreaterEquals(rhsx, zero(true, size, rhs.getPos)).copiedFrom(rhs)
         // TODO: explain why `checkOverflow` here and `strictArithmetic` in the guard?
         val range = if (signed && checkOverflow) t.And(pos, leq).copiedFrom(rhs) else leq
         // Ensure the operation doesn't shift more bits than there are.
-        t.Assert(range, Some("Shift semantics"), recons(rhsx)).copiedFrom(e)
+        t.Assert(range, Some("Shift semantics"), recons(shiftAmount(jvm, size, rhsx))).copiedFrom(e)
       }
+
+    case BVTyped(_, size, Shift(true, rhs, recons)) =>
+      recons(shiftAmount(true, size, transform(rhs)))
+
+    case s.FPGreaterEquals(e1, e2) if checkOverflow => checkNaNBinop(e)(t.FPGreaterEquals.apply, e1, e2)
+    case s.FPLessEquals(e1, e2) if checkOverflow => checkNaNBinop(e)(t.FPLessEquals.apply, e1, e2)
+    case s.FPGreaterThan(e1, e2) if checkOverflow => checkNaNBinop(e)(t.FPGreaterThan.apply, e1, e2)
+    case s.FPLessThan(e1, e2) if checkOverflow => checkNaNBinop(e)(t.FPLessThan.apply, e1, e2)
+    case s.FPEquals(e1, e2) if checkOverflow => checkNaNBinop(e)(t.FPEquals.apply, e1, e2)
 
     case _ => super.transform(e)
   }
@@ -314,13 +375,50 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
     }
   }
 
-  private object BVShift {
-    // Extract rhs of any shift operation, and return a reconstructor
-    def unapply(e: s.Expr): Option[(s.Expr, t.Expr => t.Expr)] = e match {
-      case s.BVShiftLeft(lhs, rhs) => Some((rhs, (r: t.Expr) => t.BVShiftLeft(transform(lhs), r).copiedFrom(e)))
-      case s.BVAShiftRight(lhs, rhs) => Some((rhs, (r: t.Expr) => t.BVAShiftRight(transform(lhs), r).copiedFrom(e)))
-      case s.BVLShiftRight(lhs, rhs) => Some((rhs, (r: t.Expr) => t.BVLShiftRight(transform(lhs), r).copiedFrom(e)))
+  private object FPTyped {
+    def unapply(e: s.Expr): Option[(Int, Int, s.Expr)] = e.getType match {
+      case s.FPType(exponent, significand) => Some((exponent, significand, e))
       case _ => None
+    }
+  }
+
+  private object Shift {
+    /** Extracts whether a shift has the JVM semantics (see [[ast.Expressions.JVMShift]]), its amount, and
+      * a function building the bit-vector shift of its transformed left-hand side by a given amount. */
+    def unapply(e: s.Expr): Option[(Boolean, s.Expr, t.Expr => t.Expr)] = e match {
+      case s.BVShiftLeft(lhs, rhs) => Some((false, rhs, (r: t.Expr) => t.BVShiftLeft(transform(lhs), r).copiedFrom(e)))
+      case s.BVAShiftRight(lhs, rhs) => Some((false, rhs, (r: t.Expr) => t.BVAShiftRight(transform(lhs), r).copiedFrom(e)))
+      case s.BVLShiftRight(lhs, rhs) => Some((false, rhs, (r: t.Expr) => t.BVLShiftRight(transform(lhs), r).copiedFrom(e)))
+      case s.JVMShiftLeft(lhs, rhs) => Some((true, rhs, (r: t.Expr) => t.BVShiftLeft(transform(lhs), r).copiedFrom(e)))
+      case s.JVMAShiftRight(lhs, rhs) => Some((true, rhs, (r: t.Expr) => t.BVAShiftRight(transform(lhs), r).copiedFrom(e)))
+      case s.JVMLShiftRight(lhs, rhs) => Some((true, rhs, (r: t.Expr) => t.BVLShiftRight(transform(lhs), r).copiedFrom(e)))
+      case _ => None
+    }
+  }
+
+  /** The `amount` of the bit-vector shift a shift of `size` bits is lowered to.
+    *
+    * On the JVM, the amount of `Int` and `Long` shifts is taken modulo the width (`1 << 33 == 2`), whereas
+    * SMT-LIB shifts give 0 (or -1) for amounts at least the width. The amount of a shift with the JVM
+    * semantics (`jvm`) is masked accordingly, unless [[checkOverflow]] ensures it is between 0 and
+    * `size - 1`. The other shifts are those of `stainless.math.Unsigned`, which give 0 for such amounts. */
+  private def shiftAmount(jvm: Boolean, size: Int, amount: t.Expr): t.Expr =
+    if (jvm && !checkOverflow)
+      t.BVAnd(amount, t.BVLiteral(true, size - 1, size).copiedFrom(amount)).copiedFrom(amount)
+    else amount
+
+  private def checkNaNBinop(e: s.Expr)(binop: (t.Expr, t.Expr) => t.Expr, e1: s.Expr, e2: s.Expr): t.Expr = {
+    bindIfCannotDuplicate(e1, "e1") { e1x =>
+      bindIfCannotDuplicate(e2, "e2") { e2x =>
+        t.Assert(
+          t.And(
+            t.Not(t.FPIsNaN(e1x).copiedFrom(e)).copiedFrom(e),
+            t.Not(t.FPIsNaN(e2x).copiedFrom(e)).copiedFrom(e)
+          ).copiedFrom(e),
+          Some("Comparison with NaN"),
+          binop(e1x, e2x).copiedFrom(e)
+        ).copiedFrom(e)
+      }
     }
   }
 

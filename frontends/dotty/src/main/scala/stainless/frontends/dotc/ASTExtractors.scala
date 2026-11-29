@@ -2,6 +2,7 @@ package stainless
 package frontends.dotc
 
 import scala.language.implicitConversions
+import scala.annotation.tailrec
 import dotty.tools.dotc._
 import ast.tpd
 import ast.Trees._
@@ -40,6 +41,18 @@ trait ASTExtractors {
     defn.AnyValType,
   )
 
+  /** Values parameters and arguments of these types are stripped when
+    * extracting code to Inox.
+    */
+  lazy val ignoredParameterTypes = Set(
+    defn.ClassTagClass,
+  )
+
+  /** Should parameters and arguments of type `tp` be ignored during extraction?
+    */
+  def isIgnoredParameterType(tp: Type): Boolean =
+    ignoredParameterTypes.exists(tp.derivesFrom(_))
+
   // Annotations that are propagated to symbols owned by an owner containing these.
   // Note: we do not necessarily want @opaque/@inlineOnce function to have their inner functions
   // automatically annotated with @opaque/@inlineOnce, we therefore leave them out
@@ -62,7 +75,9 @@ trait ASTExtractors {
     if (sym eq NoSymbol)
       return Seq.empty
 
-    val erased = if (sym.isEffectivelyErased && !(sym `is` Inline)) Seq(("ghost", Seq.empty[tpd.Tree])) else Seq()
+    // Macro stubs (e.g. StringContext.s/f) are excluded even when `erased`: see the matching note
+    // on FragmentChecker.GhostManagement.hasGhostAnnotation.
+    val erased = if (sym.isEffectivelyErased && !(sym `is` Inline) && !(sym `is` Macro)) Seq(("ghost", Seq.empty[tpd.Tree])) else Seq()
     val selfs = sym.annotations
     val owners =
       if (ignoreOwner) List.empty[Annotation]
@@ -119,6 +134,30 @@ trait ASTExtractors {
 
   protected lazy val exceptionSym = classFromName("stainless.lang.Exception")
 
+  /** The Java exceptions that are extracted as Stainless library classes (see `stainless/lang/JavaExceptions.scala`).
+    *
+    * They are looked up only if defined, as the library may not be part of the compiled program.
+    */
+  protected lazy val javaExceptions: Map[Symbol, ClassSymbol] = {
+    val named = Seq(
+      "java.lang.RuntimeException",
+      "java.lang.IllegalArgumentException",
+      "java.lang.IllegalStateException",
+      "java.lang.UnsupportedOperationException",
+      "java.lang.ArithmeticException",
+      "java.lang.IndexOutOfBoundsException",
+      "java.util.NoSuchElementException",
+    ).map(java => java -> ("stainless.lang." + java.split('.').last))
+    val all = Seq(
+      "java.lang.Throwable" -> "stainless.lang.Exception",
+      "java.lang.Exception" -> "stainless.lang.Exception",
+    ) ++ named
+    all.flatMap { (java, stainless) =>
+      val (javaSym, stainlessSym) = (getClassIfDefined(java), getClassIfDefined(stainless))
+      if (javaSym.exists && stainlessSym.exists) Some(javaSym -> stainlessSym.asClass) else None
+    }.toMap
+  }
+
   protected lazy val setSym         = classFromName("stainless.lang.Set")
   protected lazy val mapSym         = classFromName("stainless.lang.Map")
   protected lazy val mutableMapSym  = classFromName("stainless.lang.MutableMap")
@@ -126,7 +165,23 @@ trait ASTExtractors {
   protected lazy val realSym        = classFromName("stainless.lang.Real")
    protected lazy val cellSym       = classFromName("stainless.lang.Cell")
 
-  protected lazy val bvSym          = classFromName("stainless.math.BitVectors.BV")
+  protected lazy val unsignedModuleClass = moduleFromName("stainless.math.Unsigned").moduleClass
+  private lazy val unsignedTypeNames = Seq("UByte" -> 8, "UShort" -> 16, "UInt" -> 32, "ULong" -> 64)
+  /** The opaque types `UByte`, `UShort`, `UInt` and `ULong` of `stainless.math.Unsigned`, with their size. */
+  protected lazy val unsignedTypeSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
+    unsignedModuleClass.info.decl(typeName(name)).symbol -> size
+  }.toMap
+  /** The (module classes of the) companion objects of these types, with the size of the type. */
+  protected lazy val unsignedCompanionSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
+    unsignedModuleClass.info.decl(termName(name)).symbol.moduleClass -> size
+  }.toMap
+  /** The `@extern` functions of `stainless.math.UnsignedStrings` that stand for `toStringUnsigned`, by size. */
+  protected lazy val unsignedToStringSyms: Map[Int, Symbol] = {
+    val stringsModuleClass = moduleFromName("stainless.math.UnsignedStrings").moduleClass
+    unsignedTypeNames.map { (name, size) =>
+      size -> stringsModuleClass.info.decl(termName(name.toLowerCase + "ToString")).symbol
+    }.toMap
+  }
 
   protected lazy val optionSymbol = classFromName("stainless.lang.Option")
   protected lazy val someSymbol   = classFromName("stainless.lang.Some")
@@ -145,6 +200,8 @@ trait ASTExtractors {
   protected lazy val someClassSym       = classFromName("scala.Some")
   protected lazy val bigIntSym          = classFromName("scala.math.BigInt")
   protected lazy val stringSym          = classFromName("java.lang.String")
+  protected lazy val wrappedFloatSym    = classFromName("stainless.lang.WrappedFloat")
+  protected lazy val wrappedDoubleSym   = classFromName("stainless.lang.WrappedDouble")
 
   protected def functionTraitSym(i:Int) = {
     require(0 <= i && i <= 22)
@@ -184,6 +241,10 @@ trait ASTExtractors {
 
   def isStringSym(sym: Symbol) : Boolean = getResolvedTypeSym(sym) match { case `stringSym` => true case _ => false }
 
+  def isWrappedFloatSym(sym: Symbol): Boolean = getResolvedTypeSym(sym) == wrappedFloatSym
+
+  def isWrappedDoubleSym(sym: Symbol): Boolean = getResolvedTypeSym(sym) == wrappedDoubleSym
+
   // Resolve type aliases
   def getResolvedTypeSym(sym: Symbol): Symbol = {
     if (sym.isAliasType) {
@@ -191,10 +252,6 @@ trait ASTExtractors {
     } else {
       sym
     }
-  }
-
-  def isBVSym(sym: Symbol) : Boolean = {
-    getResolvedTypeSym(sym) == bvSym
   }
 
   def isAnySym(sym: Symbol) : Boolean = {
@@ -253,13 +310,23 @@ trait ASTExtractors {
 
   def hasBigIntType(t: tpd.Tree) = isBigIntSym(t.tpe.typeSymbol)
 
+  /** Whether `t` is an `Int` or a `Long`, including a union of their literal types, such as the type of
+    * `if c then 1 else 0`.
+    */
+  def hasIntOrLongType(t: tpd.Tree): Boolean =
+    (t.tpe frozen_<:< defn.IntType) || (t.tpe frozen_<:< defn.LongType)
+
   def hasStringType(t: tpd.Tree) = isStringSym(t.tpe.typeSymbol)
 
   private lazy val bvtypes = Set(defn.ByteType, defn.ShortType, defn.IntType, defn.LongType)
 
   def hasBVType(t: tpd.Tree) = bvtypes.exists(bv => t.tpe frozen_<:< bv)
 
-  def hasNumericType(t: tpd.Tree): Boolean = hasBigIntType(t) || hasBVType(t) || hasRealType(t)
+  private lazy val fptypes = Set(defn.FloatType, defn.DoubleType)
+
+  def hasFPType(t: tpd.Tree) = fptypes.exists(fp => t.tpe frozen_<:< fp)
+
+  def hasNumericType(t: tpd.Tree): Boolean = hasBigIntType(t) || hasBVType(t) || hasRealType(t) || hasFPType(t)
 
   def hasRealType(t: tpd.Tree) = isRealSym(t.tpe.typeSymbol)
 
@@ -271,6 +338,16 @@ trait ASTExtractors {
 
   def isCopyMethod(sym: Symbol) = {
     (sym `is` Synthetic) && sym.name.isTermName && sym.name.toTermName.toString.startsWith("copy")
+  }
+
+  /** Whether `sym` is an object defined in the body of a class or trait (or of such an object), or the class of
+    * such an object.
+    *
+    * Stainless extracts these objects as member classes without fields (see `stainless.extraction.xlang.MemberClasses`).
+    */
+  def isMemberObject(sym: Symbol): Boolean = sym.exists && (sym `is` Module) && {
+    val cls = if (sym.isClass) sym else sym.moduleClass
+    cls.exists && cls.owner.isClass && !(cls.owner `is` Package) && (!(cls.owner `is` ModuleClass) || isMemberObject(cls.owner))
   }
 
   def canExtractSynthetic(sym: Symbol) = {
@@ -360,6 +437,20 @@ trait ASTExtractors {
       }
     }
 
+    object ExFloatLiteral {
+      def unapply(tree: tpd.Literal): Option[Float] = tree match {
+        case Literal(c @ Constant(f)) if c.tpe.classSymbol == defn.FloatClass => Some(c.floatValue)
+        case _ => None
+      }
+    }
+
+    object ExDoubleLiteral {
+      def unapply(tree: tpd.Literal): Option[Double] = tree match {
+        case Literal(c @ Constant(f)) if c.tpe.classSymbol == defn.DoubleClass => Some(c.doubleValue)
+        case _ => None
+      }
+    }
+
     object ExCharLiteral {
       def unapply(tree: tpd.Literal): Option[Char] = tree match {
         case Literal(c @ Constant(i)) if c.tpe.classSymbol == defn.CharClass => Some(c.charValue)
@@ -439,7 +530,7 @@ trait ASTExtractors {
 
         optCall.flatMap { case (id, tps, args) =>
           id.tpe match {
-            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) =>
+            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) || isMemberObject(ref.symbol.owner) =>
               Some((tt, id.symbol, tps, args))
             case _ => None
           }
@@ -471,6 +562,104 @@ trait ASTExtractors {
       }
     }
 
+    object ExSqrtCall {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "sqrt"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExCeilCall {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "ceil"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExFloorCall {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "floor"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExRintCall {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "rint"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExFPAbsCall {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "abs"), Seq(rhs)) if hasFPType(tree) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExFPMinCall {
+      def unapply(tree: tpd.Tree): Option[(tpd.Tree, tpd.Tree)] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "min"), Seq(lhs, rhs)) if hasFPType(tree) => Some((lhs, rhs))
+        case _ => None
+      }
+    }
+
+    object ExFPMaxCall {
+      def unapply(tree: tpd.Tree): Option[(tpd.Tree, tpd.Tree)] = tree match {
+        case Apply(ExSymbol("stainless", "math", "package$", "max"), Seq(lhs, rhs)) if hasFPType(tree) => Some((lhs, rhs))
+        case _ => None
+      }
+    }
+
+    object ExFloatNaN {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case s@ExSymbol("scala", "Float", "NaN") => Some(s)
+        case _ => None
+      }
+    }
+
+    object ExDoubleToLongBits {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Double$", "doubleToLongBits"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExDoubleToRawLongBits {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Double$", "doubleToRawLongBits"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExFloatToIntBits {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Float$", "floatToIntBits"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExFloatToRawIntBits {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Float$", "floatToRawIntBits"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExLongBitsToDouble {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Double$", "longBitsToDouble"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
+    object ExIntBitsToFloat {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(ExSymbol("java", "lang", "Float$", "intBitsToFloat"), Seq(rhs)) => Some(rhs)
+        case _ => None
+      }
+    }
+
     // Dotc seems slightly less consistent than scalac: it uses to format for
     // casts. Like scalac, it uses Select for `.toByte`, but it also uses
     // Apply("byte2int", arg) for implicit conversions (and perhaps for other
@@ -480,21 +669,31 @@ trait ASTExtractors {
       def unapply(tree: tpd.Tree): Option[(tpd.Tree, Type, Type)] = tree match {
         case Apply(Ident(name), List(arg)) =>
           val tmp: Option[(Symbol, Symbol)] = name.toString match {
-            case "byte2short" => Some(defn.ByteClass, defn.ShortClass)
-            case "byte2int"   => Some(defn.ByteClass, defn.IntClass)
-            case "byte2long"  => Some(defn.ByteClass, defn.LongClass)
+            case "byte2short"   => Some(defn.ByteClass, defn.ShortClass)
+            case "byte2int"     => Some(defn.ByteClass, defn.IntClass)
+            case "byte2long"    => Some(defn.ByteClass, defn.LongClass)
+            case "byte2float"   => Some(defn.ByteClass, defn.FloatClass)
+            case "byte2double"  => Some(defn.ByteClass, defn.DoubleClass)
 
-            case "short2byte" => Some(defn.ShortClass, defn.ByteClass)
-            case "short2int"  => Some(defn.ShortClass, defn.IntClass)
-            case "short2long" => Some(defn.ShortClass, defn.LongClass)
+            case "short2byte"   => Some(defn.ShortClass, defn.ByteClass)
+            case "short2int"    => Some(defn.ShortClass, defn.IntClass)
+            case "short2long"   => Some(defn.ShortClass, defn.LongClass)
+            case "short2float"  => Some(defn.ShortClass, defn.FloatClass)
+            case "short2double" => Some(defn.ShortClass, defn.DoubleClass)
 
-            case "int2byte"   => Some(defn.IntClass, defn.ByteClass)
-            case "int2short"  => Some(defn.IntClass, defn.ShortClass)
-            case "int2long"   => Some(defn.IntClass, defn.LongClass)
+            case "int2byte"     => Some(defn.IntClass, defn.ByteClass)
+            case "int2short"    => Some(defn.IntClass, defn.ShortClass)
+            case "int2long"     => Some(defn.IntClass, defn.LongClass)
+            case "int2float"    => Some(defn.IntClass, defn.FloatClass)
+            case "int2double"   => Some(defn.IntClass, defn.DoubleClass)
 
-            case "long2byte"  => Some(defn.LongClass, defn.ByteClass)
-            case "long2short" => Some(defn.LongClass, defn.ShortClass)
-            case "long2int"   => Some(defn.LongClass, defn.IntClass)
+            case "long2byte"    => Some(defn.LongClass, defn.ByteClass)
+            case "long2short"   => Some(defn.LongClass, defn.ShortClass)
+            case "long2int"     => Some(defn.LongClass, defn.IntClass)
+            case "long2float"   => Some(defn.LongClass, defn.FloatClass)
+            case "long2double"  => Some(defn.LongClass, defn.DoubleClass)
+
+            case "float2double" => Some(defn.FloatClass, defn.DoubleClass)
 
             case _ => None
           }
@@ -502,6 +701,15 @@ trait ASTExtractors {
           tmp map { case (from, to) => (arg, from.info, to.info) }
         case _ => None
       }
+    }
+
+    /** Strips the `Inlined(EmptyTree, Nil, _)` markers with which the inliner wraps the trees that come
+      * from the call site of an inlined method (arguments, references to `this`). Unlike
+      * `tpd.stripInlined`, this keeps inlined calls that carry bindings.
+      */
+    def stripInlineMarkers(tree: tpd.Tree): tpd.Tree = tree match {
+      case Inlined(_, Nil, expansion) => stripInlineMarkers(expansion)
+      case _ => tree
     }
 
     object ExCall {
@@ -513,14 +721,17 @@ trait ASTExtractors {
           case tree @ Apply(select @ Select(qualifier, _), args) => Some((Some(qualifier), select.symbol, Nil, args))
           case tree @ TypeApply(id: tpd.Ident, tps) => Some((None, id.symbol, tps, Nil))
           case tree @ TypeApply(select @ Select(qualifier, _), tps) => Some((Some(qualifier), select.symbol, tps, Nil))
+          case tree @ Apply(ExThisCall(tt, sym, tps, args), newArgs) => Some((Some(tpd.This(tt.cls)), sym, tps, args ++ newArgs))
           case tree @ Apply(ExCall(caller, sym, tps, args), newArgs) => Some((caller, sym, tps, args ++ newArgs))
           case tree @ TypeApply(ExCall(caller, sym, tps, args), newTps) => Some((caller, sym, tps ++ newTps, args))
           case _ => None
         }
 
         optCall.map { case (rec, sym, tps, args) =>
+          // Receivers coming from the call site of an inlined method are wrapped in `Inlined` markers
           val newRec = rec.filterNot { r =>
-            (r.symbol `is` Module) && !(r.symbol `is` Case)
+            val recSym = stripInlineMarkers(r).symbol
+            (recSym `is` Module) && !(recSym `is` Case) && !isMemberObject(recSym)
           }
           (newRec, sym, tps, args)
         }
@@ -528,18 +739,41 @@ trait ASTExtractors {
     }
 
     object ExClassConstruction {
-      def unapply(tree: tpd.Tree): Option[(Type, Seq[tpd.Tree])] = tree match {
-        case Apply(Select(New(tpt), nme.CONSTRUCTOR), args) =>
-          Some((tpt.tpe, args))
+      /** Unnests a series of Apply nodes into a function and its arguments.
+        *
+        * The arguments are returned in the order they were applied, and all arguments are in one
+        * flattened list.
+        *
+        * @param tree The tree to unnest, typically an application chain (possibly nested Apply nodes).
+        * @param allArgs The list of arguments accumulated so far (should be Nil for initial call).
+        * @return A tuple containing the function tree and the flattened list of all arguments.
+        */
+      @tailrec def unnestApply(tree: tpd.Tree, allArgs: List[tpd.Tree]): (tpd.Tree, List[tpd.Tree]) = tree match {
+          case Apply(fn, args) => unnestApply(fn, args ++ allArgs)
+          case Block(Nil, expr) => unnestApply(expr, allArgs)
+          case _ => (tree, allArgs)
+      }
+      // Here we need the unnest apply to properly handle multiple argument lists.
+      // By the fragment checker, we know that at most one of these argument lists will be non empty
+      // after filtering out the ignored parameters (e.g., ClassTag).
+      def unapply(tree: tpd.Tree): Option[(Type, Seq[tpd.Tree])] =  tree match {
+        case Apply(_, _) =>
+          val (fun, args) = unnestApply(tree, Nil)
+          (fun, args.filter(arg => !isIgnoredParameterType(arg.tpe))) match {
+            case (Select(New(tpt), nme.CONSTRUCTOR), args) =>
+              Some((tpt.tpe, args))
 
-        case Apply(TypeApply(Select(New(tpt), nme.CONSTRUCTOR), _), args) =>
-          Some((tree.tpe, args))
+            case (TypeApply(Select(New(tpt), nme.CONSTRUCTOR), _), args) =>
+              Some((tree.tpe, args))
 
-        case Apply(e, args) if (
-          (e.symbol.owner `is` Module) &&
-          (e.symbol `is` Synthetic) &&
-          (e.symbol.name.toString == "apply")
-        ) => Some((tree.tpe, args))
+            case (e, args) if (
+              (e.symbol.owner `is` Module) &&
+              (e.symbol `is` Synthetic) &&
+              (e.symbol.name.toString == "apply")
+            ) => Some((tree.tpe, args))
+            case _ =>
+              None
+          }
 
         case Select(s, _) if (tree.symbol `is` Case) && (tree.symbol `is` Module) =>
           Some((tree.tpe, Seq()))
@@ -562,6 +796,13 @@ trait ASTExtractors {
           Apply(TypeApply(ExSymbol("scala", "Predef$", "ArrowAssoc"), Seq(_)), Seq(from)),
           ExNamed("->") | ExNamed("$minus$greater")
         ), Seq(_)), Seq(to)) => Some(Seq(from, to))
+        // Since Scala 3.10, `->` is an extension method defined directly in `Predef`
+        // (`ArrowAssoc` is deprecated). It is an inline method, so calls from source
+        // files are inlined (and handled by the `Inlined` case of the extraction),
+        // but calls from Tasty units (e.g. from the Stainless library) are not.
+        case Apply(TypeApply(Apply(TypeApply(
+          ExSymbol("scala", "Predef$", "->" | "$minus$greater"), Seq(_)), Seq(from)
+        ), Seq(_)), Seq(to)) => Some(Seq(from, to))
         case _ => None
       }
     }
@@ -583,6 +824,8 @@ trait ASTExtractors {
             ExSymbol("stainless", "lang", "StaticChecks$", "Ensuring"),
             Seq(arg)) => Some(arg)
 
+        case Apply(ExSymbol("stainless", "lang", "package$", "WrappedFloat"), Seq(arg)) => Some(arg)
+        case Apply(ExSymbol("stainless", "lang", "package$", "WrappedDouble"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "Throwing"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "BooleanDecorations"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "SpecsDecorations"), Seq(arg)) => Some(arg)
@@ -659,48 +902,30 @@ trait ASTExtractors {
       }
     }
 
+    object ExSkolemTerm {
+      def unapply(tree: tpd.Ident): Option[Name] = tree match {
+        case Ident(name) if name.toString == "???"=>
+          tree.tpe match {
+            case s: SkolemType => Some(s.repr)
+            case _ => None
+          }
+        case _ => None
+      }
+    }
+
   }
 
   object StructuralExtractors {
-    object FrontendBVType {
-      val R = """type (UInt|Int)(\d+)""".r
-
-      def unapply(tpe: Type): Option[(Boolean, Int)] = {
-        tpe.stripTypeVar match {
-          case AppliedType(tr: TypeRef, FrontendBVKind(signed, size) :: Nil) if isBVSym(tr.symbol) =>
-            Some((signed, size))
-          case tr: TypeRef if isBVSym(tr.symbol) =>
-            tr.symbol.toString match {
-              case R(signed, size) =>
-                Some((signed == "Int", size.toInt))
-              case _ =>
-                None
-            }
-          case _ => FrontendBVKind.unapply(tpe)
-        }
+    /** The unsigned types of `stainless.math.Unsigned`, with their size. They are opaque aliases of the signed
+      * types of the same size, which must not be dealiased: Stainless maps them to unsigned bitvector types.
+      */
+    object FrontendUnsignedType {
+      def unapply(tpe: Type): Option[Int] = tpe.stripTypeVar match {
+        case tr: TypeRef => unsignedTypeSyms.get(tr.symbol)
+        case _ => None
       }
 
-      def unapply(tr: tpd.Tree): Option[(Boolean, Int)] = unapply(tr.tpe)
-    }
-
-    object FrontendBVKind {
-      val R = """object ([ui])(\d+)""".r
-
-      def unapply(tpe: Type): Option[(Boolean, Int)] = {
-        tpe.stripTypeVar match {
-          case tr: TermRef =>
-            tr.symbol.toString match {
-              case R(signed, size) =>
-                Some((signed == "i", size.toInt))
-              case _ =>
-                None
-            }
-          case _ =>
-            None
-        }
-      }
-
-      def unapply(tr: tpd.Tree): Option[(Boolean, Int)] = unapply(tr.tpe)
+      def unapply(tr: tpd.Tree): Option[Int] = unapply(tr.tpe)
     }
 
     object ExObjectDef {
@@ -1147,22 +1372,25 @@ trait ASTExtractors {
             Literal(Constant(()))
           )
         ) =>
-          args match {
+          args.map(stripInlineMarkers) match {
             case List(Literal(cnst: Constant)) => Some((body, Some(cnst.stringValue), false))
             case _ => Some((body, None, false))
           }
 
         // This case can happen if we have an assert(expr) where expr can be reduced to false at compile-time.
+        // The condition takes the position of the assertion, which its verification condition reports.
         case Inlined(
           Ident(ExNamed("Predef$")) | Apply(Ident(ExNamed("assert")), _),
           Nil,
           Apply(ExSymbol("scala", "runtime", "Scala3RunTime$", "assertFailed"), args)
         ) =>
-          args match {
-            case List(Literal(cnst: Constant)) => Some((tpd.Literal(Constant(false)), Some(cnst.stringValue), false))
-            case _ => Some((tpd.Literal(Constant(false)), None, false))
+          val cond = tpd.Literal(Constant(false)).withSpan(tree.span)
+          args.map(stripInlineMarkers) match {
+            case List(Literal(cnst: Constant)) => Some((cond, Some(cnst.stringValue), false))
+            case _ => Some((cond, None, false))
           }
 
+        // Scala 3 does not inline the calls to Scala's assert in the body of an inline method.
         case Apply(ExSymbol("scala", "Predef$", "assert"), Seq(body)) =>
           Some((body, None, false))
 
@@ -1321,6 +1549,14 @@ trait ASTExtractors {
       }
     }
 
+    object ExSameAsExpression {
+      def unapply(tree: tpd.Apply): Option[tpd.Tree] = tree match {
+        case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "sameAs"), Seq(_)), Seq(arg)) => Some(arg)
+        case _ => None
+      }
+    }
+
+
     object ExSnapshotExpression {
       def unapply(tree: tpd.Apply): Option[tpd.Tree] = tree match {
         case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "snapshot"), Seq(_)), Seq(arg)) => Some(arg)
@@ -1337,119 +1573,36 @@ trait ASTExtractors {
       }
     }
 
-    /** Matches the construct int2bigInt(a) and returns a */
+    /** Matches the implicit conversions `int2bigInt(a)` and `long2bigInt(a)`, and returns `a`. */
     object ExIntToBigInt {
       def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
-        case Apply(ExSymbol("scala", "math", "BigInt$", "int2bigInt"), List(t)) => Some(t)
+        case Apply(ExSymbol("scala", "math", "BigInt$", "int2bigInt" | "long2bigInt"), List(t)) => Some(t)
         case _ => None
       }
     }
 
-    /** `intToBV` extraction */
-    object ExIntToBV {
-      def unapply(tree: tpd.Tree): Option[(tpd.Tree, tpd.Tree)] = tree  match {
-        case Apply(
-          TypeApply(
-            ExSymbol("stainless", "math", "BitVectors$", "intToBV"),
-            typ :: Nil
-          ), n :: Nil
-        ) =>
-          Some((typ, n))
-        case _ =>
-          None
+    /** `MinValue` and `MaxValue` of the unsigned types: `(size, isMax)`. */
+    object ExUnsignedMinMax {
+      def unapply(tree: tpd.Tree): Option[(Int, Boolean)] = tree match {
+        case _: (tpd.Ident | tpd.Select) if unsignedCompanionSyms.contains(tree.symbol.owner) =>
+          tree.symbol.name.toString match {
+            case "MinValue" => Some((unsignedCompanionSyms(tree.symbol.owner), false))
+            case "MaxValue" => Some((unsignedCompanionSyms(tree.symbol.owner), true))
+            case _ => None
+          }
+        case _ => None
       }
     }
 
-    /** `bigIntToBV` extraction */
-    object ExBigIntToBV {
-      def unapply(tree: tpd.Tree): Option[(Boolean, Int, tpd.Tree)] = tree  match {
-        case Apply(
-          TypeApply(
-          ExSymbol("stainless", "math", "BitVectors$", "bigIntToBV"),
-            FrontendBVKind(signed, size) :: Nil
-          ), n :: Nil
-        ) =>
-          Some((signed, size, n))
-        case _ =>
-          None
-      }
-    }
-
-    /** `max` extraction for bitvectors */
-    object ExMaxBV {
-      def unapply(tree: tpd.Tree): Option[(Boolean, Int)] = tree  match {
-        case TypeApply(
-        ExSymbol("stainless", "math", "BitVectors$", "max"),
-          FrontendBVType(signed, size) :: Nil
-        ) =>
-          Some((signed, size))
-        case _ =>
-          None
-      }
-    }
-
-    /** `min` extraction for bitvectors */
-    object ExMinBV {
-      def unapply(tree: tpd.Tree): Option[(Boolean, Int)] = tree  match {
-        case TypeApply(
-        ExSymbol("stainless", "math", "BitVectors$", "min"),
-          FrontendBVType(signed, size) :: Nil
-        ) =>
-          Some((signed, size))
-        case _ =>
-          None
-      }
-    }
-
-    /** `fromByte` extraction (Byte to Int8 identity conversion) */
-    object ExFromByte {
-      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree  match {
-        case Apply(
-          ExSymbol("stainless", "math", "BitVectors$", "fromByte"),
-          expr :: Nil
-        ) =>
-          Some(expr)
-        case _ =>
-          None
-      }
-    }
-
-    /** `fromShort` extraction (Short to Int16 identity conversion) */
-    object ExFromShort {
-      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree  match {
-        case Apply(
-          ExSymbol("stainless", "math", "BitVectors$", "fromShort"),
-          expr :: Nil
-        ) =>
-          Some(expr)
-        case _ =>
-          None
-      }
-    }
-
-    /** `fromInt` extraction (Int to Int32 identity conversion) */
-    object ExFromInt {
-      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree  match {
-        case Apply(
-          ExSymbol("stainless", "math", "BitVectors$", "fromInt"),
-          expr :: Nil
-        ) =>
-          Some(expr)
-        case _ =>
-          None
-      }
-    }
-
-    /** `fromLong` extraction (Long to Int64 identity conversion) */
-    object ExFromLong {
-      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree  match {
-        case Apply(
-          ExSymbol("stainless", "math", "BitVectors$", "fromLong"),
-          expr :: Nil
-        ) =>
-          Some(expr)
-        case _ =>
-          None
+    /** A call to an extension method of `stainless.math.Unsigned`: an operation on an unsigned type (defined in
+      * its companion object), or a conversion from a signed type to an unsigned type: `(method, receiver, args)`.
+      */
+    object ExUnsignedExtensionCall {
+      def unapply(tree: tpd.Tree): Option[(Symbol, tpd.Tree, Seq[tpd.Tree])] = tree match {
+        case ExCall(None, sym, Nil, receiver +: args)
+          if (sym `is` ExtensionMethod) && (unsignedCompanionSyms.contains(sym.owner) || sym.owner == unsignedModuleClass) =>
+          Some((sym, receiver, args))
+        case _ => None
       }
     }
 
@@ -1560,25 +1713,6 @@ trait ASTExtractors {
       }
     }
 
-    object ExArrayApplyBV {
-      def unapply(tree: tpd.Apply): Option[(tpd.Tree, tpd.Tree, tpd.Tree)] = tree match {
-        case Apply(TypeApply(
-          Select(
-            Apply(
-              TypeApply(ExSymbol("stainless", "math", "BitVectors$", "ArrayIndexing"), tpe :: Nil),
-              array :: Nil
-            ),
-            ExNamed("apply")
-          ),
-          bvType :: Nil),
-          index :: Nil) =>
-
-          Some((array, bvType, index))
-
-        case _ => None
-      }
-    }
-
     object ExArrayUpdated {
       def unapply(tree: tpd.Apply): Option[(tpd.Tree, tpd.Tree, tpd.Tree)] = tree match {
         case Apply(Apply(
@@ -1676,6 +1810,13 @@ trait ASTExtractors {
         case ConcreteAnnotation(
           Apply(Select(New(ExSymbol("stainless", "annotation", "indexedAt")), _), List(arg))
         ) => Some(arg)
+        case _ => None
+      }
+    }
+
+    object ExQualified {
+      def unapply(annot: Annotation): Option[tpd.Tree] = annot.symbol match {
+        case ExSymbol("scala", "annotation", "qualified") => Some(annot.tree)
         case _ => None
       }
     }

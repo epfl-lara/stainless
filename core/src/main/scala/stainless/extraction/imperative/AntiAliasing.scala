@@ -48,12 +48,22 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
     // that returns the mutable parameters. This makes explicit all possible
     // effects of the function. This should be used for higher order functions
     // declared as parameters.
-    def makeFunctionTypeExplicit(tpe: Type): Type = tpe match {
-      case ft @ FunctionType(from, to) =>
-        ft.copy(to = tupleTypeWrap(to +: from.filter(isMutableType(_))).copiedFrom(to)).copiedFrom(tpe)
-      case pt @ PiType(params, to) =>
-        pt.copy(to = tupleTypeWrap(to +: params.map(_.tpe).filter(isMutableType(_))).copiedFrom(to)).copiedFrom(tpe)
-    }
+     def makeFunctionTypeExplicit(tpe: Type): Type =
+      def makeSigmaType(mutableParams: Seq[Type], returnType: Type) =
+        val freshParams = mutableParams.map(tpe => ValDef(FreshIdentifier("x"), tpe))
+        sigmaTypeWrap(freshParams, returnType).copiedFrom(returnType)
+
+      tpe match {
+       case ft @ FunctionType(from, to) =>
+        val mutableParams = from.filter(isMutableType(_))
+        if mutableParams.isEmpty then ft
+        else ft.copy(to = makeSigmaType(mutableParams, to)).copiedFrom(ft)
+         
+       case pt @ PiType(params, to) =>
+        val mutableParamTypes = params.map(_.tpe).filter(isMutableType(_))
+        if mutableParamTypes.isEmpty then pt
+        else pt.copy(to = makeSigmaType(mutableParamTypes, to)).copiedFrom(pt)
+     }
 
     object transformer extends ConcreteOOSelfTreeTransformer {
 
@@ -137,9 +147,9 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           val freshBody = exprOps.replaceFromSymbols(freshSubst, body)
           val explicitBody = makeSideEffectsExplicit(freshBody, fd, env `withBindings` freshLocals, freshLocals.map(_.toVariable))
 
-          //WARNING: only works if side effects in Tuples are extracted from left to right,
-          //         in the ImperativeTransformation phase.
-          val finalBody: Expr = Tuple(explicitBody +: freshLocals.map(_.toVariable)).copiedFrom(body)
+          val tmp = ValDef(FreshIdentifier("res"), typeOps.replaceFromSymbols(freshSubst, fd.returnType))
+          val finalBody: Expr =
+            Let(tmp, explicitBody, Tuple(freshLocals.map(_.toVariable) :+ tmp.toVariable).copiedFrom(body)).copiedFrom(body)
 
           freshLocals.zip(aliasedParams).foldLeft(finalBody) {
             (bd, vp) => LetVar(vp._1, vp._2.toVariable, bd).copiedFrom(body)
@@ -152,8 +162,8 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             val newBody = exprOps.replaceSingle(
               aliasedParams.map(vd => (Old(vd.toVariable), vd.toVariable): (Expr, Expr)).toMap ++
               aliasedParams.zipWithIndex.map { case (vd, i) =>
-                (vd.toVariable, TupleSelect(newRes.toVariable, i+2).copiedFrom(vd)): (Expr, Expr)
-              }.toMap + (res.toVariable -> TupleSelect(newRes.toVariable, 1).copiedFrom(res)),
+                (vd.toVariable, TupleSelect(newRes.toVariable, i+1).copiedFrom(vd)): (Expr, Expr)
+              }.toMap + (res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)),
               makeSideEffectsExplicit(postBody, fd, env, Seq.empty)
             )
 
@@ -193,15 +203,15 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             val (recCond, recSelect) = select(pos, field.tpe, ADTSelector(expr, id).setPos(pos), xs)
             (and(condition, recCond), recSelect)
 
-          case (ct: ClassType, ClassFieldAccessor(id) +: xs) =>
-            val field = getClassField(ct, id).get
-            val fieldClassType = classForField(ct, id).get.toType
+          case (ct: ClassType, ClassFieldAccessor(selector) +: xs) =>
+            val field = getClassField(ct, selector.id).get
+            val fieldClassType = classForField(ct, selector.id).get.toType
             val condition = if (ct.tcd.cd.parents.isEmpty && ct.tcd.cd.children.isEmpty) BooleanLiteral(true).setPos(pos)
               else IsInstanceOf(expr, fieldClassType).setPos(pos)
             val casted = if (ct.tcd.cd.parents.isEmpty && ct.tcd.cd.children.isEmpty) expr
               else AsInstanceOf(expr, fieldClassType).setPos(expr)
 
-            val (recCond, recSelect) = select(pos, field.tpe, ClassSelector(casted, id).setPos(pos), xs)
+            val (recCond, recSelect) = select(pos, field.tpe, ClassSelector(casted, selector.id).setPos(pos), xs)
             (and(condition, recCond), recSelect)
 
           case (tt: TupleType, TupleFieldAccessor(idx) +: xs) =>
@@ -312,8 +322,8 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
 
             val assgns = localEffects.zipWithIndex.flatMap {
               case ((vd, effects, arg), effIndex) =>
-                // +1 because we are a tuple and +1 because the first component is for the result of the function
-                val resSelect = TupleSelect(freshRes.toVariable, effIndex + 2)
+                // +1 because we are a tuple (1-based indexing starts at 1 for the first state)
+                val resSelect = TupleSelect(freshRes.toVariable, effIndex + 1)
                 // All effects on the given parameter, applied to the given argument
                 val paramWithArgsEffect = for {
                   outerEffect0 <- effects
@@ -466,7 +476,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
                 }
             }
             val exprRes =
-              if (selectResult) TupleSelect(freshRes.toVariable, 1)
+              if (selectResult) TupleSelect(freshRes.toVariable, localEffects.length + 1)
               else freshRes.toVariable
             val extractResults = Block(assgns, exprRes)
             // FIXME: This should be `Let` and not `LetVar`, however doing so will cause a crash in e.g. `MapAliasing1`
@@ -652,7 +662,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           case ret @ Return(_) if freshLocals.isEmpty => super.transform(e, env)
 
           case ret @ Return(retExpr) =>
-            Return(Tuple(transform(retExpr, env) +: freshLocals.map(_.setPos(ret))).setPos(ret)).setPos(ret)
+            Return(Tuple(freshLocals.map(_.setPos(ret)) :+ transform(retExpr, env)).setPos(ret)).setPos(ret)
 
           case swap @ Swap(array1, index1, array2, index2) =>
             // Though `array1`, `index1`, `array2` and `index2` are all normalized, we still need to recursively transform
@@ -692,20 +702,20 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             val base = recCell1.getType.asInstanceOf[ClassType].tps.head
 
             val cellClassDef = symbols.lookup.get[ClassDef]("stainless.lang.Cell").get
-            val vFieldId = cellClassDef.fields.head.id
+            val vField = cellClassDef.fields.head
 
             val temp = ValDef.fresh("temp", base).setPos(cellSwap)
-            val targets1 = getDirectTargetsDealiased(recCell1, ClassFieldAccessor(vFieldId), env)
+            val targets1 = getDirectTargetsDealiased(recCell1, ClassFieldAccessor(vField), env)
               .getOrElse(throw MalformedStainlessCode(cellSwap, "Unsupported cellSwap (first cell)"))
-            val targets2 = getDirectTargetsDealiased(recCell2, ClassFieldAccessor(vFieldId), env)
+            val targets2 = getDirectTargetsDealiased(recCell2, ClassFieldAccessor(vField), env)
               .getOrElse(throw MalformedStainlessCode(cellSwap, "Unsupported cellSwap (second cell)"))
 
-            val updates1 = updatedTargetsAndAliases(targets2, ClassSelector(cell1, vFieldId).setPos(cellSwap), env, cellSwap.getPos)
+            val updates1 = updatedTargetsAndAliases(targets2, ClassSelector(cell1, vField.id).setPos(cellSwap), env, cellSwap.getPos)
             val updates2 = updatedTargetsAndAliases(targets1, temp.toVariable, env, cellSwap.getPos)
             val updates = updates1 ++ updates2
             if (updates.isEmpty) UnitLiteral().setPos(cellSwap)
             else
-              Let(temp, transform(ClassSelector(recCell2, vFieldId).setPos(cellSwap), env),
+              Let(temp, transform(ClassSelector(recCell2, vField.id).setPos(cellSwap), env),
                 Block(updates.init, updates.last).setPos(cellSwap)
               ).setPos(cellSwap)
 
@@ -858,7 +868,8 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             Block(updates, UnitLiteral().copiedFrom(up)).copiedFrom(up)
 
           case as @ FieldAssignment(o, id, v) =>
-            val accessor = typeToAccessor(o.getType, id)
+            val field = as.getField.getOrElse(throw MalformedStainlessCode(as, s"Unknown field ${id.name}"))
+            val accessor = typeToAccessor(o.getType, field)
             val targets = getDirectTargetsDealiased(o, accessor, env)
               .getOrElse(throw MalformedStainlessCode(as, "Unsupported form of field assignment"))
 
@@ -894,9 +905,10 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               val rewritingMap = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toMap
               val freshBody = exprOps.replaceFromSymbols(rewritingMap, body)
 
-              //WARNING: only works if side effects in Tuples are extracted from left to right,
-              //         in the ImperativeTransformation phase.
-              val finalBody: Expr = Tuple(freshBody +: freshLocals.map(_.toVariable))
+              // ft.to is widened, so no need to `replaceFromSymbols` with `rewritingMap`
+              val tmp = ValDef(FreshIdentifier("res"), ft.to)
+              val finalBody: Expr =
+                Let(tmp, freshBody, Tuple(freshLocals.map(_.toVariable) :+ tmp.toVariable).copiedFrom(body)).copiedFrom(body)
 
               val wrappedBody: Expr = freshLocals.zip(aliasedParams).foldLeft(finalBody) {
                 (bd, vp) => LetVar(vp._1, vp._2.toVariable, bd).copiedFrom(bd)
@@ -914,7 +926,10 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               val nfi = FunctionInvocation(
                 fi.id, fi.tps, fi.args.map(transform(_, env))
               ).copiedFrom(fi)
-              val nfiType = fi.tfd.instantiate(analysis.getReturnType(fd))
+              // The return type may depend on the parameters, which are bound to the arguments
+              val nfiType = typeOps.replaceFromSymbols(
+                (fd.params zip nfi.args).toMap,
+                fi.tfd.instantiate(analysis.getReturnType(fd)))
               val isOpaqueOrExtern = symbols.getFunction(fi.id).flags.exists(f => f == Extern || f == Opaque)
               val res = mapApplication(fd.params, fi.args, nfi, nfiType, effects(fd), isOpaqueOrExtern, selectResult, env)
               (nfiType, res)
@@ -1092,9 +1107,9 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             else freshenLocals(Annotated(ADTSelector(receiver, vd.id).copiedFrom(receiver), Seq(DropVCs)).copiedFrom(receiver))
           }).copiedFrom(newValue)
 
-        case ClassFieldAccessor(id) :: fs =>
+        case ClassFieldAccessor(selector) :: fs =>
           val optCd = receiver.getType match {
-            case ct: ClassType => classForField(ct, id)
+            case ct: ClassType => classForField(ct, selector.id)
             case tp => throw FatalError(s"Cannot apply ClassFieldAccessor to type $tp")
           }
 
@@ -1104,11 +1119,11 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
 
           val casted = if (cd.parents.isEmpty && cd.children.isEmpty) receiver
             else AsInstanceOf(receiver, cd.toType).copiedFrom(receiver)
-          val annotated = if (cd.parents.isEmpty && cd.children.isEmpty) rec(ClassSelector(casted, id), fs)
-            else rec(Annotated(ClassSelector(casted, id).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), fs)
+          val annotated = if (cd.parents.isEmpty && cd.children.isEmpty) rec(ClassSelector(casted, selector.id), fs)
+            else rec(Annotated(ClassSelector(casted, selector.id).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), fs)
 
           ClassConstructor(ct, ct.tcd.fields.map { vd =>
-            if (vd.id == id) freshenLocals(annotated)
+            if (vd.id == selector.id) freshenLocals(annotated)
             else if (cd.parents.isEmpty && cd.children.isEmpty) ClassSelector(freshenLocals(casted), vd.id)
             else freshenLocals(Annotated(ClassSelector(casted, vd.id).copiedFrom(receiver), Seq(DropVCs)).copiedFrom(receiver))
           }).copiedFrom(newValue)

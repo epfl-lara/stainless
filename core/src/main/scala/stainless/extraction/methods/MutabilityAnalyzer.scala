@@ -40,17 +40,25 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         // We don't need to check for mutable fields here, as at this point every
         // field still has a getter
         case ClassType(cid, tps) =>
-          symbols.getClass(cid).fields.exists { vd =>
+          val cd = symbols.getClass(cid)
+          cd.fields.exists { vd =>
             vd.flags.contains(IsVar) ||
             rec(vd.getType, seen + cid)
           } ||
-          symbols.getClass(cid).methods.exists { fid =>
+          cd.methods.exists { fid =>
             val fd = symbols.getFunction(fid)
             // note that setters and mutable flags are taken into account in the
-            // initial state of the `mutableClasses` fixpoint
-            fd.isGetter && rec(fd.returnType, seen + cid)
+            // initial state of the `mutableClasses` fixpoint, and that the getters of
+            // the fields of the class are as mutable as these fields (even if they
+            // widen their type, as the outer accessors of member classes, see `xlang.MemberClasses`)
+            fd.isGetter && !fd.isAccessorOfParam(cd) && rec(fd.returnType, seen + cid)
           }
         case _: FunctionType => false
+        case _: PiType => false
+        // The base type of a RefinementType is hidden inside its ValDef, so the
+        // generic NAryType case would not see it (RefinementType deconstructs with no sub-types).
+        case RefinementType(vd, _) => rec(vd.tpe, seen)
+        case SigmaType(params, to) => params.exists(vd => rec(vd.tpe, seen)) || rec(to, seen)
         case NAryType(tps, _) => tps.exists(rec(_, seen))
       }
 
@@ -104,6 +112,80 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       }
     }
 
-    checkMutability()
+    private def lookupField(cd: ClassDef, id: Identifier): Option[ValDef] =
+      (cd +: cd.ancestors.map(_.cd)).iterator.flatMap(_.fields).find(_.id == id)
+
+    private def isImmutableField(cd: ClassDef, id: Identifier): Boolean =
+      lookupField(cd, id).exists(vd => !vd.flags.contains(IsVar) && !isMutableType(vd.tpe))
+
+    private def isImmutableFieldFunction(id: Identifier): Boolean =
+      symbols.lookupFunction(id).exists(fd => fd.isField && !isMutableType(fd.returnType))
+
+    private def isImmutableAccess(cd: ClassDef, fd: FunDef): Boolean =
+      isImmutableFieldFunction(fd.id) || fd.isGetter && fd.flags.exists {
+        case IsAccessor(Some(fid)) => isImmutableField(cd, fid) || isImmutableFieldFunction(fid)
+        case _ => false
+      }
+
+    /** Whether the initialiser of the field `fd` of `cd` reads the mutable state of `this`: a mutable field
+      * (or a field of a mutable type), directly or through a method of the class, or by passing `this`
+      * to a function or to a method that may be overridden. The other fields are assumed not to, as they are
+      * checked on their own. */
+    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = readsMutableState(cd, fd, Set(fd.id))
+
+    // Recursive calls are assumed not to read mutable state, as their reads are found in the body that they call.
+    private def readsMutableState(cd: ClassDef, fd: FunDef, visited: Set[Identifier]): Boolean = {
+      def notOverridden(callee: FunDef): Boolean =
+        callee.isFinal || callee.getClassDef.exists(_.descendants.isEmpty)
+
+      def rec(e: Expr): Boolean = e match {
+        case ClassSelector(This(_), id) => !isImmutableField(cd, id)
+        case MethodInvocation(This(_), id, _, args) => symbols.lookupFunction(id) match {
+          case Some(callee) if isImmutableAccess(cd, callee) => args.exists(rec)
+          case Some(callee) if visited(id) => args.exists(rec)
+          case Some(callee) if notOverridden(callee) && callee.fullBody != NoTree(callee.returnType) =>
+            args.exists(rec) || readsMutableState(cd, callee, visited + id)
+          case _ => true
+        }
+        case _: This => true
+        case Operator(es, _) => es.exists(rec)
+      }
+
+      rec(fd.fullBody)
+    }
+
+    // Stainless evaluates the initialiser of a non-constructor field (`val` or `lazy val`) at each access,
+    // while Scala evaluates it once. Both agree as long as the initialiser doesn't read the mutable state
+    // of the instance. `StoredFields` stores the fields of mutable classes whose initialiser does, when it
+    // can, and we throw an exception for the others.
+    def checkFieldInitializers(): Unit = {
+      for (
+        cd <- symbols.classes.values if isMutable(cd);
+        fid <- cd.methods; fd = symbols.getFunction(fid) if fd.isField
+        if readsMutableState(cd, fd)
+      ) {
+        val reason =
+          if (fd.isField(isLazy = true)) "Lazy fields of mutable classes cannot read their mutable state."
+          else if (isMemberObject(cd)) "Fields of objects in mutable classes cannot read their mutable state."
+          else if (cd.isAbstract) "Fields of abstract classes and traits cannot read their mutable state."
+          else "Fields of mutable classes can only read their mutable state through constructor fields and previous fields."
+        throw MethodsException(fd,
+          s"""|The initialiser of field ${fd.id.asString} cannot read the mutable state of ${cd.id.asString}.
+              |$reason
+              |Please make it a constructor parameter or a method instead.""".stripMargin
+        )
+      }
+    }
+
+    /** Whether `cd` is an object defined in a class (see `xlang.MemberClasses`) */
+    def isMemberObject(cd: ClassDef): Boolean = cd.flags contains Annotation("memberObject", Seq.empty)
+
+    /** Whether to check the classes, which `StoredFields` doesn't, as it runs before `Sealing`. */
+    protected def checkClasses: Boolean = true
+
+    if (checkClasses) {
+      checkMutability()
+      checkFieldInitializers()
+    }
   }
 }

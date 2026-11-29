@@ -15,6 +15,7 @@ import Denotations._
 import StdNames._
 import Names._
 import util.SourcePosition
+import transform.TypeTestsCasts
 
 import scala.collection.mutable
 
@@ -45,7 +46,9 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
    * Report an error, unless there is already an error with the same message reported in an enclosing position.
    */
   private def reportError(pos: SourcePosition, msg: String): Unit = {
-    if (!errorsEnclosing(pos.start, pos.end)(msg)) {
+    if (!pos.span.exists) {
+      inoxCtx.reporter.error(pos, msg)
+    } else if (!errorsEnclosing(pos.start, pos.end)(msg)) {
       inoxCtx.reporter.error(pos, msg)
       errors += ((pos.start, pos.end, msg))
     }
@@ -60,7 +63,8 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
 
   def hasErrors(): Boolean = errors.nonEmpty
 
-  def ghostChecker(tree: tpd.Tree): Unit = (new GhostAnnotationChecker)((), tree)
+  def ghostPropagater(tree: tpd.Tree): Unit = (new GhostManagement.GhostAnnotationPropagater)((), tree)
+  def ghostChecker(tree: tpd.Tree): Unit = (new GhostManagement.GhostAnnotationChecker)((), tree)
 
   def checker(tree: tpd.Tree): Unit = (new Checker)((), tree)
 
@@ -68,6 +72,16 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     // Note: we do filter over clsInfo.fields (defined in Types) because the order of the fields is not kept.
     // Instead, we employ decls because the order is preserved
     clsInfo.decls.iterator.filter(s => !(s `is` Method) && ((s `is` ParamAccessor) || (s `is` CaseAccessor))).toList
+  }
+
+  /** Whether the values of `tpe` are Stainless exceptions: instances of `stainless.lang.Exception`, possibly
+    * through one of the Java exceptions extracted as Stainless classes, but through no other Java class.
+    */
+  private def isStainlessException(tpe: Type): Boolean = (tpe <:< exceptionSym.typeRef) || {
+    val cls = tpe.widen.classSymbol
+    cls.isClass && cls.asClass.baseClasses
+      .find(base => base == exceptionSym || base.is(JavaDefined))
+      .exists(base => base == exceptionSym || javaExceptions.contains(base))
   }
 
   // Note: we wrap Symbols into an Option to emphasize the fact that the symbol may not exist
@@ -92,193 +106,293 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     else None
   }
 
-  class GhostAnnotationChecker extends tpd.TreeTraverser {
-    private val ghostAnnotation = getClassIfDefinedOrNone("stainless.annotation.ghost")
-
-    private var ghostContext: Boolean = false
-
-    def withinGhostContext[A](body: => A): A = {
-      val old = ghostContext
-      ghostContext = true
-      val res = body
-      ghostContext = old
-      res
-    }
-
-    // Note: we not have a isGhostDefaultGetter because Dotty does not generate getters for fields
-
-    /**
-     * Methods that should be considered as part of a ghost context, even though they are not
-     * explicitly ghost. They are typically synthetic methods for case classes that are harmless
-     * if they touch ghost code
-     */
-    private def effectivelyGhost(sym: Symbol): Boolean = {
-      // copy$default$n are synthetic methods that simply return the n-th (starting from 1) constructor field
-      def isCopyDefault = sym.name match {
-        case DerivedName(nme.copy, kind) =>
-          sym.name `is` NameKinds.DefaultGetterName
-        case _ => false
-      }
-      def isProductAccessor = sym.name match {
-        case nme._1 | nme._2 | nme._3 | nme._4 | nme._5 | nme._6 | nme._7 | nme._8 | nme._9 | nme._10 |
-             nme._11 | nme._12 | nme._13 | nme._14 | nme._15 | nme._16 | nme._17 | nme._18 | nme._19 | nme._20 |
-             nme._21 | nme._22 => true
-        case _ => false
-      }
-
-      (sym `is` Synthetic) &&
-      (
-        (
-          (sym.owner `is` CaseClass) &&
-          (
-            sym.name == nme.equals_ ||
-            sym.name == nme.productElement ||
-            sym.name == nme.hashCode_ ||
-            isCopyDefault ||
-            isProductAccessor
+    object GhostManagement {
+      private val ghostAnnotation = getClassIfDefinedOrNone("stainless.annotation.ghost")
+      private val externAnnotation = getClassIfDefinedOrNone("stainless.annotation.extern")
+      extension (sym: Symbol) {
+        // An `erased` symbol (Scala's native soft keyword) is treated exactly like a `@ghost` symbol,
+        // mirroring the equivalence made when extracting flags in ASTExtractors.getAnnotations.
+        // Macro stubs (e.g. StringContext.s/f, whose declared body is never actually run: the
+        // compiler substitutes the macro expansion at call sites instead) are excluded even when
+        // `erased`: the flag there only means "this declaration itself is never called", not that
+        // using the interpolator is proof-irrelevant/ghost.
+        private def hasGhostAnnotation(using DottyContext): Boolean =
+          (sym.isEffectivelyErased && !(sym `is` Inline) && !(sym `is` Macro)) ||
+          ghostAnnotation.exists(ghostClassSymbol => sym.hasAnnotation(ghostClassSymbol))
+        private def addGhostAnnotation()(using DottyContext): Unit = ghostAnnotation.foreach(ghostClassSymbol => sym.addAnnotation(ghostClassSymbol))
+        private def removeGhostAnnotation()(using DottyContext): Unit = ghostAnnotation.foreach(ghostClassSymbol => sym.removeAnnotation(ghostClassSymbol))
+        // @extern code is not verified/extracted by Stainless, so ghost-access restrictions
+        // (which only make sense for code Stainless actually checks) should not apply inside it.
+        // Externally-erased symbols (e.g. macro-only stdlib methods like StringContext.f) are thus
+        // still usable from @extern code, same as from ghost code. Propagates from enclosing owners,
+        // mirroring how `propagatedAnnotations` propagates @extern during extraction.
+        private def hasExternAnnotation(using DottyContext): Boolean =
+          externAnnotation.exists(externClassSymbol =>
+            sym.hasAnnotation(externClassSymbol) || sym.ownersIterator.exists(_.hasAnnotation(externClassSymbol))
           )
-        ) ||
-        (
-          (sym.owner.companionClass `is` CaseClass) &&
-          sym.name == nme.unapply
-        )
-      )
-    }
-
-    private def symbolIndex(tree: tpd.Tree): Int = tree match {
-      case Apply(fun, args) => symbolIndex(fun) + 1
-      case _ => 0
-    }
-
-    def isCaseCopy(s: Symbol): Boolean = {
-      (s `is` Method) && (s.owner `is` Case) && (s `is` Synthetic) && s.name == nme.copy
-    }
-
-    def isCaseApply(s: Symbol): Boolean = {
-      // The apply method is to be found in the module class, so we need to check that its owner is indeed a ModuleClass
-      (s `is` Method) && (s.owner `is` ModuleClass) && (s `is` Synthetic) && s.name == nme.apply && s.owner.companionClass.exists
-    }
-
-    /**
-     * Synthetics introduced by typer for case classes won't propagate the @ghost annotation
-     * to the copy method or for default arguments, leading to invalid accesses from non-ghost
-     * code to ghost code. We fix it here by adding @ghost to these synthetics
-     */
-    private def propagateGhostAnnotation(m: tpd.MemberDef): Unit = {
-      val sym = m.symbol
-      lazy val isCopy = isCaseCopy(sym)
-      lazy val isApply = isCaseApply(sym)
-
-      if (isCopy || isApply) {
-        val clsInfo =
-          if (isCopy) sym.owner.denot.asClass.classInfo
-          // The apply method is in the module class; we get the actual case class using companionClass
-          else sym.owner.companionClass.denot.asClass.classInfo
-        val ctorFields = ctorFieldsOf(clsInfo)
-        val params = m.asInstanceOf[tpd.DefDef].termParamss.flatten.map(_.symbol)
-        for ((ctorField, param) <- ctorFields.zip(params) if ctorField.hasGhostAnnotation)
-          param.addGhostAnnotation()
-      } else if (sym.isSetter && sym.hasGhostAnnotation) {
-        // make the setter parameter ghost but the setter itself stays non-ghost. this allows it
-        // to be called from non-ghost code and at the same time allows assigning ghost state via the ghost argument
-        sym.removeGhostAnnotation()
-        val param = m.asInstanceOf[tpd.DefDef].termParamss.flatten.head
-        param.symbol.addGhostAnnotation()
-      } else if (((sym `is` Module) || (sym `is` ModuleClass)) && sym.companionClass.hasGhostAnnotation) {
-        sym.addGhostAnnotation()
-        sym.moduleClass.addGhostAnnotation()
       }
-    }
+      /**
+        * Tree traverser that propagates ghost annotations on synthesized members:
+          - copy and apply methods: propagates ghost parameter annotations
+          - unapply methods application
+          - setters
 
-    override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
-      val sym = tree.symbol
-      tree match {
-        case Ident(_) if sym.hasGhostAnnotation && !ghostContext =>
-          reportError(tree.sourcePos, s"Cannot access a ghost symbol outside of a ghost context. [ ${tree.show} in ${ctx.owner} ]")
+        * see inline comments for more information.
+        * 
+        * This has to run as a separate tree traversal to avoid cases where an application of a function is 
+        * checked for ghost validity before the annotations had been propagated. 
+        * See https://github.com/epfl-lara/stainless/issues/1670
+        */
+      class GhostAnnotationPropagater extends tpd.TreeTraverser {
+        def isCaseCopy(s: Symbol): Boolean = {
+          (s `is` Method) && (s.owner `is` Case) && (s `is` Synthetic) && s.name == nme.copy
+        }
 
-        case Select(qual, _) if sym.hasGhostAnnotation && !ghostContext =>
-          reportError(tree.sourcePos, s"Cannot access a ghost symbol outside of a ghost context. [ ${tree.show} in ${ctx.owner} ]")
-          traverseChildren(tree)
+        def isCaseApply(s: Symbol): Boolean = {
+          // The apply method is to be found in the module class, so we need to check that its owner is indeed a ModuleClass
+          (s `is` Method) && (s.owner `is` ModuleClass) && (s `is` Synthetic) && s.name == nme.apply && s.owner.companionClass.exists
+        }
 
-        case m: tpd.MemberDef  =>
-          if ((m.symbol `is` Synthetic) || (m.symbol `is` Accessor) || (m.symbol `is` Artifact))
-            propagateGhostAnnotation(m)
+        /**
+         * Synthetics introduced by typer for case classes won't propagate the @ghost annotation
+         * to the copy method or for default arguments, leading to invalid accesses from non-ghost
+         * code to ghost code. We fix it here by adding @ghost to these synthetics
+         */
+        private def propagateGhostAnnotation(m: tpd.MemberDef): Unit = {
+          val sym = m.symbol
+          lazy val isCopy = isCaseCopy(sym)
+          lazy val isApply = isCaseApply(sym)
 
-          // We consider some synthetic methods values as being inside ghost
-          // but don't auto-annotate as such because we don't want all code to be removed.
-          // They are synthetic case class methods that are harmless if they see some ghost nulls
-          if (m.symbol.hasGhostAnnotation || effectivelyGhost(sym))
-            withinGhostContext(traverseChildren(m))
-          else
-            traverseChildren(m)
 
-        case f @ Apply(fun, args) if fun.symbol.hasGhostAnnotation =>
-          traverse(fun)
-          withinGhostContext(args foreach traverse)
+          if (isCopy || isApply) {
+            val ownerSymbol = 
+              if (isCopy) sym.owner
+              // The apply method is in the module class; we get the actual case class using companionClass
+              else sym.owner.companionClass
+            val clsInfo = ownerSymbol.denot.asClass.classInfo
+              
+            val ctorFields = ctorFieldsOf(clsInfo)
+            val params = m.asInstanceOf[tpd.DefDef].termParamss.flatten.map(_.symbol)
+            for ((ctorField, param) <- ctorFields.zip(params) if ctorField.hasGhostAnnotation)
+              param.addGhostAnnotation()
+              
+            // We also propagate the ghost annotation on the class to apply method
+            if isApply && ownerSymbol.hasGhostAnnotation then
+              sym.addGhostAnnotation()
+          } else if (sym.isSetter && sym.hasGhostAnnotation) {
+            // make the setter parameter ghost but the setter itself stays non-ghost. this allows it
+            // to be called from non-ghost code and at the same time allows assigning ghost state via the ghost argument
+            sym.removeGhostAnnotation()
+            val param = m.asInstanceOf[tpd.DefDef].termParamss.flatten.head
+            param.symbol.addGhostAnnotation()
+          } else if (((sym `is` Module) || (sym `is` ModuleClass)) && sym.companionClass.hasGhostAnnotation) {
+            sym.addGhostAnnotation()
+            sym.moduleClass.addGhostAnnotation()
+          }
+        }
 
-        case UnApply(fun, _, args) if fun.symbol.name == nme.unapply && (fun.symbol `is` Synthetic) =>
-          traverse(fun)
+        override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
+          val sym = tree.symbol
+          tree match {
+            case m: tpd.MemberDef  =>
+              if ((m.symbol `is` Synthetic) || (m.symbol `is` Accessor) || (m.symbol `is` Artifact))
+                propagateGhostAnnotation(m)
+              traverseChildren(m)
 
-          // The pattern match variables need to add the ghost annotation from their case class ctor fields
-          // We only do that for case classes synthesized unapply methods.
+            case UnApply(fun, _, args) if fun.symbol.name == nme.unapply && (fun.symbol `is` Synthetic) =>
+              traverse(fun)
 
-          val caseClassInfo = fun.symbol.denot.owner // The owner of the unapply method is the companion object
-            .denot.companionClass.asClass // We need the class itself to get the case class ctor fields
-            .classInfo
-          val ctorFields = ctorFieldsOf(caseClassInfo)
-          for ((param, arg) <- ctorFields.zip(args))
-            if (param.hasGhostAnnotation) {
-              arg match {
-                case b@Bind(_, body) =>
-                  b.symbol.addGhostAnnotation()
-                  traverse(body)
-                case _ =>
+              // The pattern match variables need to add the ghost annotation from their case class ctor fields
+              // We only do that for case classes synthesized unapply methods.
+
+              val caseClassInfo = fun.symbol.denot.owner // The owner of the unapply method is the companion object
+                .denot.companionClass.asClass // We need the class itself to get the case class ctor fields
+                .classInfo
+              val ctorFields = ctorFieldsOf(caseClassInfo)
+              for ((param, arg) <- ctorFields.zip(args))
+                if (param.hasGhostAnnotation) {
+                  arg match {
+                    case b@Bind(_, body) =>
+                      b.symbol.addGhostAnnotation()
+                      traverse(body)
+                    case _ =>
+                      traverse(arg)
+                  }
+                } else
                   traverse(arg)
-              }
-            } else
-              traverse(arg)
 
-        case f @ Apply(fun, args) =>
-          traverse(fun)
+            case _ =>
+              traverseChildren(tree)
+          }
+        }
+      }
 
-          val params = fun.symbol.denot.paramSymss
-          val leadingTypeParams = params.exists(_.exists(_.isType))
-          val termParams = if (leadingTypeParams) params.tail else params
+      class GhostAnnotationChecker extends tpd.TreeTraverser {
+        private var ghostContext: Boolean = false
+        private var executedRefinementContext: Boolean = false
 
-          for ((param, arg) <- termParams(symbolIndex(fun)).zip(args))
-            if (param.hasGhostAnnotation)
-              withinGhostContext(traverse(arg))
-            else
-              traverse(arg)
+        def withinGhostContext[A](body: => A): A = {
+          val old = ghostContext
+          ghostContext = true
+          val res = body
+          ghostContext = old
+          res
+        }
 
-        case Assign(lhs, rhs) =>
-          if (lhs.symbol.hasGhostAnnotation)
-            withinGhostContext(traverse(rhs))
-          else
-            traverseChildren(tree)
+        def withinExecutedRefinementContext[A](body: => A): A = {
+          val old = executedRefinementContext
+          executedRefinementContext = true
+          val res = body
+          executedRefinementContext = old
+          res
+        }
 
-        case _ =>
-          traverseChildren(tree)
+        // Note: we not have a isGhostDefaultGetter because Dotty does not generate getters for fields
+
+        /**
+         * Methods that should be considered as part of a ghost context, even though they are not
+         * explicitly ghost. They are typically synthetic methods for case classes that are harmless
+         * if they touch ghost code
+         */
+        private def effectivelyGhost(sym: Symbol): Boolean = {
+          // copy$default$n are synthetic methods that simply return the n-th (starting from 1) constructor field
+          def isCopyDefault = sym.name match {
+            case DerivedName(nme.copy, kind) =>
+              sym.name `is` NameKinds.DefaultGetterName
+            case _ => false
+          }
+          def isProductAccessor = sym.name match {
+            case nme._1 | nme._2 | nme._3 | nme._4 | nme._5 | nme._6 | nme._7 | nme._8 | nme._9 | nme._10 |
+                nme._11 | nme._12 | nme._13 | nme._14 | nme._15 | nme._16 | nme._17 | nme._18 | nme._19 | nme._20 |
+                nme._21 | nme._22 => true
+            case _ => false
+          }
+
+          (sym `is` Synthetic) &&
+          (
+            (
+              (sym.owner `is` CaseClass) &&
+              (
+                sym.name == nme.equals_ ||
+                sym.name == nme.productElement ||
+                sym.name == nme.hashCode_ ||
+                isCopyDefault ||
+                isProductAccessor
+              )
+            ) ||
+            (
+              (sym.owner.companionClass `is` CaseClass) &&
+              sym.name == nme.unapply
+            )
+          )
+        }
+
+        private def symbolIndex(tree: tpd.Tree): Int = tree match {
+          case Apply(fun, args) => symbolIndex(fun) + 1
+          case _ => 0
+        }
+
+        override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
+          val sym = tree.symbol
+          tree match {
+            case Ident(_) if sym.hasGhostAnnotation && !ghostContext =>
+              reportError(tree.sourcePos, s"Cannot access a ghost symbol outside of a ghost context. [ ${tree.show} in ${ctx.owner} ]")
+
+            case Select(qual, _) if sym.hasGhostAnnotation && !ghostContext =>
+              reportError(tree.sourcePos, s"Cannot access a ghost symbol outside of a ghost context. [ ${tree.show} in ${ctx.owner} ]")
+              traverseChildren(tree)
+
+            // Do not even look inside the body of an @extern/@ignore/uninteresting-synthetic member:
+            // this only gates whether we descend into *this definition's own* body, not references
+            // to it from elsewhere (an `Apply`'s `.symbol` forwards to the callee, so applying this
+            // check to every tree node -- rather than only here, at the definition itself -- would
+            // also wrongly exempt call sites to an @extern member from ghost-context checking).
+            // We have to skip only the body (and not the whole symbol like in Checker below) otherwise
+            // an ignored function can be called from non-ghost code, which is not what we want. We just want to 
+            // ignore the body
+            case m: tpd.MemberDef if sym.exists && isIgnoredSymbol(sym) =>
+               ()
+
+            case m: tpd.MemberDef  =>
+              // We consider some synthetic methods values as being inside ghost
+              // but don't auto-annotate as such because we don't want all code to be removed.
+              // They are synthetic case class methods that are harmless if they see some ghost nulls.
+              if (m.symbol.hasGhostAnnotation || effectivelyGhost(sym))
+                withinGhostContext(traverseChildren(m))
+              else
+                traverseChildren(m)
+
+            case f @ Apply(fun, args) if fun.symbol.hasGhostAnnotation =>
+              traverse(fun)
+              withinGhostContext(args foreach traverse)
+
+            case f @ Apply(fun, args) =>
+              val params = fun.symbol.denot.paramSymss
+              val leadingTypeParams = params.exists(_.exists(_.isType))
+              val termParams = if (leadingTypeParams) params.tail else params
+
+              for ((param, arg) <- termParams(symbolIndex(fun)).zip(args))
+                if (param.hasGhostAnnotation)
+                  withinGhostContext(traverse(arg))
+                else
+                  traverse(arg)
+
+            case Assign(lhs, rhs) =>
+              if (lhs.symbol.hasGhostAnnotation)
+                withinGhostContext(traverse(rhs))
+              else
+                traverseChildren(tree)
+            
+            // Qualified types (i.e., extracted as Refinement types in Stainless)
+            // In patterns and isInstanceOf, the predicate is executed at runtime,
+            // so ghost access is not allowed.
+            // In other positions (parameter types, return types), predicates are ghost.
+            case Annotated(tpt, annot) =>
+              if (executedRefinementContext)
+                traverse(annot)
+              else
+                withinGhostContext(traverse(annot))
+              traverse(tpt)
+
+            case cd: tpd.CaseDef =>
+              withinExecutedRefinementContext(traverse(cd.pat))
+              traverse(cd.guard)
+              traverse(cd.body)
+
+            // isInstanceOf[T]: the type argument's refinement predicate is executed at runtime
+            case TypeApply(s @ Select(expr, _), targs) if s.symbol == defn.Any_isInstanceOf =>
+              traverse(expr)
+              targs.foreach(targ => withinExecutedRefinementContext(traverse(targ)))
+
+            case _ =>
+              traverseChildren(tree)
+          }
+        }
       }
     }
 
-    extension (sym: Symbol) {
-      private def hasGhostAnnotation(using DottyContext): Boolean = ghostAnnotation.exists(sym.hasAnnotation)
-      private def addGhostAnnotation()(using DottyContext): Unit = ghostAnnotation.foreach(sym.addAnnotation)
-      private def removeGhostAnnotation()(using DottyContext): Unit = ghostAnnotation.foreach(sym.removeAnnotation)
-    }
+
+  private val ExternAnnotation = getClassIfDefinedOrNone("stainless.annotation.extern")
+  private val IgnoreAnnotation = getClassIfDefinedOrNone("stainless.annotation.ignore")
+  private val ScalaEnsuringMethod = requiredMethod("scala.Predef.Ensuring")
+
+  def isIgnoredSymbol(sym: Symbol, additionalCases: Boolean = false): Boolean = {
+    val isExtern = ExternAnnotation.exists(sym.hasAnnotation)
+    val isIgnore = IgnoreAnnotation.exists(sym.hasAnnotation)
+    // * If it's a synthetic symbol, we will still visit if it is either:
+    //    -the scala Ensuring method (that creates the Ensuring class), which for some reasons is synthetic (though StaticChecks.Ensuring is not for instance)
+    //    -an anonymous function
+    //    -an anonymous class
+    // * We furthermore ignore ClassTag[T].apply() that appear for Array operations, which we can still extract.
+    isExtern || isIgnore || ((sym `is` Synthetic) && (sym ne ScalaEnsuringMethod) && !sym.isAnonymousFunction && !sym.isAnonymousClass) ||
+      (sym.owner eq defn.ClassTagModule_apply)
+      || additionalCases
   }
 
   class Checker extends tpd.TreeTraverser {
-    private val ScalaEnsuringMethod = requiredMethod("scala.Predef.Ensuring")
-
     private val StainlessLangPackage = getClassIfDefinedOrNone("stainless.lang.package$")
-    private val ExternAnnotation = getClassIfDefinedOrNone("stainless.annotation.extern")
-    private val IgnoreAnnotation = getClassIfDefinedOrNone("stainless.annotation.ignore")
+    private val InternallyMutableAnnotation = getClassIfDefinedOrNone("stainless.annotation.internallyMutable")
     private val StainlessOld = StainlessLangPackage.map(_.info.decl(Names.termName("old")).symbol)
-    private val StainlessBVObject = getModuleClassIfDefinedOrNone("stainless.math.BitVectors")
-    private val StainlessBVClass = getClassIfDefinedOrNone("stainless.math.BitVectors.BV")
-    private val StainlessBVArrayIndex = getModuleClassIfDefinedOrNone("stainless.math.BitVectors.ArrayIndexing")
 
     private val BigInt_ApplyMethods =
       (StainlessLangPackage.map(_.info.decl(Names.termName("BigInt")).info.decl(nme.apply).alternatives).getOrElse(Nil)
@@ -298,22 +412,11 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
       Symbols.requiredClass("scala.collection.immutable.Map") -> "stainless.lang.Map",
       Symbols.requiredClass("scala.collection.Set") -> "stainless.lang.Set",
       Symbols.requiredClass("scala.collection.immutable.Set") -> "stainless.lang.Set",
+      Symbols.requiredClass("scala.runtime.RichFloat") -> "stainless.lang.WrappedFloat",
+      Symbols.requiredClass("scala.runtime.RichDouble") -> "stainless.lang.WrappedDouble",
+      Symbols.requiredClass("java.lang.Float") -> "stainless.lang.WrappedFloat",
+      Symbols.requiredClass("java.lang.Double") -> "stainless.lang.WrappedDouble",
     )
-
-    // We do not in general support the types for these methods, but we do extract them.
-    // We therefore skip the typing check for them.
-    private val bvSpecialFunctions =
-      StainlessBVObject.map(bvObj => Set(
-        bvObj.info.decl(termName("min")),
-        bvObj.info.decl(termName("max"))
-      )).getOrElse(Set.empty) ++
-      StainlessBVArrayIndex.map(bvArray => Set(bvArray.info.decl(StdNames.nme.apply))).getOrElse(Set.empty) ++
-      StainlessBVClass.map(bvClass => Set(
-        bvClass.info.decl(termName("widen")),
-        bvClass.info.decl(termName("narrow")),
-        bvClass.info.decl(termName("toSigned")),
-        bvClass.info.decl(termName("toUnsigned")),
-      )).getOrElse(Set.empty)
 
     // Types that may show up due to inference that will later cause a missing dependency error
     // should we not report an error before.
@@ -378,7 +481,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
 
       val errs = tyAcc(Errors.empty, tpe)
       for ((sym, replacement) <- errs.libRepls) {
-        reportError(tree.sourcePos, s"Scala API `${sym.name.show}` is not directly supported, please use `$replacement` instead.")
+        reportError(tree.sourcePos, s"Scala API `${sym.fullName.show}` is not directly supported, please use `$replacement` instead.")
       }
 
       // Returns true if `needle` is in `hay` where the OrType in `needle` are replaced with their join, and return the transformed `needle` as well
@@ -472,6 +575,35 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
       res
     }
 
+    private def checkTypeTest(tree: tpd.Tree, from: Type, to: Type)(using DottyContext): Unit = {
+      val why = TypeTestsCasts.whyUncheckable(from, to, tree.span, trustTypeApplication = false)
+      if (why.nonEmpty)
+        reportError(tree.sourcePos, s"The type test for ${to.show} cannot be checked at runtime because $why.")
+    }
+
+    /** Reports the type tests of `pat`, which matches values of type `scrutinee`, that the JVM can't check. */
+    private def checkPatternTypeTests(pat: tpd.Tree, scrutinee: Type)(using ctx: DottyContext): Unit = pat match {
+      case Typed(inner, tpt) =>
+        checkTypeTest(pat, scrutinee, tpt.tpe)
+        checkPatternTypeTests(inner, tpt.tpe)
+      case Bind(_, body) => checkPatternTypeTests(body, scrutinee)
+      case Alternative(pats) => pats.foreach(checkPatternTypeTests(_, scrutinee))
+      case UnApply(fun, _, pats) =>
+        // the types of the values that the subpatterns match: the fields of a case class, or what an
+        // extractor returns in an `Option`
+        val result = fun.tpe.widen.finalResultType
+        val fields = typer.Applications.productSelectorTypes(result, pat.srcPos)
+        val optionArgs = result.baseType(defn.OptionClass) match {
+          case AppliedType(_, List(arg)) =>
+            if (pats.size == 1) List(arg) else typer.Applications.productSelectorTypes(arg, pat.srcPos)
+          case _ => Nil
+        }
+        val types = if (fields.size == pats.size) fields else if (optionArgs.size == pats.size) optionArgs else Nil
+        // a subpattern whose scrutinee type is unknown is checked against its own type, which skips its test
+        for ((p, i) <- pats.zipWithIndex) checkPatternTypeTests(p, types.lift(i).getOrElse(p.tpe.widen))
+      case _ => ()
+    }
+
     override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
       val sym = tree.symbol
       if (sym.exists) {
@@ -497,6 +629,14 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
         }
       }
 
+      // `@internallyMutable` may only annotate constructor fields of a class (whether they are private is
+      // checked during extraction). Constructor parameters themselves are not traversed here.
+      tree match {
+        case md: tpd.MemberDef if sym.exists && InternallyMutableAnnotation.exists(sym.hasAnnotation) && !(sym `is` ParamAccessor) =>
+          reportError(tree.sourcePos, "@internallyMutable can only annotate constructor fields of a class")
+        case _ => ()
+      }
+
       tree match {
         case cd @ ExClassDef() =>
           val isSupported =
@@ -509,27 +649,41 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
           }
 
           val template = cd.rhs.asInstanceOf[tpd.Template]
-          val parents = template.parents.map(_.tpe).filterNot(isIgnored)
-          if (parents.length > 1) {
-            reportError(tree.sourcePos, s"Stainless supports only simple type hierarchies: Classes can only inherit from a single class/trait")
-          }
           traverse(template.constr)
           template.body.foreach {
-            case nested @ ExClassDef() =>
-              reportError(nested.sourcePos, "Classes can only be defined at the top-level, within objects, or within methods")
+            case nested @ ExClassDef() if sym `is` ModuleClass =>
+              reportError(nested.sourcePos, "Classes cannot be defined within case objects")
+            case nested @ ExClassDef() if !sym.owner.isClass =>
+              reportError(nested.sourcePos, "Classes cannot be defined within local classes")
+            case nested @ ExClassDef() if sym `is` Case =>
+              // Case classes compare structurally, while outer instances are compared by reference
+              reportError(nested.sourcePos, "Classes cannot be defined within case classes")
+            // Member objects (see `stainless.extraction.xlang.MemberClasses`), case objects are matched as classes above
+            case nested @ ExObjectDef() if !(nested.symbol `is` Synthetic) =>
+              if (sym `is` ModuleClass)
+                reportError(nested.sourcePos, "Objects cannot be defined within case objects")
+              else if (!sym.owner.isClass)
+                reportError(nested.sourcePos, "Objects cannot be defined within local classes")
+              else if (sym `is` Case)
+                reportError(nested.sourcePos, "Objects cannot be defined within case classes")
+              else
+                traverse(nested)
             case tr => traverse(tr)
           }
 
         case dd @ DefDef(_, _, _, _) if sym.isConstructor =>
           if (!dd.rhs.isEmpty)
             reportError(tree.sourcePos, "Auxiliary constructors are not allowed in Stainless.")
-          if (dd.termParamss.size > 1)
-            reportError(tree.sourcePos, "Multi-clauses classes are not allowed in Stainless.")
-          if (dd.termParamss.flatten.nonEmpty && (sym.owner `isOneOf` AbstractOrTrait))
+          val nonIgnoredParameterLists = dd.termParamss.filter(termParams => termParams.exists(vdef => !isIgnoredParameterType(vdef.tpe)))
+          if (nonIgnoredParameterLists.size > 1)
+              reportError(tree.sourcePos, "Multi-clauses classes are not allowed in Stainless.")
+          if (dd.termParamss.flatten.filter(vdef => !isIgnoredParameterType(vdef.tpe)).nonEmpty && (sym.owner `isOneOf` AbstractOrTrait))
             reportError(tree.sourcePos, "Abstract class and trait constructor parameters are not allowed in Stainless.")
           traverse(dd.rhs)
 
         case dd @ DefDef(_, _, _, _) =>
+          for (param <- dd.termParamss.flatten if InternallyMutableAnnotation.exists(param.symbol.hasAnnotation))
+            reportError(param.sourcePos, "@internallyMutable can only annotate constructor fields of a class")
           // recur only inside `dd.rhs`, as parameter/type parameters have been checked already in `checkType`
           traverse(dd.rhs)
 
@@ -545,9 +699,22 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
           }
           traverseChildren(tree)
 
+        // A type test that the JVM cannot do, on a type parameter or on the type arguments of a class, is erased:
+        // its result at runtime is not the one Stainless reasons about. These are the tests scalac warns about.
+        case TypeApply(Select(expr, _), List(tpt)) if sym == defn.Any_isInstanceOf =>
+          checkTypeTest(tree, expr.tpe, tpt.tpe)
+          traverseChildren(tree)
+
+        // The same holds of the type tests of patterns, which scalac also warns about
+        case Match(selector, cases) =>
+          for (cd <- cases) checkPatternTypeTests(cd.pat, selector.tpe.widen)
+          traverseChildren(tree)
+
         case Apply(fun, args) if BigInt_ApplyMethods(sym) =>
-          if (args.size != 1 || !args.head.isInstanceOf[tpd.Literal])
-            reportError(args.head.sourcePos, "Only literal arguments are allowed for BigInt.")
+          // `BigInt(_)` accepts a literal, or an `Int`/`Long` (a bitvector-to-integer conversion).
+          def okArg(a: tpd.Tree): Boolean = a.isInstanceOf[tpd.Literal] || hasIntOrLongType(a)
+          if (args.size != 1 || !okArg(args.head))
+            reportError(args.head.sourcePos, "Only literal, Int or Long arguments are allowed for BigInt.")
           traverseChildren(tree)
 
         case ExCall(Some(s @ Select(Super(_, _), _)), _, _, _) =>
@@ -555,22 +722,25 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
             reportError(tree.sourcePos, "Cannot issue a super call to an abstract method.")
           traverseChildren(tree)
 
-//        case Apply(ex, Seq(arg)) if ex.symbol == defn.throwMethod =>
-//          reportError(tree.sourcePos, "throw expressions are unsupported in Stainless")
-//          traverseChildren(tree)
+        case Apply(ex, Seq(arg)) if ex.symbol == defn.throwMethod =>
+          if (!isStainlessException(arg.tpe))
+            reportError(arg.sourcePos, "Only subclasses of stainless.lang.Exception, or of the Java exceptions that Stainless supports, can be thrown in Stainless")
+          traverseChildren(tree)
+
+        case Try(_, cases, _) =>
+          for (cd <- cases) cd.pat match {
+            case Ident(nme.WILDCARD) => ()
+            case pat if !isStainlessException(pat.tpe) =>
+              reportError(pat.sourcePos, "Only subclasses of stainless.lang.Exception, or of the Java exceptions that Stainless supports, can be caught in Stainless")
+            case _ => ()
+          }
+          traverseChildren(tree)
 
         case Apply(fun, args) =>
           if (stainlessReplacement.contains(sym))
             reportError(tree.sourcePos, s"Scala API ($sym) no longer extracted, please use ${stainlessReplacement(sym)}")
           if (defn.ObjectMethods.contains(sym))
             reportError(tree.sourcePos, s"Method ${sym.name} on Object is not supported")
-          traverseChildren(tree)
-
-        case Try(_, cases, finalizer) =>
-          if (cases.isEmpty && finalizer.isEmpty) reportError(tree.sourcePos, "try expressions are not supported in Stainless")
-          else if (cases.isEmpty && !finalizer.isEmpty) reportError(tree.sourcePos, "try-finally expressions are not supported in Stainless")
-          else if (finalizer.isEmpty) reportError(tree.sourcePos, "try-catch expressions are not supported in Stainless")
-          else reportError(tree.sourcePos, "try-catch-finally expressions are not supported in Stainless")
           traverseChildren(tree)
 
         case tpl @ Template(_, _, _, _) =>
@@ -592,16 +762,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     }
 
     private def skipTraversal(sym: Symbol): Boolean = {
-      val isExtern = ExternAnnotation.exists(sym.hasAnnotation)
-      val isIgnore = IgnoreAnnotation.exists(sym.hasAnnotation)
-      // * If it's a synthetic symbol, we will still visit if it is either:
-      //    -the scala Ensuring method (that creates the Ensuring class), which for some reasons is synthetic (though StaticChecks.Ensuring is not for instance)
-      //    -an anonymous function
-      //    -an anonymous class
-      // * We furthermore ignore ClassTag[T].apply() that appear for Array operations, which we can still extract.
-      isExtern || isIgnore || ((sym `is` Synthetic) && (sym ne ScalaEnsuringMethod) && !sym.isAnonymousFunction && !sym.isAnonymousFunction) ||
-        (sym.owner eq defn.ClassTagModule_apply) ||
-        bvSpecialFunctions(sym) || StainlessBVClass.contains(sym)
+      isIgnoredSymbol(sym)
     }
   }
 }

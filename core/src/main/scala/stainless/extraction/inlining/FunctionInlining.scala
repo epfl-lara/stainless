@@ -52,6 +52,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
         case BooleanLiteral(_) => true
         case IntegerLiteral(_) => true
         case BVLiteral(_, _, _) => true
+        case FPLiteral(_, _, _) => true
         case Tuple(es) => es.forall(isValue)
         case FiniteArray(args, base) => args.forall(isValue)
         case LargeArray(elems, default, _, _) => elems.map(_._2).forall(isValue) && isValue(default)
@@ -118,8 +119,13 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
               val decorated = addPreconditionAssertions(addPostconditionAssumption(theBody))
               (tfd.params, decorated)
             case Some(_) =>
-              val argBinders = tfd.params.map(_.freshen)
-              val replMap = tfd.params.zip(argBinders.map(_.toVariable)).toMap
+              val (replMap, argBinders) = tfd.params
+                .foldLeft((Map[ValDef, Expr](), Seq[ValDef]())) {
+                  case ((replMap, argBinders), param) =>
+                    val freshened = param.freshen
+                    val argBinder = freshened.copy(tpe = typeOps.replaceFromSymbols(replMap, param.tpe))
+                    (replMap + (param -> argBinder.toVariable), argBinders :+ argBinder)
+                }
               val decorated = addPreconditionAssertions(addPostconditionAssumption(fi.copy(args = argBinders.map(_.toVariable))))
               val repled = exprOps.replaceFromSymbols(replMap, decorated)
               (argBinders, repled)
@@ -154,6 +160,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
     if ((fd.flags contains Synthetic) && (fd.flags contains Inline)) (None, ())
     else (Some(identity.transform(fd.copy(
       fullBody = new Inliner().transform(fd.fullBody),
+      params = fd.params.map(vd => vd.copy(tpe = new Inliner().transform(vd.tpe))),
       flags = fd.flags filterNot (f => f == Inline || f == InlineOnce)
     ))), ())
   }

@@ -14,7 +14,7 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
 
   /** $encodingof `new id(args)` */
   case class ClassConstructor(ct: ClassType, args: Seq[Expr]) extends Expr with CachingTyped {
-    protected def computeType(using Symbols): Type = ct.lookupClass match {
+    protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = ct.lookupClass match {
       case Some(tcd) => checkParamTypes(args.map(_.getType), tcd.fields.map(_.tpe), ct)
       case _ => Untyped
     }
@@ -27,30 +27,40 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
       case _ => None
     }
 
-    protected def computeType(using s: Symbols): Type = expr.getType match {
+    protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = expr.getTpe(stripRefinements).stripToplevelRefinement match {
       case ct: ClassType =>
-        field.map(_.tpe).orElse((s.lookupFunction(selector), s.lookupClass(ct.id, ct.tps)) match {
+        val memberSubst = memberTypeSubst(expr)
+        field.map(vd => typeOps.instantiateType(fieldType(expr, ct, vd), memberSubst)).orElse((s.lookupFunction(selector), s.lookupClass(ct.id, ct.tps)) match {
           case (Some(fd), Some(tcd)) =>
-            Some(typeOps.instantiateType(fd.returnType, (tcd.cd.tparams.map(_.tp) zip tcd.tps).toMap))
+            Some(typeOps.instantiateType(fd.returnType, memberSubst ++ (tcd.cd.tparams.map(_.tp) zip tcd.tps).toMap))
           case _ =>
             None
-        }).getOrElse(Untyped)
+        }).map(_.getTpe(stripRefinements)).getOrElse(Untyped)
       case tp =>
         Untyped
     }
   }
 
+  /** The type of the field `vd` of `ct` as seen from `expr`: field types may refer to the previous fields (see
+    * `xlang.MemberClasses`), and to `this` before `MethodLifting` (see `methods.Trees`).
+    */
+  protected def fieldType(expr: Expr, ct: ClassType, vd: ValDef)(using s: Symbols): Type = {
+    val fields = ct.lookupClass.toSeq.flatMap(_.fields).takeWhile(_.id != vd.id)
+    if (fields.isEmpty) vd.tpe
+    else typeOps.replaceFromSymbols(fields.map(f => f -> (ClassSelector(expr, f.id).copiedFrom(expr): Expr)).toMap, vd.tpe)
+  }
+
   /** $encodingof `expr.isInstanceOf[tpe]` */
   case class IsInstanceOf(expr: Expr, tpe: Type) extends Expr with CachingTyped {
-    override protected def computeType(using s: Symbols): Type = {
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
       if (s.typesCompatible(expr.getType, tpe)) BooleanType() else Untyped
     }
   }
 
   /** $encodingof `expr.asInstanceOf[tpe]` */
   case class AsInstanceOf(expr: Expr, tpe: Type) extends Expr with CachingTyped {
-    override protected def computeType(using s: Symbols): Type = {
-      if (s.typesCompatible(expr.getType, tpe)) tpe.getType else Untyped
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      if (s.typesCompatible(expr.getType, tpe)) tpe.getTpe(stripRefinements) else Untyped
     }
   }
 
@@ -79,7 +89,11 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
 
   protected def getField(tpe: Type, selector: Identifier)(using Symbols): Option[ValDef] =
     tpe match {
-      case ct: ClassType => ct.getField(selector)
+      case ct: ClassType => {
+        val res = ct.getField(selector)
+        if res.isDefined then println(f"Field $selector found in class ${ct.id} with type ${res.get.tpe}, with flags ${res.get.flags.mkString(", ")}")
+        res
+      }
       case _ => None
     }
 
@@ -135,7 +149,7 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
 
   /** $encodingof `expr.Type[A, B, ...]` */
   case class TypeApply(selector: TypeSelect, tps: Seq[Type]) extends Type {
-    override protected def computeType(using Symbols): Type = {
+    override protected def computeErasedType(using Symbols): Type = {
       if (!wellKinded) Untyped
       else if (applied.isAbstract) this
       else resolve.getType
@@ -164,6 +178,13 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
     case tpe => tpe
   }
 
+  /** The instantiation of the type parameters, beyond those of its class, that the members of `e` mention.
+    *
+    * In xlang, the members of a member class may mention the type parameters of its enclosing class, which
+    * are instantiated by the outer instance (see [[xlang.MemberClasses]]).
+    */
+  protected def memberTypeSubst(e: Expr)(using Symbols): Map[TypeParameter, Type] = Map.empty
+
   protected def getClassType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
     widenTypeParameter(tpe.getType) match {
       case ct: ClassType => checkAllTypes(tpes, ct, ct)
@@ -180,20 +201,20 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
   override protected def getTupleType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
     super.getTupleType(widenTypeParameter(tpe), tpes*)
 
-  override protected def getSetType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
-    super.getSetType(widenTypeParameter(tpe), tpes*)
+  override protected def getSetType(tpe: Typed, tpes: Typed*)(stripRefinements: Boolean)(using Symbols): Type =
+    super.getSetType(widenTypeParameter(tpe), tpes*)(stripRefinements)
 
-  override protected def getBagType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
-    super.getBagType(widenTypeParameter(tpe), tpes*)
+  override protected def getBagType(tpe: Typed, tpes: Typed*)(stripRefinements: Boolean)(using Symbols): Type =
+    super.getBagType(widenTypeParameter(tpe), tpes*)(stripRefinements)
 
-  override protected def getMapType(tpe: Typed, tpes: Typed*)(using s: Symbols): Type =
+  override protected def getMapType(tpe: Typed, tpes: Typed*)(stripRefinements: Boolean)(using s: Symbols): Type =
     widenTypeParameter(s.leastUpperBound(tpe +: tpes map (_.getType))) match {
       case mt: MapType => mt
       case _ => Untyped
     }
 
-  override protected def getArrayType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
-    super.getArrayType(widenTypeParameter(tpe), tpes*)
+  override protected def getArrayType(tpe: Typed, tpes: Typed*)(stripRefinements: Boolean)(using Symbols): Type =
+    super.getArrayType(widenTypeParameter(tpe), tpes*)(stripRefinements)
 
 
   /* ========================================
@@ -261,7 +282,8 @@ trait Printer extends innerfuns.Printer {
   override protected def ppBody(tree: Tree)(using ctx: PrinterContext): Unit = tree match {
 
     case cd: ClassDef =>
-      for (an <- cd.flags) {
+      // Most concrete classes are extensible before `xlang.ConcreteParents`, so the flag is noise
+      for (an <- cd.flags if an != IsExtensible) {
         p"""|@${an.asString(using ctx.opts)}
             |"""
       }
@@ -394,8 +416,8 @@ class ExprOps(override val trees: Trees) extends innerfuns.ExprOps(trees) {
    * Freshening of local variables
    * ============================= */
 
-  protected class OOFreshener(freshenChooses: Boolean)
-    extends InnerFunsFreshener(freshenChooses) {
+  protected class OOFreshener
+    extends InnerFunsFreshener() {
 
       override def transformAndGetEnv(pat: Pattern, env: Env): (Pattern, Env) = pat match {
 
@@ -422,8 +444,8 @@ class ExprOps(override val trees: Trees) extends innerfuns.ExprOps(trees) {
       }
   }
 
-  override def freshenLocals(expr: Expr, freshenChooses: Boolean = false): Expr = {
-    new OOFreshener(freshenChooses).transform(expr, Map.empty[Identifier, Identifier])
+  override def freshenLocals(expr: Expr): Expr = {
+    new OOFreshener().transform(expr, Map.empty[Identifier, Identifier])
   }
 }
 
@@ -477,9 +499,12 @@ trait TreeDeconstructor extends innerfuns.TreeDeconstructor {
 
   override def deconstruct(f: s.Flag): DeconstructedFlag = f match {
     case s.IsCaseObject => (Seq(), Seq(), Seq(), (_, _, _) => t.IsCaseObject)
+    case s.IsExtensible => (Seq(), Seq(), Seq(), (_, _, _) => t.IsExtensible)
     case s.IsInvariant => (Seq(), Seq(), Seq(), (_, _, _) => t.IsInvariant)
     case s.IsAbstract => (Seq(), Seq(), Seq() ,(_, _, _) => t.IsAbstract)
     case s.IsSealed => (Seq(), Seq(), Seq(), (_, _, _) => t.IsSealed)
+    case s.IsOpen => (Seq(), Seq(), Seq(), (_, _, _) => t.IsOpen)
+    case s.IsPlaceholder => (Seq(), Seq(), Seq(), (_, _, _) => t.IsPlaceholder)
     case s.Bounds(lo, hi) => (Seq(), Seq(), Seq(lo, hi), (_, _, tps) => t.Bounds(tps(0), tps(1)))
     case s.Variance(v) => (Seq(), Seq(), Seq(), (_, _, _) => t.Variance(v))
     case s.IsTypeMemberOf(id) => (Seq(id), Seq(), Seq(), (ids, _, _) => t.IsTypeMemberOf(ids(0)))

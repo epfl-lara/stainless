@@ -34,7 +34,9 @@ case class RecordRow(
   level: Level.Type,
   extra: Seq[String],
   time: Long,
-  smtLibId: Option[Int]
+  smtLibId: Option[Int],
+  // What the solver spent, in its resource units (see `ResourceUsage.usage`)
+  resourceUsage: Option[Long] = None
 )
 
 /**
@@ -73,30 +75,42 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
   protected type Level = Level.Type
 
   protected[stainless] def annotatedRows: Seq[RecordRow]
+
+  /** The names of the columns that the rows of this report have in their `extra`. */
+  protected[stainless] def extraHeaders: Seq[String] = Seq.empty
   protected[stainless] def extractionSummary: ExtractionSummary
 
   /** Filter, sort & process rows. */
-  private def processRows(full: Boolean)(using ctx: inox.Context): Seq[Row] = {
+  private def processRows(full: Boolean)(using ctx: inox.Context): Seq[TableRow] = {
     val printUniqueName = ctx.options.findOptionOrDefault(inox.ast.optPrintUniqueIds)
-    val rows = for {
-      RecordRow(id, pos, level, extra, time, smtLibId) <- annotatedRows.sortBy(r => r.id -> r.pos)
-      if full || level != Level.Normal
-      name = if (printUniqueName) id.uniqueName else id.name
-      t = smtLibId match {
-        case Some(v) =>  f"smt-lib-$v"
-        case None => ""
-      }
-      contents = Position.smartPos(pos) +: (name +: ((extra :+ f"${time / 1000d}%3.1f" ) :+  t))
-    } yield Row(contents map { str => Cell(withColor(str, level)) })
+    val records = annotatedRows.sortBy(r => r.id -> r.pos).filter(r => full || r.level != Level.Normal)
+    // These columns only show when a row has something in them: the resources, when a solver counts
+    // them (z3 and cvc5), and the SMT-LIB files, when they are written (the debug smt flag)
+    val withResources = records.exists(_.resourceUsage.nonEmpty)
+    val withSmtLibIds = records.exists(_.smtLibId.nonEmpty)
 
-    // Delete the last cell if all are empty (i.e., the debug smt flag is false, and so smt-lib-id is empty)
-    val colorRegex = "\u001B\\[[;\\d]*m".r
-    if rows.forall(r => colorRegex.replaceAllIn(r.cells.last.vString, "").isBlank()) then {
-      rows.map(r => Row(r.cells.dropRight(1)))
-    } else {
-      rows
+    // The names of the columns, when there are rows. The time and the resources have their unit:
+    // seconds, and millions of resource units (as `--z3-rlimit` and `--cvc5-rlimit` take them)
+    val header = if (records.isEmpty) Seq() else {
+      val extraSize = records.map(_.extra.size).max
+      val names = Seq("position", "definition") ++ extraHeaders.padTo(extraSize, "").take(extraSize) ++ Seq("time (s)") ++
+        (if (withResources) Seq("resources (M)") else Seq()) ++ (if (withSmtLibIds) Seq("smt-lib file") else Seq())
+      Seq(Row(names map { str => Cell(withColor(str, "", Console.BOLD)) }), Separator)
     }
+
+    header ++ (for (RecordRow(id, pos, level, extra, time, smtLibId, resourceUsage) <- records) yield {
+      val name = if (printUniqueName) id.uniqueName else id.name
+      val resources = if (withResources) Seq(resourceUsage.map(formatResources).getOrElse("")) else Seq()
+      val smtLib = if (withSmtLibIds) Seq(smtLibId.map(v => f"smt-lib-$v").getOrElse("")) else Seq()
+      val contents = Seq(Position.smartPos(pos), name) ++ extra ++ Seq(f"${time / 1000d}%3.1f") ++ resources ++ smtLib
+      Row(contents map { str => Cell(withColor(str, level)) })
+    })
   }
+
+  /** Resource units in millions, as `--z3-rlimit` and `--cvc5-rlimit` take them, rounded up so
+    * that the value shown is enough as a limit. */
+  private def formatResources(units: Long): String =
+    (BigDecimal(units) / 1000000).setScale(2, BigDecimal.RoundingMode.CEILING).toString
 
   private def withColor(str: String, level: Level)(using inox.Context): String =
     withColor(str, colorOf(level))
@@ -118,7 +132,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
   def hasError(identifier: Option[Identifier])(using inox.Context): Boolean = identifier match {
     case None => false
     case Some(i) => annotatedRows.exists(elem => elem match {
-      case RecordRow(id, pos, level, extra, time, smtLibId) => {
+      case RecordRow(id, pos, level, extra, time, smtLibId, _) => {
         (level == Level.Error && id == i)
       }
     })
@@ -127,14 +141,15 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
   def hasUnknown(identifier: Option[Identifier])(using inox.Context): Boolean = identifier match {
     case None => false
     case Some(i) => annotatedRows.exists(elem => elem match {
-      case RecordRow(id, pos, level, extra, time, smtLibId) => level == Level.Warning && id == i
+      case RecordRow(id, pos, level, extra, time, smtLibId, _) => level == Level.Warning && id == i
     })
   }
 
   // Emit the report table, with all VCs when full is true, otherwise only with unknown/invalid VCs.
   private def emitTable(full: Boolean)(using inox.Context): Table = {
     val rows  = processRows(full)
-    val width = if (rows.isEmpty) 1 else rows.head.cellsSize // all rows must have the same size
+    // all rows have the same size
+    val width = rows.collectFirst { case row: Row => row.cellsSize }.getOrElse(1)
     val color = if (isSuccess) Console.GREEN else Console.RED
 
     val footer =
@@ -148,8 +163,22 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     t ++= rows
     t += Separator
     t += Row(Seq(Cell(withColor(footer, color), spanning = width)))
+    for (line <- measureInferenceFooter) {
+      t += Row(Seq(Cell(withColor(line, color), spanning = width)))
+    }
 
     t
+  }
+
+  /** How many measures were inferred, and by which processors, e.g.
+    * `measures inferred: 3 (recursion: 1, relation (sum): 2)`. */
+  private def measureInferenceFooter: Option[String] = {
+    val mi = prepareExtractionSummaryData.measureInference
+    if (!mi.hasRun) None
+    else {
+      val byProcessor = mi.inferred.toSeq.sortBy(_._1).map { case (by, fds) => s"$by: ${fds.size}" }
+      Some(s"measures inferred: ${mi.count} (${byProcessor.mkString(", ")})")
+    }
   }
 
   private def emitSummary(ctx: inox.Context): String = {
@@ -157,6 +186,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
 
     val sd = prepareExtractionSummaryData
     val admitted = ctx.options.findOptionOrDefault(verification.optAdmitVCs)
+    val skipped = ctx.options.findOptionOrDefault(verification.optSkipVerification)
     val termOff = ctx.options.findOptionOrDefault(stainless.termination.optCheckMeasures).isNo
     val explicitChoose = sd.constructsUsage.hasExplicitChoose
     val missingImpl = sd.constructsUsage.hasMissingImpl
@@ -169,6 +199,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     if (isExtendedSummaryOn) {
       // Critical
       val admitStr = if (admitted) Some(redBold("Admitted VCs")) else None
+      val skipStr = if (skipped) Some(yellowBold("VCs skipped")) else None
       val termOffStr = if (termOff) Some(redBold("Termination turned off")) else None
 
       // Constructs usage
@@ -183,7 +214,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
 
       // Putting everything together
       val items =
-        Seq(admitStr, termOffStr).flatten.map(indent.spaces + _) ++ // These needs to be indented
+        Seq(admitStr, skipStr, termOffStr).flatten.map(indent.spaces + _) ++ // These needs to be indented
         constructsSummary.toSeq ++ // But neither constructsSummary nor transformationSummary
         cacheStr.toSeq.map(indent.spaces + _) ++
         transformationSummary.toSeq ++
@@ -192,6 +223,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
          |${items.mkString("\n")}""".stripMargin // No join(items) here as their sub-items are already split according to the character limit
     } else {
       val admitStr = if (admitted) Some(redBold("admitted VCs")) else None
+      val skipStr = if (skipped) Some(yellowBold("VCs skipped")) else None
       val termOffStr = if (termOff) Some(redBold("termination off")) else None
       val explicitChooseStr = if (explicitChoose) Some(redBold("explicit choose")) else None
       val missingImplsStr = if (missingImpl) Some(redBold("missing implementations")) else None
@@ -204,7 +236,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
       val teStr = if (sd.typeEncoding.hasRun) Some("type encoding") else None
       val ceStr = if (sd.chooseInjection.hasRun) Some(yellowBold("choose injection")) else None
       val batchedStr = if (batched) Some("batched") else Some("non-batched")
-      val items = Seq(admitStr, termOffStr, explicitChooseStr, missingImplsStr, externsStr, cacheStr,
+      val items = Seq(admitStr, skipStr, termOffStr, explicitChooseStr, missingImplsStr, externsStr, cacheStr,
         aaStr, reStr, weStr, ieStr, teStr, ceStr, Some(solvers), batchedStr).flatten
       s"""Verification pipeline summary:
          |${join(items, prefix = indent.spaces)}""".stripMargin
@@ -380,7 +412,15 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
               |${items.mkString("\n")}""".stripMargin)
     } else None
 
-    val all = Seq(aaStr, reStr, weStr, ieStr, teStr, ceStr).flatten
+    val miStr = if (sd.measureInference.hasRun) {
+      val items = sd.measureInference.inferred.toSeq.sortBy(_._1).flatMap { case (by, fds) =>
+        listedFns(s"-$by:", fds, indent + 2)
+      }
+      Some(s"""${indent.spaces}-Measure inference inferred the measures of the following functions:
+              |${items.mkString("\n")}""".stripMargin)
+    } else None
+
+    val all = Seq(aaStr, reStr, weStr, ieStr, teStr, ceStr, miStr).flatten
     if (all.isEmpty) None
     else Some(all.mkString("\n"))
   }
@@ -427,6 +467,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     imperativeElim: imperative.ImperativeCodeElimination.SummaryData = imperative.ImperativeCodeElimination.SummaryData(),
     typeEncoding: oo.TypeEncoding.SummaryData = oo.TypeEncoding.SummaryData(),
     chooseInjection: inlining.ChooseInjector.SummaryData = inlining.ChooseInjector.SummaryData(),
+    measureInference: stainless.termination.MeasureInference.SummaryData = stainless.termination.MeasureInference.SummaryData(),
   ) {
     def ++(other: SummaryData): SummaryData = SummaryData(
       constructsUsage ++ other.constructsUsage,
@@ -434,7 +475,8 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
       retAndWhileTran ++ other.retAndWhileTran,
       imperativeElim ++ other.imperativeElim,
       typeEncoding ++ other.typeEncoding,
-      chooseInjection ++ other.chooseInjection
+      chooseInjection ++ other.chooseInjection,
+      measureInference ++ other.measureInference
     )
     def +(other: xlang.ConstructsUsage.SummaryData): SummaryData = copy(constructsUsage = constructsUsage ++ other)
     def +(other: imperative.AntiAliasing.SummaryData): SummaryData = copy(antiAliasing = antiAliasing ++ other)
@@ -442,6 +484,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     def +(other: imperative.ImperativeCodeElimination.SummaryData): SummaryData = copy(imperativeElim = imperativeElim ++ other)
     def +(other: oo.TypeEncoding.SummaryData): SummaryData = copy(typeEncoding = typeEncoding ++ other)
     def +(other: inlining.ChooseInjector.SummaryData): SummaryData = copy(chooseInjection = chooseInjection ++ other)
+    def +(other: stainless.termination.MeasureInference.SummaryData): SummaryData = copy(measureInference = measureInference ++ other)
   }
 
   private def prepareExtractionSummaryData: SummaryData = {
@@ -463,6 +506,9 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
 
       case (acc, l@ExtractionSummary.Leaf(extraction.inlining.ChooseInjector)) =>
         acc + l.summary.asInstanceOf[extraction.inlining.ChooseInjector.SummaryData]
+
+      case (acc, l@ExtractionSummary.Leaf(stainless.termination.MeasureInference)) =>
+        acc + l.summary.asInstanceOf[stainless.termination.MeasureInference.SummaryData]
 
       case (acc, _) => acc
     }

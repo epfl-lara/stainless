@@ -8,13 +8,31 @@ trait TypeOps extends inox.ast.TypeOps {
   import trees._
   import symbols.{given, _}
 
+  /** The type `tpe` without its top-level refinements and annotations. The refinements of its
+    * components (e.g. of its type arguments) are kept.
+    *
+    * Unlike `stripToplevelRefinement`, which keeps annotations as the frontends rely on them (e.g. the
+    * types of unsigned integers are annotated bit-vector types). */
+  def unrefined(tpe: Type): Type = tpe match {
+    case RefinementType(vd, _) => unrefined(vd.tpe)
+    case AnnotatedType(tpe, _) => unrefined(tpe)
+    case _ => tpe
+  }
+
+  /** The result type of the accessor `id` (`isEmpty` or `get`) of an `unapply` function whose result has type
+    * `inType`.
+    *
+    * The top-level refinements of both types are dropped: they can be postconditions, such as the size bounds that
+    * measure inference adds to the result type of `unapply`, `isEmpty` and `get`, and patterns only need the
+    * underlying types.
+    */
   def unapplyAccessorResultType(id: Identifier, inType: Type): Option[Type] =
     lookupFunction(id)
       .filter(_.params.size == 1)
       .flatMap { fd =>
-        instantiation(fd.params.head.tpe, inType)
+        instantiation(fd.params.head.tpe, inType.stripToplevelRefinement)
           .filter(tpMap => fd.typeArgs forall (tpMap contains _))
-          .map(typeOps.instantiateType(fd.returnType, _))
+          .map(typeOps.instantiateType(fd.returnType, _).stripToplevelRefinement)
       }
 
   def patternIsTyped(in: Type, pat: Pattern): Boolean = {
@@ -51,6 +69,9 @@ trait TypeOps extends inox.ast.TypeOps {
         ob.forall(vd => isSubtypeOf(vd.getType, in)) &&
         (subs exists (patternIsTyped(in, _)))
 
+      case RefinementPattern(underlying, pred) =>
+        patternIsTyped(in, underlying) && pred.isTyped
+
       case up @ UnapplyPattern(ob, recs, id, tps, subs) =>
         ob.forall(vd => isSubtypeOf(vd.getType, in)) &&
         lookupFunction(id).exists(_.tparams.size == tps.size) && {
@@ -62,7 +83,8 @@ trait TypeOps extends inox.ast.TypeOps {
             .collectFirst { case IsUnapply(isEmpty, get) => (isEmpty, get) }
             .exists { case (isEmpty, get) =>
               unapplyAccessorResultType(isEmpty, unapp.returnType).exists(isSubtypeOf(_, BooleanType())) &&
-              unapplyAccessorResultType(get, unapp.returnType).exists {
+              // As the field types of class patterns, the result type is erased (e.g. of the path-dependent types of xlang)
+              unapplyAccessorResultType(get, unapp.returnType).map(_.getType).exists {
                 case TupleType(tps) =>
                   tps.size == subs.size &&
                   ((tps zip subs) forall patternIsTyped.tupled)
@@ -78,7 +100,8 @@ trait TypeOps extends inox.ast.TypeOps {
   def replaceKeepPositions(subst: Map[Variable, Expr], tpe: Type): Type = {
     new ConcreteStainlessSelfTreeTransformer {
       override def transform(expr: Expr): Expr = expr match {
-        case v: Variable => subst.getOrElse(v, v).copiedFrom(v)
+        case v: Variable =>
+          subst.get(v).map(_.copiedFrom(v)).getOrElse(super.transform(v))
         case _ => super.transform(expr)
       }
     }.transform(tpe)

@@ -6,6 +6,9 @@ package termination
 abstract class Processor(val name: String, val checker: ProcessingPipeline) {
   given givenDebugSection: DebugSectionTermination.type = DebugSectionTermination
 
+  /** The name of this processor in reports, e.g. `structural` for the Structural Processor. */
+  def shortName: String = name.stripSuffix(" Processor").toLowerCase
+
   def run(problem: checker.Problem): Option[Seq[checker.Result]]
 }
 

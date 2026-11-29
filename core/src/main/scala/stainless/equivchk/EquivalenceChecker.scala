@@ -488,7 +488,7 @@ class EquivalenceChecker(override val trees: Trees,
 
       val report = analysis.toReport
       val allCtexs = analysis.vrs.collect {
-        case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _)) =>
+        case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _, _)) =>
           ctexOrderedArguments(vc.fid, model.program)(model.vars).map(vc.fid -> _)
       }.flatten.groupMap(_._1)(_._2)
 
@@ -919,9 +919,9 @@ class EquivalenceChecker(override val trees: Trees,
   // Note: does not perform pruning by counter-example evaluation
   private def allSubFnsMatches(model: Identifier, cand: Identifier): LazyList[SubFnsMatching] = {
     import math.Ordering.Implicits.seqOrdering
-    // Get all the (non-library) function transitive calls in the body of fd - excluding fd itself
+    // Get all the (non-library) function transitive calls in the body of fd - including fd itself
     def getTransitiveCalls(f: Identifier): Set[FunDef] =
-      symbols.transitiveCallees(f).filter(_ != f).map(symbols.functions(_))
+      symbols.transitiveCallees(f).map(symbols.functions(_))
         .filter(!_.flags.exists(_.name == "library"))
 
     def compatibleRetTpe(mod: FunDef, cand: FunDef): Boolean = {

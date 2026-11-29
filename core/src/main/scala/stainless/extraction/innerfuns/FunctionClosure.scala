@@ -11,6 +11,10 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
      with SimplyCachedFunctions
      with IdentitySorts { self =>
 
+  // A captured variable, with the refinement of its type and, for a captured binding that is
+  // bound again in the closed function rather than passed to it, the expression it is bound to.
+  type RefinementVar[V] = (v: V, refine: (s.Type, Map[s.TypeParameter, s.Type]) => s.Type, definition: Option[s.Expr])
+
   override protected type FunctionResult = Seq[t.FunDef]
   override protected type TransformerContext = s.Symbols
   override protected def getContext(symbols: s.Symbols) = symbols
@@ -29,7 +33,43 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       tparamsMap: Map[TypeParameter, TypeParameter]
     )
 
-    def closeFd(inner: LocalFunDef, outer: FunDef, pc: Path, free: Seq[ValDef]): FunSubst = {
+    def isConditionAsRefinement(vd: ValDef): Boolean = vd.tpe match {
+      case RefinementType(param, _) if param.tpe == UnitType() && vd.id.name == "prop" => true
+      case _ => false
+    }
+
+    // The functions that closing `fd` can make mutually recursive with a closed function: `fd`
+    // itself and the functions nested in it.
+    val enclosingFunctions: Set[Identifier] = exprOps.collect[Identifier] {
+      case LetRec(fds, _) => fds.map(_.id).toSet
+      case _ => Set.empty
+    } (fd.fullBody) + fd.id
+
+    def callsEnclosingFunction(e: Expr): Boolean = exprOps.exists {
+      case fi: FunctionInvocation => enclosingFunctions(fi.id)
+      case app: ApplyLetRec => enclosingFunctions(app.id)
+      case _ => false
+    } (e)
+
+    // Keep captured variables ordered by their lexical definition in `fd`.
+    // This is important because types of later vars may depend on earlier ones.
+    lazy val definitionOrder: Map[Identifier, Int] = {
+      val order = scala.collection.mutable.LinkedHashMap.empty[Identifier, Int]
+      def record(vd: ValDef): Unit = {
+        if (!order.contains(vd.id)) order += (vd.id -> order.size)
+      }
+
+      fd.params.foreach(record)
+      exprOps.preTraversal {
+        case Let(vd, _, _) => record(vd)
+        case Lambda(args, _) => args.foreach(record)
+        case _ =>
+      }(fd.fullBody)
+
+      order.toMap
+    }
+
+    def closeFd(inner: LocalFunDef, outer: FunDef, free: Seq[RefinementVar[ValDef]]): FunSubst = {
       val LocalFunDef(id, tparams, params, returnType, fullBody, flags) = inner
 
       val tpFresh = outer.tparams map { _.freshen }
@@ -37,30 +77,31 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
 
       val inst = new typeOps.TypeInstantiator(tparamsMap)
 
-      val (paramSubst, freshVals) = (free ++ params)
-        .foldLeft((Map[ValDef, Expr](), Seq[(ValDef, ValDef)]())) { case ((paramSubst, params), vdOld) =>
-          val vd = vdOld.copy(tpe = typeOps.instantiateType(vdOld.tpe, tparamsMap))
-          val ntpe = typeOps.replaceFromSymbols(paramSubst, vd.tpe)
-          val nvd = ValDef(vd.id.freshen, ntpe, vd.flags).copiedFrom(vd)
-          (paramSubst + (vd -> nvd.toVariable), params :+ (vdOld -> nvd))
+      // A captured binding with a definition becomes a binding of the closed function's body
+      // instead of a parameter. The types of the parameters after it refer to its definition, while
+      // the definitions of later bindings refer to the binding itself.
+      val (paramSubst, _, freshVals, bindings) = (free ++ params.map((_, (tpe: Type, tparamsMap: Map[s.TypeParameter, s.Type]) => tpe, None)))
+        .foldLeft((Map[ValDef, Expr](), Map[ValDef, Expr](), Seq[(ValDef, ValDef)](), Seq[(ValDef, Expr)]())) {
+          case ((paramSubst, bindingSubst, vals, bindings), (vdOld, refine, definition)) =>
+            val vd = vdOld.copy(tpe = typeOps.instantiateType(vdOld.tpe, tparamsMap))
+            val refined = refine(vd.tpe, tparamsMap)
+            val nvd = ValDef(vd.id.freshen, typeOps.replaceFromSymbols(paramSubst, refined), vd.flags).copiedFrom(vd)
+            definition match {
+              case Some(e) =>
+                val instantiated = typeOps.instantiateType(e, tparamsMap)
+                val inParams = exprOps.replaceFromSymbols(paramSubst, instantiated)
+                val inBody = exprOps.replaceFromSymbols(bindingSubst, instantiated)
+                // The binding's own type may refer to earlier bindings, which are in scope
+                val bvd = nvd.copy(tpe = typeOps.replaceFromSymbols(bindingSubst, refined))
+                (paramSubst + (vd -> inParams), bindingSubst + (vd -> bvd.toVariable), vals :+ (vdOld -> bvd), bindings :+ (bvd -> inBody))
+              case None =>
+                (paramSubst + (vd -> nvd.toVariable), bindingSubst + (vd -> nvd.toVariable), vals :+ (vdOld -> nvd), bindings)
+            }
         }
 
       val freeMap = freshVals.toMap
-      val freshParams = freshVals.filterNot(p => pc.bindings exists (_._1.id == p._1.id)).map(_._2)
-
-      // We annotate outer path conditions with `DropConjunct` so that they are not checked when
-      // calling the inner function (as we know they already hold at this point).
-      // And we annotated bound expressions and path conditions with `DropVCs` so that they
-      // don't generate verification conditions (e.g. index within bounds), as these would be
-      // already checked in the outer function.
-      val oldBody = Path.fold[Expr](fullBody, {
-        case (vd, e, acc) => Let(vd, annotated(e, DropVCs), acc).setPos(fullBody)
-      }, {
-        case (cond, Require(cond2, acc)) =>
-          Require(SplitAnd(Annotated(cond, Seq(DropConjunct, DropVCs)).setPos(cond), cond2).setPos(cond), acc).setPos(fullBody)
-        case (cond, acc) =>
-          Require(Annotated(cond, Seq(DropConjunct, DropVCs)).setPos(cond), acc).setPos(fullBody)
-      })(pc.elements)
+      val boundVals = bindings.map(_._1).toSet
+      val freshParams = freshVals.map(_._2).filterNot(boundVals)
 
       object bodyTransformer extends ConcreteStainlessSelfTreeTransformer {
         override def transform(e: Expr): Expr = e match {
@@ -86,7 +127,11 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
         }
       }
 
-      val newBody = exprOps.freshenLocals(bodyTransformer.transform(oldBody))
+      // The bindings are added after freshening, as calls in the body refer to them. They don't
+      // generate verification conditions, which the outer function already has.
+      val newBody = bindings.foldRight(exprOps.freshenLocals(bodyTransformer.transform(fullBody))) {
+        case ((vd, e), body) => Let(vd, annotated(e, DropVCs), body).copiedFrom(body)
+      }
 
       val newFd = new s.FunDef(
         id,
@@ -140,12 +185,14 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
         }.toMap
       )
 
+      val outerParams = fd.params
+
       // All free variables one should include, plus a PC filtered from unnecessary elements.
       // Contains free vars of the function itself plus of all transitively called functions.
       // Also contains free vars from PC if the PC is relevant to the fundef.
       // Also contains the open and closed vars of the PC, these will be filtered out at some
       // later point when computing the relevant arguments (see `closeFd`).
-      val transFreeWithBindings: Map[Identifier, (Set[Variable], Path)] = {
+      val transFree: Map[Identifier, Seq[RefinementVar[Variable]]] = {
         def step(current: Map[Identifier, Set[Variable]]): Map[Identifier, Set[Variable]] = {
           nestedFuns.map { fd =>
             val transFreeVars = (callGraph(fd.id) + fd.id).flatMap(current)
@@ -190,7 +237,13 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
               case _ => Set.empty[Variable]
             }
 
-            (fd.id, transFreeVars ++ fdFreeVars ++ picked)
+            val pickedFromParams = outerParams.collect {
+              case vd if typeOps.variablesOf(vd.tpe).intersect(fdsFreeVars).nonEmpty => 
+                // similarly to binds and conditions on the path input args may have relevant constrainst in refinements
+                vd.toVariable
+            }
+
+            (fd.id, fdsFreeVars ++ picked ++ pickedFromParams)
           }.toMap
         }
 
@@ -202,26 +255,39 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
             // (which `closeFd` will do). We also remove path elements that are irrelevant to this fn.
             val path = nestedWithPaths.find(_._1.id == fid).get._2
             val boundVars = path.bindings.map(_._1.toVariable).toSet
-            val filteredPath = Path(path.elements.filter {
-              case Path.CloseBound(vd, e) => allVars.contains(vd.toVariable)
-              case Path.Condition(cond) =>
-                // Some constraints on some relevant variables (including PC-bound, which can transitively
-                // constrain the FVs in its definition).
-                exprOps.variablesOf(cond).intersect(allVars.toSet).nonEmpty
-              case Path.OpenBound(_) => false // These are unused in closeFd anyway
-            })
-            fid -> (allVars.filterNot(boundVars), filteredPath)
+
+            // We annotate outer path conditions with `DropConjunct` so that they are not checked when
+            // calling the inner function (as we know they already hold at this point).
+            // And we annotated bound expressions and path conditions with `DropVCs` so that they
+            // don't generate verification conditions (e.g. index within bounds), as these would be
+            // already checked in the outer function.
+            val fromPath: Seq[RefinementVar[Variable]] = path.elements.collect {
+              case Path.CloseBound(vd, e) if allVars.contains(vd.toVariable) => 
+                // A captured binding is bound again to its definition in the closed function rather
+                // than passed with an equality to it, which `--function-equality=none` rejects for
+                // values that contain functions. When the definition calls an enclosing function, the
+                // closed function would call it too and become mutually recursive with it, so the
+                // binding is passed as is.
+                val definition = if (callsEnclosingFunction(e)) None else Some(e)
+                (vd.toVariable, (tpe: Type, _: Map[s.TypeParameter, s.Type]) => tpe, definition)
+              case Path.Condition(cond) if exprOps.variablesOf(cond).intersect(allVars.toSet).nonEmpty => 
+                val v = ValDef(FreshIdentifier("prop"), UnitType())
+                (v.toVariable, (tpe: Type, tparamsMap: Map[s.TypeParameter, s.Type]) => {
+                  val param = ValDef(FreshIdentifier("param"), tpe)
+                  RefinementType(param, Annotated(typeOps.instantiateType(cond, tparamsMap), Seq(DropVCs, DropConjunct)))
+                }, None)
+            }
+            val filteredVars: Seq[RefinementVar[Variable]] = allVars
+              .filterNot(boundVars).toSeq
+              .sortBy(v => definitionOrder.getOrElse(v.id, v.id.globalId))
+              .map(v => (v, (tpe: Type, tparamsMap: Map[s.TypeParameter, s.Type]) => tpe, None))
+            fid -> (filteredVars ++ fromPath)
         }
       }
 
-      val transFree: Map[Identifier, (Seq[Variable], Path)] =
-        //transFreeWithBindings.map(p => (p._1, p._2 -- nestedWithPaths(p._1).bindings.map(_._1))).map(p => (p._1, p._2.toSeq))
-        transFreeWithBindings.map { case (id, (vars, pc)) => id -> (vars.toSeq.sortBy(_.id.name), pc) }
-
       // Closed functions along with a map (old var -> new var).
       val closed = nestedFuns.map { inner =>
-        val (fvs, pc) = transFree(inner.id)
-        inner.id -> closeFd(inner, fd, pc, fvs.map(_.toVal))
+        inner.id -> closeFd(inner, fd, transFree(inner.id).map { case (v, refine, definition) => (v.toVal, refine, definition) })
       }.toMap
 
       class ClosingTransformer(override val s: self.s.type,
@@ -248,7 +314,8 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
 
             val mapReverse = calleeMap map { _.swap }
             val extraArgs = newCallee.params.dropRight(args.size).map { vd =>
-              typeOps.instantiateType(callerMap(mapReverse(vd)).toVariable, tparamsMap)
+              if isConditionAsRefinement(vd) then UnitLiteral()
+              else typeOps.instantiateType(callerMap(mapReverse(vd)).toVariable, tparamsMap) 
             }
 
             t.FunctionInvocation(
@@ -281,7 +348,13 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       class ClosedFd(override val t: self.s.type, override val subst: FunSubst) extends ClosingTransformer(self.s, t, subst)
       val closedFds = closed.values.toList.map {
         case fs @ FunSubst(fd, _, _) =>
-          fd.copy(fullBody = new ClosedFd(self.s, fs).transform(fd.fullBody))
+          val tr = new ClosedFd(self.s, fs)
+          val transformedParams = fd.params.map(vd => vd.copy(tpe = tr.transform(vd.tpe)))
+          fd.copy(
+            params = transformedParams,
+            returnType = tr.transform(fd.returnType),
+            fullBody = tr.transform(fd.fullBody)
+          )
       }
 
       // Recursively close new functions

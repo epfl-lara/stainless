@@ -13,6 +13,8 @@ class RelationProcessor(override val checker: ProcessingPipeline)
                        })
   extends OrderingProcessor("Relation Processor " + ordering.description, checker, ordering) {
 
+  override def shortName: String = s"relation (${ordering.shortDescription})"
+
   def this(chker: ProcessingPipeline,
            ordering: OrderingRelation & Strengthener & RelationBuilder {
              val checker: chker.type
@@ -45,7 +47,7 @@ class RelationProcessor(override val checker: ProcessingPipeline)
     case class Dep(deps: Set[FunDef]) extends Result
     case object Failure extends Result
 
-    val api = getAPI
+    val api = getAPIWithoutPosts(problem.funSet)
 
     reporter.debug("- Searching for size decrease")
     val decreasing = formulas.map {

@@ -26,6 +26,16 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
 
   val loader = new CafebabeClassLoader(classOf[CompilationUnit].getClassLoader)
 
+  /** Registers a generated class with [[loader]], while holding the lock of the loader.
+   *
+   *  A unit is used from several threads when the VCs of a program are checked in parallel.
+   *  The loader looks up the registered classes under its own lock, the one that
+   *  `ClassLoader.loadClass` takes. A class registered under another lock can therefore be added
+   *  during a lookup, which then misses classes that were registered before and fails with a
+   *  `ClassNotFoundException`.
+   */
+  protected def registerClass(cf: ClassFile): Unit = loader.synchronized(loader.register(cf))
+
   class CompiledExpression(cf: ClassFile, expression: Expr, args: Seq[ValDef]) {
     private lazy val cl = loader.loadClass(cf.className)
     private lazy val meth = cl.getMethods()(0)
@@ -62,8 +72,8 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
 
   private var runtimeTypeToIdMap = Map[Type, Int]()
   private var runtimeIdToTypeMap = Map[Int, Type]()
-  protected def getType(id: Int): Type = synchronized(runtimeIdToTypeMap(id))
-  protected def registerType(tpe: Type): Int = synchronized(runtimeTypeToIdMap.get(tpe) match {
+  private[stainless] def getType(id: Int): Type = synchronized(runtimeIdToTypeMap(id))
+  private[stainless] def registerType(tpe: Type): Int = synchronized(runtimeTypeToIdMap.get(tpe) match {
     case Some(id) => id
     case None =>
       val id = runtimeCounter.nextGlobal
@@ -73,16 +83,24 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
   })
 
   private var runtimeChooseMap = Map[Int, (Seq[ValDef], Seq[TypeParameter], Choose)]()
-  protected def getChoose(id: Int): (Seq[ValDef], Seq[TypeParameter], Choose) = synchronized(runtimeChooseMap(id))
-  protected def registerChoose(c: Choose, params: Seq[ValDef], tps: Seq[TypeParameter]): Int = synchronized {
+  private[stainless] def getChoose(id: Int): (Seq[ValDef], Seq[TypeParameter], Choose) = synchronized(runtimeChooseMap(id))
+  private[stainless] def registerChoose(c: Choose, params: Seq[ValDef], tps: Seq[TypeParameter]): Int = synchronized {
     val id = runtimeCounter.nextGlobal
     runtimeChooseMap += id -> (params, tps, c)
     id
   }
 
+  private var runtimeUninterpretedMap = Map[Int, (Seq[TypeParameter], UninterpretedCall)]()
+  private[stainless] def getUninterpreted(id: Int): (Seq[TypeParameter], UninterpretedCall) = synchronized(runtimeUninterpretedMap(id))
+  private[stainless] def registerUninterpreted(uc: UninterpretedCall, tps: Seq[TypeParameter]): Int = synchronized {
+    val id = runtimeCounter.nextGlobal
+    runtimeUninterpretedMap += id -> (tps, uc)
+    id
+  }
+
   private var runtimeForallMap = Map[Int, (Seq[TypeParameter], Forall)]()
-  protected def getForall(id: Int): (Seq[TypeParameter], Forall) = synchronized(runtimeForallMap(id))
-  protected def registerForall(f: Forall, tps: Seq[TypeParameter]): Int = synchronized {
+  private[stainless] def getForall(id: Int): (Seq[TypeParameter], Forall) = synchronized(runtimeForallMap(id))
+  private[stainless] def registerForall(f: Forall, tps: Seq[TypeParameter]): Int = synchronized {
     val id = runtimeCounter.nextGlobal
     runtimeForallMap += id -> (tps, f)
     id
@@ -91,7 +109,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
   // Get the Java constructor corresponding to the Case class
   private val adtConstructors: MutableMap[ADTConstructor, Constructor[?]] = MutableMap.empty
 
-  private def adtConstructor(cons: ADTConstructor): Constructor[?] =
+  private def adtConstructor(cons: ADTConstructor): Constructor[?] = synchronized {
     adtConstructors.getOrElse(cons, {
       val cf = getClassCons(cons)
       val klass = loader.loadClass(cf.className)
@@ -102,6 +120,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
       adtConstructors(cons) = res
       res
     })
+  }
 
   private lazy val tupleConstructor: Constructor[?] = {
     val tc = loader.loadClass("stainless.codegen.runtime.Tuple")
@@ -121,6 +140,8 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
     case Int16Literal(v) => java.lang.Short.valueOf(v)
     case Int32Literal(v) => java.lang.Integer.valueOf(v)
     case Int64Literal(v) => java.lang.Long.valueOf(v)
+    case Float32Literal(v) => java.lang.Float.valueOf(v)
+    case Float64Literal(v) => java.lang.Double.valueOf(v)
     case bi @ BVLiteral(_, _, size) => sys.error(s"NOT IMPLEMENTED");
 
     case BooleanLiteral(v) =>
@@ -287,10 +308,12 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
 
   /** Translates JVM objects back to Stainless values of the appropriate type */
   def jvmToValue(e: AnyRef, tpe: Type): Expr = (e, tpe) match {
-    case (b: java.lang.Byte,    Int8Type())  => Int8Literal(b.toByte)
-    case (s: java.lang.Short,   Int16Type()) => Int16Literal(s.toShort)
-    case (i: java.lang.Integer, Int32Type()) => Int32Literal(i.toInt)
-    case (l: java.lang.Long,    Int64Type()) => Int64Literal(l.toLong)
+    case (b: java.lang.Byte,     Int8Type())    => Int8Literal(b.toByte)
+    case (s: java.lang.Short,    Int16Type())   => Int16Literal(s.toShort)
+    case (i: java.lang.Integer,  Int32Type())   => Int32Literal(i.toInt)
+    case (l: java.lang.Long,     Int64Type())   => Int64Literal(l.toLong)
+    case (f: java.lang.Float,    Float32Type()) => Float32Literal(f.toFloat)
+    case (d: java.lang.Double,   Float64Type()) => Float64Literal(d.toDouble)
     case (bv: runtime.BitVector, BVType(signed, size)) => BVLiteral(signed, BigInt(bv.toBigInteger), size)
 
     case (c: runtime.BigInt, IntegerType()) =>
@@ -440,9 +463,15 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
 
     val ch = m.codeHandler
 
-    val newMapping = Map(monitorID -> 0) ++ args.zipWithIndex.map {
-      case (v, i) => v.id -> (i + 1)
-    }.toMap
+    var nextFree = 1
+    val newMapping = Map(monitorID -> 0) ++ args.map(v =>
+      val slot = nextFree
+      v.getType match {
+        case Int64Type() | Float64Type() => nextFree += 2
+        case _ => nextFree += 1
+      }
+      v.id -> slot
+    ).toMap
 
     mkExpr(e, ch)(using NoLocals.withVars(newMapping), ContractsCtx(locallyIgnored = false))
 
@@ -451,19 +480,23 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
         ch << IRETURN
       case Int64Type() =>
         ch << LRETURN
+      case Float32Type() =>
+        ch << FRETURN
+      case Float64Type() =>
+        ch << DRETURN
       case _ =>
         ch << ARETURN
     }
 
     ch.freeze
 
-    synchronized(loader.register(cf))
+    registerClass(cf)
 
     new CompiledExpression(cf, e, args)
   }
 
   val classes = compile()
-  for (cf <- classes) loader.register(cf)
+  for (cf <- classes) registerClass(cf)
 
   def writeClassFiles(prefix: String): Unit = {
     for (cf <- classes) {

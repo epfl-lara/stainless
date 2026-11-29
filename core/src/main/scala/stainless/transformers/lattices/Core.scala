@@ -77,6 +77,8 @@ trait Core extends Definitions { ocbsl =>
     if (pluggedMap.size > plugCacheThreshold) {
       pluggedMap.clear()
       unplugMap.clear()
+      // Filled together with the two maps above, in `CodeRes.selfPlugged`
+      pluggedOccMap.clear()
     }
     if (negCodeCache.size > negCodeCacheThreshold) {
       negCodeCache.clear()
@@ -805,6 +807,8 @@ trait Core extends Definitions { ocbsl =>
       case BVWideningCast(e, newTpe) => codeOfExprsBound(e, tpe)(mkBVWideningCast(_, newTpe))
       case BVUnsignedToSigned(e) => codeOfExprsBound(e, tpe)(mkBVUnsignedToSigned)
       case BVSignedToUnsigned(e) => codeOfExprsBound(e, tpe)(mkBVSignedToUnsigned)
+      case BVToInt(e) => codeOfExprsBound(e, tpe)(mkBVToInt)
+      case IntToBV(size, signed, e) => codeOfExprsBound(e, tpe)(mkIntToBV(_, size, signed))
 
       case TupleSelect(e, index) => codeOfExprsBound(e, tpe)(mkTupleSelect(_, index))
 
@@ -945,6 +949,8 @@ trait Core extends Definitions { ocbsl =>
               (acc :+ rsub, subst2)
           }
           (LabelledPattern.Alternative(rsubs), subst2)
+        case RefinementPattern(_, _) =>
+          throw UnsupportedOperationException("Refinement pattern is not supported yet.")
         case UnapplyPattern(_, recs, id, tps, subps) =>
           if (recs.nonEmpty) throw UnsupportedOperationException("recs is not empty")
           val unapp = unapplySubScrutinees(scrut, id, tps)
@@ -2198,6 +2204,7 @@ trait Core extends Definitions { ocbsl =>
                    | Label.BVAShiftRight | Label.BVLShiftRight, args) => args.size <= 2 && args.forall(isSimple(_, bodyOccurrences))
     case Signature(Label.Not | Label.BVSignedToUnsigned | Label.BVUnsignedToSigned
                    | Label.BVNarrowingCast(_) | Label.BVWideningCast(_)
+                   | Label.BVToInt | Label.IntToBV(_, _)
                    | Label.BVNot, Seq(e)) => isSimple(e, bodyOccurrences)
     case _ => false
   }
@@ -2540,6 +2547,12 @@ trait Core extends Definitions { ocbsl =>
         case Label.BVSignedToUnsigned =>
           val Seq(e) = eargs
           BVSignedToUnsigned(e)
+        case Label.BVToInt =>
+          val Seq(e) = eargs
+          BVToInt(e)
+        case Label.IntToBV(size, signed) =>
+          val Seq(e) = eargs
+          IntToBV(size, signed, e)
         case Label.TupleSelect(index) =>
           val Seq(e) = eargs
           TupleSelect(e, index)

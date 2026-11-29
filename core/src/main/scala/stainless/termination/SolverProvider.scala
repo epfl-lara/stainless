@@ -46,20 +46,37 @@ trait SolverProvider { self =>
         extends ProgramEncoder(t, sourceProgram, encoder, decoder)()
       val programEncoder = new ProgramEncoderImpl(stainless.trees, p, self.encoder, new DecoderImpl(stainless.trees, trees))
 
-      val timeout = options.findOption(inox.optTimeout) match {
-        case Some(to) => to / 100
-        case None     => 2.5.seconds
-      }
+      // With a resource limit for each solver, a query is bounded by the resource limit and the
+      // unrolling bound of --termination-work, which don't depend on the load of the machine. They
+      // replace those of the verification conditions (--z3-rlimit, --cvc5-rlimit, --unroll-bound), so
+      // that the termination checker's work only depends on --termination-work. The timeout then only
+      // bounds the time outside of the solver. Otherwise, a query gets a small part of the timeout.
+      val (timeout, limits) =
+        if (SolverProvider.resourceLimited(options)) {
+          import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+          val work = options.findOptionOrDefault(optTerminationWork)
+          val bound = inox.solvers.unrolling.optUnrollBound(TerminationWork.unrollBound(work))
+          def replace(opt: inox.IntOptionDef, rlimit: Int) =
+            opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
+          (options.findOption(inox.optTimeout), Seq(bound,
+            replace(optZ3Rlimit, TerminationWork.z3Rlimit(work)),
+            replace(optCVC5Rlimit, TerminationWork.cvc5Rlimit(work))))
+        } else {
+          (Some(options.findOption(inox.optTimeout).map(_ / 100).getOrElse(2.5.seconds)), Seq())
+        }
 
-      solvers.SolverFactory
+      val factory = solvers.SolverFactory
         .getFromSettings(
           p,
-          context.withOpts(
+          context.withOpts(Seq(
             inox.solvers.optSilentErrors(true),
             inox.solvers.optCheckModels(true)
-          )
+          ) ++ limits*)
         )(programEncoder)(using p.getSemantics)
-        .withTimeout(timeout)
+      timeout match {
+        case Some(to) => factory.withTimeout(to)
+        case None => factory
+      }
     }
 
   private def solverAPI(transformer: SymbolTransformer { val s: trees.type; val t: trees.type }) = {
@@ -73,6 +90,21 @@ trait SolverProvider { self =>
   def getAPI(t: SymbolTransformer { val s: trees.type; val t: trees.type }): inox.solvers.SimpleSolverAPI {
     val program: inox.Program { val trees: checker.program.trees.type }
   } = solverAPI(transformers `andThen` t)
+
+  /** A solver for the queries that prove the termination of `fds`, where their postconditions don't
+    * hold yet: they only hold of calls that return, and these queries are about calls that may not.
+    * A call on arguments that don't decrease could otherwise rely on its own postcondition, which
+    * holds vacuously when it diverges or when the postcondition is false. */
+  def getAPIWithoutPosts(fds: Set[FunDef]): inox.solvers.SimpleSolverAPI {
+    val program: inox.Program { val trees: checker.program.trees.type }
+  } = getAPI(new ConcreteIdentitySymbolTransformer {
+    override def transform(syms: Symbols): Symbols = {
+      val transformed = super.transform(syms)
+      transformed.withFunctions(fds.toSeq.flatMap(fd => transformed.lookupFunction(fd.id)).map { fd =>
+        fd.copy(fullBody = exprOps.withPostcondition(fd.fullBody, None)).copiedFrom(fd)
+      })
+    }
+  })
 
   def apiTransform(s: Symbols) = transformers.transform(s)
 
@@ -89,6 +121,20 @@ trait SolverProvider { self =>
       )
 
       NoSymbols.withSorts(newSorts).withFunctions(newFunctions)
+    }
+  }
+}
+
+object SolverProvider {
+  /** Whether each selected solver has a resource limit for its checks. */
+  def resourceLimited(options: inox.Options): Boolean = {
+    import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    def limited(opt: inox.IntOptionDef) = options.findOptionOrDefault(opt) > 0
+    val solvers = options.findOptionOrDefault(inox.optSelectedSolvers)
+    solvers.nonEmpty && solvers.forall { name =>
+      if (name == "smt-cvc5") limited(optCVC5Rlimit)
+      else if (name.contains("z3")) limited(optZ3Rlimit)
+      else false
     }
   }
 }

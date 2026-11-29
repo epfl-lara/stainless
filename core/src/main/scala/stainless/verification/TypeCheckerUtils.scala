@@ -82,7 +82,7 @@ object TypeCheckerUtils {
     }.transform(expr)
   }
 
-  // TODO: implement ite for more types (PiType, SigmaType, etc.)
+  // TODO: implement ite for more types (PiType, etc.)
   def ite(b: Expr, t1: Type, t2: Type)(using opts: PrinterOptions, ctx: inox.Context): Type = (t1, t2) match {
     case _ if (t1 == t2) => t1
 
@@ -106,6 +106,28 @@ object TypeCheckerUtils {
 
     case (ADTType(id1, tps1), ADTType(id2, tps2)) if id1 == id2 =>
       ADTType(id1, tps1.zip(tps2).map { case (t1, t2) => ite(b, t1, t2) })
+
+    case (SigmaType(params1, to1), SigmaType(params2, to2)) if params1.size == params2.size =>
+      val newParams = params1.zip(params2).map { case (vd1, vd2) =>
+        ValDef.fresh(vd1.id.name, ite(b, vd1.tpe, vd2.tpe))
+      }
+      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toMap)
+      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toMap)
+      SigmaType(newParams, ite(b, subst1.transform(to1), subst2.transform(to2)))
+
+    case (SigmaType(params1, to1), TupleType(params2)) if params1.size + 1 == params2.size =>
+      val newParams = params1.zip(params2.dropRight(1)).map { case (vd1, tpe2) =>
+        ValDef.fresh(vd1.id.name, ite(b, vd1.tpe, tpe2))
+      }
+      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toMap)
+      SigmaType(newParams, ite(b, subst1.transform(to1), params2.last))
+
+    case (TupleType(params1), SigmaType(params2, to2)) if params1.size == params2.size + 1 =>
+      val newParams = params1.dropRight(1).zip(params2).map { case (tpe1, vd2) =>
+        ValDef.fresh(vd2.id.name, ite(b, tpe1, vd2.tpe))
+      }
+      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toMap)
+      SigmaType(newParams, ite(b, params1.last, subst2.transform(to2)))
 
     case _ =>
       ctx.reporter.fatalError(b.getPos, s"The `If Then Else` type is not defined for types ${t1.asString} and ${t2.asString}")
@@ -181,6 +203,11 @@ object TypeCheckerUtils {
     case _ => false
   }
 
+  def isFloatType(t: Type): Boolean = t match {
+    case FPType(_, _) => true
+    case _ => false
+  }
+
   def lessThan(tpe: Type, e1: Expr, e2: Expr)(using ctx: inox.Context, opts: PrinterOptions): Expr = (tpe match {
     case IntegerType() => LessThan(e1, e2)
     case BVType(_, _) => LessThan(e1, e2)
@@ -203,12 +230,20 @@ object TypeCheckerUtils {
     case BVType(signed, size) => GreaterEquals(e, BVLiteral(signed, 0, size))
     case TupleType(tps) => and((1 to tps.length).map(i => positive(tps(i-1), TupleSelect(e,i)))*)
     case RefinementType(vd, ref) => positive(vd.tpe, e)
+    // Values of a sort are ordered by the subterm relation, which is well-founded
+    case ADTType(_, _) => BooleanLiteral(true)
     case _ =>
       ctx.reporter.fatalError(e.getPos, s"Type ${tpe.asString} is not supported for measures")
   }).setPos(e)
 
   case class Substituter(subst: Map[Identifier, Identifier]) extends ConcreteStainlessSelfTreeTransformer {
     override def transform(id: Identifier) = subst.getOrElse(id, id)
+    // Field types may refer to the previous fields (see `xlang.MemberClasses`), whose identifiers are also
+    // those of the selectors, which stay the same
+    override def transform(e: Expr): Expr = e match {
+      case ADTSelector(expr, selector) => ADTSelector(transform(expr), selector).copiedFrom(e)
+      case _ => super.transform(e)
+    }
     def transformTp(tp: TypeParameter): TypeParameter = transform(tp).asInstanceOf[TypeParameter]
     def enrich(id1: Identifier, id2: Identifier): Substituter = {
       require(!subst.contains(id1))

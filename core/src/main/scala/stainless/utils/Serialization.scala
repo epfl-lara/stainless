@@ -21,13 +21,14 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
   /** An extension to the set of registered classes in the `InoxSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 120 to 173.
+    * The new identifiers in the mapping range from 120 to 177.
     *
-    * NEXT ID: 174
+    * NEXT ID: 178
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
       stainlessClassSerializer[NoTree]             (120),
+      stainlessClassSerializer[Choose]             (16),
       stainlessClassSerializer[Error]              (121),
       stainlessClassSerializer[Require]            (122),
       stainlessClassSerializer[Annotated]          (123),
@@ -41,6 +42,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[LiteralPattern[Any]](131),
       stainlessClassSerializer[UnapplyPattern]     (132),
       stainlessClassSerializer[AlternativePattern] (173),
+      stainlessClassSerializer[RefinementPattern]  (174),
       stainlessClassSerializer[FiniteArray]        (133),
       stainlessClassSerializer[LargeArray]         (134),
       stainlessClassSerializer[ArraySelect]        (135),
@@ -50,6 +52,10 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[Passes]             (158),
 
       stainlessClassSerializer[Max]                (160),
+
+      stainlessClassSerializer[JVMShiftLeft]       (175),
+      stainlessClassSerializer[JVMAShiftRight]     (176),
+      stainlessClassSerializer[JVMLShiftRight]     (177),
 
       // Stainless ast Types
       stainlessClassSerializer[ArrayType]    (138),
@@ -67,6 +73,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[ClassParamInit]   (170),
       stainlessClassSerializer[DropConjunct.type](171),
       stainlessClassSerializer[SplitVC.type]     (172),
+      stainlessClassSerializer[SizeOf]           (276),
 
       stainlessClassSerializer[TerminationStatus]      (161),
       stainlessClassSerializer[TR.Unknown.type]        (162),
@@ -75,7 +82,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
 
       mappingSerializer[SymbolIdentifier](145)
         (id => (id.globalId, id.id, id.symbol.path, id.symbol.id))
-        (p => new SymbolIdentifier(new Identifier(p._3.last, p._1, p._2), new Symbol(p._3, p._4))),
+        (p => new SymbolIdentifier(FreshIdentifier.restore(p._3.last, p._1, p._2), new Symbol(p._3, p._4))),
 
       stainlessClassSerializer[PartialEval.type]    (146),
       stainlessClassSerializer[Law.type]            (150),
@@ -100,9 +107,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 262.
+    * The new identifiers in the mapping range from 180 to 274.
     *
-    * NEXT ID: 263
+    * NEXT ID: 275
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
@@ -126,31 +133,34 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[Inner]      (187),
 
       // Imperative trees
-      stainlessClassSerializer[Block]                  (188),
-      stainlessClassSerializer[LetVar]                 (189),
-      stainlessClassSerializer[Assignment]             (190),
-      stainlessClassSerializer[FieldAssignment]        (191),
-      stainlessClassSerializer[While]                  (192),
-      stainlessClassSerializer[ArrayUpdate]            (193),
-      stainlessClassSerializer[Old]                    (194),
-      stainlessClassSerializer[BoolBitwiseAnd]         (195),
-      stainlessClassSerializer[BoolBitwiseOr]          (196),
-      stainlessClassSerializer[BoolBitwiseXor]         (197),
-      stainlessClassSerializer[IsVar.type]             (198),
-      stainlessClassSerializer[IsMutable.type]         (199),
-      stainlessClassSerializer[IsPure.type]            (230),
-      stainlessClassSerializer[Snapshot]               (239),
-      stainlessClassSerializer[MutableMapType]         (248),
-      stainlessClassSerializer[MutableMapWithDefault]  (249),
-      stainlessClassSerializer[MutableMapApply]        (250),
-      stainlessClassSerializer[MutableMapUpdate]       (251),
-      stainlessClassSerializer[MutableMapUpdated]      (252),
-      stainlessClassSerializer[MutableMapDuplicate]    (253),
-      stainlessClassSerializer[Swap]                   (259),
-      stainlessClassSerializer[CellSwap]               (262),
-      stainlessClassSerializer[FreshCopy]              (260),
-      stainlessClassSerializer[Reads]                  (182),
-      stainlessClassSerializer[Modifies]               (210),
+      stainlessClassSerializer[Block]                       (188),
+      stainlessClassSerializer[LetVar]                      (189),
+      stainlessClassSerializer[Assignment]                  (190),
+      stainlessClassSerializer[FieldAssignment]             (191),
+      stainlessClassSerializer[While]                       (192),
+      stainlessClassSerializer[ArrayUpdate]                 (193),
+      stainlessClassSerializer[Old]                         (194),
+      stainlessClassSerializer[SameAs]                      (263),
+      stainlessClassSerializer[BoolBitwiseAnd]              (195),
+      stainlessClassSerializer[BoolBitwiseOr]               (196),
+      stainlessClassSerializer[BoolBitwiseXor]              (197),
+      stainlessClassSerializer[IsVar.type]                  (198),
+      stainlessClassSerializer[IsMutable.type]              (199),
+      stainlessClassSerializer[IsInternallyMutable.type]    (264),
+      stainlessClassSerializer[IsObservationallyPure.type]  (265),
+      stainlessClassSerializer[IsPure.type]                 (230),
+      stainlessClassSerializer[Snapshot]                    (239),
+      stainlessClassSerializer[MutableMapType]              (248),
+      stainlessClassSerializer[MutableMapWithDefault]       (249),
+      stainlessClassSerializer[MutableMapApply]             (250),
+      stainlessClassSerializer[MutableMapUpdate]            (251),
+      stainlessClassSerializer[MutableMapUpdated]           (252),
+      stainlessClassSerializer[MutableMapDuplicate]         (253),
+      stainlessClassSerializer[Swap]                        (259),
+      stainlessClassSerializer[CellSwap]                    (262),
+      stainlessClassSerializer[FreshCopy]                   (260),
+      stainlessClassSerializer[Reads]                       (182),
+      stainlessClassSerializer[Modifies]                    (210),
 
       // Object-oriented trees
       stainlessClassSerializer[ClassConstructor] (200),
@@ -171,6 +181,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[Bounds]           (226),
       stainlessClassSerializer[Variance]         (227),
       stainlessClassSerializer[IsCaseObject.type](229),
+      stainlessClassSerializer[IsExtensible.type](274),
+      stainlessClassSerializer[IsOpen.type]      (275),
+      stainlessClassSerializer[IsPlaceholder.type](276),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),
@@ -209,6 +222,14 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[ModuleDef]       (221),
       stainlessClassSerializer[UnknownType]     (238),
       stainlessClassSerializer[StrictBV.type]   (256),
+      stainlessClassSerializer[PathType]        (266),
+      stainlessClassSerializer[RefEquals]     (267),
+      stainlessClassSerializer[PathClassConstructor](268),
+      stainlessClassSerializer[PathClassPattern](269),
+      stainlessClassSerializer[IsMemberOf]      (270),
+      stainlessClassSerializer[IsObject.type]   (271),
+      stainlessClassSerializer[IsTrait.type]    (272),
+      stainlessClassSerializer[SelfType]        (273),
     )
 }
 

@@ -10,6 +10,20 @@ import stainless.transformers.TreeTraverser
 
 trait Trees extends imperative.Trees { self =>
 
+  type Symbols >: Null <: ThrowingAbstractSymbols
+
+  trait ThrowingAbstractSymbols
+    extends ImperativeAbstractSymbols
+       with throwing.SymbolOps { self0: Symbols =>
+
+    // The only value that can be assigned to `trees`, but that has to be
+    // done in a concrete class explicitly overriding `trees`
+    // Otherwise, we can run into initialization issue.
+    protected val trees: self.type
+    // More or less the same here
+    protected val symbols: this.type
+  }
+
   protected def getExceptionType(using s: Symbols): Option[Type] =
     s.lookup.get[ClassDef]("stainless.lang.Exception").map(cd => ClassType(cd.id, Seq()))
 
@@ -21,8 +35,8 @@ trait Trees extends imperative.Trees { self =>
     *             is `stainless.lang.Exception` and defines the exceptional cases of this function.
     */
   sealed case class Throwing(body: Expr, pred: Lambda) extends Expr with CachingTyped {
-    override protected def computeType(using Symbols): Type = (pred.getType, getExceptionType) match {
-      case (FunctionType(Seq(expType), BooleanType()), Some(tpe)) => checkParamType(tpe, expType, body.getType)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = (pred.getType, getExceptionType) match {
+      case (FunctionType(Seq(expType), BooleanType()), Some(tpe)) => checkParamType(tpe, expType, body.getTpe(stripRefinements))
       case _ => Untyped
     }
   }
@@ -32,7 +46,7 @@ trait Trees extends imperative.Trees { self =>
     * @param ex The exception to be thrown.
     */
   sealed case class Throw(ex: Expr) extends Expr with CachingTyped {
-    override protected def computeType(using Symbols): Type = getExceptionType match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getExceptionType match {
       case Some(tpe) => checkParamType(ex.getType, tpe, NothingType())
       case _ => Untyped
     }
@@ -40,13 +54,13 @@ trait Trees extends imperative.Trees { self =>
 
   /** Try-catch-finally block. Corresponds to Scala's *try { ... } catch { ... } finally { ... }* */
   sealed case class Try(body: Expr, cases: Seq[MatchCase], finallizer: Option[Expr]) extends Expr with CachingTyped {
-    override protected def computeType(using s: Symbols): Type = getExceptionType match {
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = getExceptionType match {
       case Some(tpe) if (
         cases.forall { case MatchCase(pat, guard, rhs) =>
           s.patternIsTyped(tpe, pat) &&
           guard.forall(g => s.isSubtypeOf(g.getType, BooleanType()))
         } && finallizer.forall(_.isTyped)
-      ) => s.leastUpperBound(body.getType +: cases.map(_.rhs.getType))
+      ) => s.leastUpperBound(body.getTpe(stripRefinements) +: cases.map(_.rhs.getTpe(stripRefinements)))
 
       case _ => Untyped
     }

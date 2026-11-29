@@ -49,6 +49,16 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     isMutableType(tpe, mutableClasses, Set())
   }
 
+  def isImmutableExpression(e: Expr): Boolean = {
+    val immutableVariables = exprOps.variablesOf(e).forall(variable => !variable.flags.contains(IsVar) && !isMutableType(variable.tpe))
+    val callFree = !exprOps.exists { case _: FunctionInvocation | _: Application | _: ApplyLetRec => true; case _ => false }(e)
+
+    immutableVariables && callFree
+  }
+
+  def containsMutableType(e: Expr): Boolean =
+    exprOps.exists(sub => isMutableType(sub.getType))(e)
+
   def isMutableClassType(ct: ClassType): Boolean = {
     isMutableClassType(ct, mutableClasses, Set())
   }
@@ -93,6 +103,11 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     case arr: ArrayType => true
     case map: MutableMapType => true
     case ft: FunctionType => false
+    case pt: PiType => false
+    // The base type of a RefinementType is hidden inside its ValDef, so the
+    // generic NAryType case would not see it (RefinementType deconstructs with no sub-types).
+    case RefinementType(vd, _) => isMutableType(vd.tpe, mutableClasses, visited)
+    case SigmaType(params, to) => (params.map(_.tpe) :+ to).exists(isMutableType(_, mutableClasses, visited))
     case ct: ClassType => isMutableClassType(ct, mutableClasses, visited)
     case adt: ADTType => isMutableADTType(adt, mutableClasses, visited)
     case ta: TypeApply if ta.isAbstract => ta.getTypeDef.flags contains IsMutable

@@ -35,6 +35,7 @@ trait Printer extends inox.ast.Printer {
     case (FunctionOperator("+", _, _) | FunctionOperator("-", _, _))   => 7
     case (FunctionOperator("*", _, _) | FunctionOperator("/", _, _))   => 8
     case (FunctionOperator("%", _, _))                                 => 8
+    case (_: JVMShift)                                                 => 4
     case _ => super.precedence(ex)
   }
 
@@ -49,6 +50,9 @@ trait Printer extends inox.ast.Printer {
       optP {
         p"$a $id $b"
       }
+
+    case Choose(res, pred) =>
+      p"choose(($res) => $pred)"
 
     case Require(pred, body) =>
       p"""|require($pred)
@@ -114,6 +118,9 @@ trait Printer extends inox.ast.Printer {
       ovd foreach (vd => p"${vd.toVariable} : ")
       p"(${nary(subs, " | ")})"
 
+    case RefinementPattern(underlying, pred) =>
+      p"$underlying : { $pred }"
+
     case Passes(in, out, cases) =>
       optP {
         p"""|($in, $out) passes {
@@ -123,6 +130,17 @@ trait Printer extends inox.ast.Printer {
 
     case ArrayType(base) =>
       p"Array[$base]"
+
+    // The unsigned types of `stainless.math.Unsigned`, with their literals in decimal
+    case BVType(false, 8) => p"UByte"
+    case BVType(false, 16) => p"UShort"
+    case BVType(false, 32) => p"UInt"
+    case BVType(false, 64) => p"ULong"
+    case bv @ BVLiteral(false, _, 8 | 16 | 32 | 64) => p"${bv.toBigInt}"
+    case BVNarrowingCast(e, tpe @ BVType(false, 8 | 16 | 32 | 64)) => p"$e.to$tpe"
+    case BVWideningCast(e, tpe @ BVType(false, 8 | 16 | 32 | 64)) => p"$e.to$tpe"
+    case BVSignedToUnsigned(e @ BVLiteral(_, _, size @ (8 | 16 | 32 | 64))) => p"$e.to${BVType(false, size)}"
+    case BVUnsignedToSigned(e @ BVLiteral(_, _, size @ (8 | 16 | 32 | 64))) => p"$e.to${BVType(true, size)}"
 
     case RecursiveType(id, tps, size) =>
       p"${ADTType(id, tps)}($size)"
@@ -151,6 +169,18 @@ trait Printer extends inox.ast.Printer {
         p"Array(_) (of size $size)"
       }
 
+    case JVMShiftLeft(lhs, rhs) => optP {
+      p"$lhs << $rhs"
+    }
+
+    case JVMAShiftRight(lhs, rhs) => optP {
+      p"$lhs >> $rhs"
+    }
+
+    case JVMLShiftRight(lhs, rhs) => optP {
+      p"$lhs >>> $rhs"
+    }
+
     case ArraySelect(array, index) =>
       p"$array($index)"
 
@@ -166,6 +196,12 @@ trait Printer extends inox.ast.Printer {
 
     case Max(es) =>
       p"""max($es)"""
+
+    // Stainless's casts from floating point numbers (see InoxEncoder)
+    case FPToBV(8, true, RoundTowardZero, e) => p"$e.toByte"
+    case FPToBV(16, true, RoundTowardZero, e) => p"$e.toShort"
+    case FPToBV(32, true, RoundTowardZero, e) => p"$e.toInt"
+    case FPToBV(64, true, RoundTowardZero, e) => p"$e.toLong"
 
     case _ => super.ppBody(tree)
   }

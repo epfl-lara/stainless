@@ -227,6 +227,8 @@ trait CoqEncoder {
       CoqTuplePatternVd(ps.map(transformPattern), VariablePattern(Some(makeFresh(id))))
     case AlternativePattern(_, _) =>
       ctx.reporter.fatalError(s"The translation to Coq does not support disjunctive patterns such as `$p` (${p.getClass}) yet.")
+    case RefinementPattern(_, _) =>
+      ctx.reporter.fatalError(s"The translation to Coq does not support refinement patterns such as `$p` (${p.getClass}) yet.")
     case _ => ctx.reporter.fatalError(s"Coq does not support patterns such as `$p` (${p.getClass}) yet.")
   }
 
@@ -307,7 +309,7 @@ trait CoqEncoder {
   }
 
   def existsCreatorName(id: Identifier): CoqIdentifier = {
-    CoqIdentifier(new Identifier(id.name + "_exists", id.id, id.globalId))
+    CoqIdentifier(derivedIdentifier(id.name + "_exists", id))
   }
 
   def buildSubTypes(a: ADTSort): CoqCommand =
@@ -551,13 +553,6 @@ trait CoqEncoder {
         SeparatorComment(s"End of ${fd.id.name}")
       }
       tmp
-      //if (ctx.options.findOptionOrDefault(optAdmitAll)) {
-      /*if (fd.flags.contains("library")) {
-        tmp $
-        RawCommand("Admit Obligations.")
-      } else {
-        tmp
-      }*/
     }
   }
 
@@ -647,7 +642,7 @@ trait CoqEncoder {
           makeTactic(p.symbols.sorts.values.toSeq)`$`
           manyCommands(p.symbols.sorts.values.toSeq.map(transformADT))`$`
           transformFunctionsInOrder(d,true) `$`
-          transformFunction(f)))
+          transformFunction(f, ctx.options.findOptionOrDefault(optAdmitAll))))
       }
 
   }
@@ -704,7 +699,7 @@ object CoqEncoder {
       val i = count.getOrElse(id.name,0)
       val freshName = if (i == 0) id.name else id.name + i
         count = count.updated(id.name, i +1)
-      val res = CoqIdentifier(new Identifier(freshName, id.id, id.globalId))
+      val res = CoqIdentifier(derivedIdentifier(freshName, id))
       m = m.updated(id, res)
       res
     }
@@ -732,19 +727,19 @@ object CoqEncoder {
   //def unsupportedExpression = RawExpression("""magic""")
 
   def constructorIdentifier(i: Identifier): CoqIdentifier = {
-    CoqIdentifier(new Identifier(i.name + "_construct", i.id, i.globalId))
+    CoqIdentifier(derivedIdentifier(i.name + "_construct", i))
   }
 
   def refinedIdentifier(i: Identifier): CoqIdentifier = {
-    CoqIdentifier(new Identifier(i.name + "_type", i.id, i.globalId))
+    CoqIdentifier(derivedIdentifier(i.name + "_type", i))
   }
 
   def recognizer(i: Identifier): CoqIdentifier = {
-    CoqIdentifier(new Identifier("is" + i.name, i.id, i.globalId))
+    CoqIdentifier(derivedIdentifier("is" + i.name, i))
   }
 
   def rawIdentifier(s: String): CoqIdentifier = {
-    CoqIdentifier(new Identifier(s,0,0))
+    CoqIdentifier(namedIdentifier(s))
   }
 
   def manyCommands(l: Seq[CoqCommand]): CoqCommand = {

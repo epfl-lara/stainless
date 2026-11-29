@@ -38,6 +38,11 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
       (Seq(), binder.map(_.toVariable).toSeq, Seq(), Seq(), subs, (_, vs, _, _, pats) => {
         t.AlternativePattern(vs.headOption.map(_.toVal), pats)
       })
+    case s.RefinementPattern(underlying, pred) =>
+      (Seq(), Seq(), Seq(pred), Seq(), Seq(underlying), (_, _, es, _, pats) => {
+        assert(es.head.isInstanceOf[t.Lambda], "Refinement pattern predicate should be a lambda")
+        t.RefinementPattern(pats.head, es.head.asInstanceOf[t.Lambda])
+      })
   }
 
   /** Rebuild a match case from the given set of identifiers, variables, expressions and types */
@@ -141,8 +146,8 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
   override def deconstruct(expr: s.Expr): Deconstructed[t.Expr] = expr match {
     case s.NoTree(tpe) =>
       (Seq(), Seq(), Seq(), Seq(tpe), Seq(), (_, _, _, tps, _) => t.NoTree(tps.head))
-    case s.Error(tpe, desc) =>
-      (Seq(), Seq(), Seq(), Seq(tpe), Seq(), (_, _, _, tps, _) => t.Error(tps.head, desc))
+    case s.Choose(res, pred) =>
+      (Seq(), Seq(res.toVariable), Seq(pred), Seq(), Seq(), (_, vs, es, _, _) => t.Choose(vs.head.toVal, es.head))
     case s.Require(pred, body) =>
       (Seq(), Seq(), Seq(pred, body), Seq(), Seq(), (_, _, es, _, _) => t.Require(es(0), es(1)))
     case s.Ensuring(body, pred) =>
@@ -167,6 +172,15 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
         val newIn +: newOut +: nes = es: @unchecked
         t.Passes(newIn, newOut, crecons(ids, vs, nes, tps))
       })
+
+    case s.JVMShiftLeft(lhs, rhs) =>
+      (Seq(), Seq(), Seq(lhs, rhs), Seq(), Seq(), (_, _, es, _, _) => t.JVMShiftLeft(es(0), es(1)))
+
+    case s.JVMAShiftRight(lhs, rhs) =>
+      (Seq(), Seq(), Seq(lhs, rhs), Seq(), Seq(), (_, _, es, _, _) => t.JVMAShiftRight(es(0), es(1)))
+
+    case s.JVMLShiftRight(lhs, rhs) =>
+      (Seq(), Seq(), Seq(lhs, rhs), Seq(), Seq(), (_, _, es, _, _) => t.JVMLShiftRight(es(0), es(1)))
 
     case s.FiniteArray(elems, base) =>
       (Seq(), Seq(), elems, Seq(base), Seq(), (_, _, es, tps, _) => t.FiniteArray(es, tps.head))
@@ -232,6 +246,7 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
     case s.PartialEval => (Seq(), Seq(), Seq(), (_, _, _) => t.PartialEval)
     case s.Wrapping => (Seq(), Seq(), Seq(), (_, _, _) => t.Wrapping)
     case s.Template => (Seq(), Seq(), Seq(), (_, _, _) => t.Template)
+    case s.SizeOf(sort) => (Seq(sort), Seq(), Seq(), (ids, _, _) => t.SizeOf(ids.head))
     case s.TerminationStatus(status) => (Seq(), Seq(), Seq(), (_, _, _) => t.TerminationStatus(status))
     case _ => super.deconstruct(f)
   }

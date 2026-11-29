@@ -1,0 +1,94 @@
+name: Calibrate Test Budgets
+# Proposes the resource budgets of the integration test suites (frontends/benchmarks/budgets, see
+# Budgets.scala in the integration tests). The suites run twice with generous limits and two numberings
+# of the identifiers, record what each benchmark needed, and scripts/propose-budgets.py proposes a
+# budget for each suite. The proposed budgets and the report are uploaded as an artifact, and the
+# report is shown in the summary of the run. The budgets are then committed by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: The suites to calibrate, as a pattern of sbt testOnly
+        default: "stainless.verification.* stainless.termination.* stainless.equivchk.* stainless.LibrarySuite stainless.MathLibrarySuite stainless.GenCSuite stainless.UnsignedSemanticsSuite"
+      margin:
+        description: The margin of a resource limit over the resources that are needed
+        default: "2"
+      unroll-margin:
+        description: The margin of an unroll bound over the unrollings that are needed
+        default: "1.25"
+      gap:
+        description: How many times more than the others a benchmark needs to get an override
+        default: "2"
+      id-shift:
+        description: The identifiers that the second run creates before each benchmark, so that it numbers them differently
+        default: "100003"
+
+jobs:
+  calibrate:
+    # With generous limits, the inconclusive queries run until the timeout of their suite
+    timeout-minutes: 360
+    runs-on:
+      labels: [self-hosted, linux]
+    env:
+      # Java options, read by the sbt launcher and the Stainless launcher scripts
+      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M -XX:+UseCompactObjectHeaders
+      JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}_calibrate
+      CALIBRATION_DIR: ${{ github.workspace }}/calibration
+      # The inputs reach the commands through the environment, so that the shell doesn't interpret them
+      SUITES: ${{ inputs.suites }}
+      MARGIN: ${{ inputs.margin }}
+      UNROLL_MARGIN: ${{ inputs.unroll-margin }}
+      GAP: ${{ inputs.gap }}
+      ID_SHIFT: ${{ inputs.id-shift }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+    - name: Setup java options
+      # See stainless-CI.yml
+      run: |
+          PROCESSORS=$(( $(nproc) < 16 ? $(nproc) : 16 )) && \
+          echo "JAVA_OPTS=$JAVA_OPTS -XX:ActiveProcessorCount=$PROCESSORS -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR" >> "$GITHUB_ENV" && \
+          echo "SBT_OPTS=-Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR --sbt-dir $JAVA_OPTS_TMP_DIR --ivy $JAVA_OPTS_TMP_DIR/ivy2" >> "$GITHUB_ENV"
+    - name: Creating temp folder
+      run: rm -rf $JAVA_OPTS_TMP_DIR $CALIBRATION_DIR && mkdir -p $JAVA_OPTS_TMP_DIR $CALIBRATION_DIR && chmod 777 $JAVA_OPTS_TMP_DIR
+    - name: Install solvers
+      uses: ./.github/actions/install-solvers
+    - name: Build
+      run: ./stainless-ci.sh --build-only
+    # A benchmark records what it needed before its test checks its results, so a failing test doesn't
+    # keep it from being calibrated: the failures are listed in the logs of these steps.
+    - name: Calibration run
+      run: |
+          ./temp/sbt/bin/sbt -batch -Dtest-parallelism=4 -Dtestcase-parallelism=5 -Dparallel=20 \
+            -Dcalibrate=$CALIBRATION_DIR/run1 "IntegrationTest/testOnly $SUITES" || true
+    - name: Calibration run with another numbering of the identifiers
+      run: |
+          ./temp/sbt/bin/sbt -batch -Dtest-parallelism=4 -Dtestcase-parallelism=5 -Dparallel=20 \
+            -Dcalibrate=$CALIBRATION_DIR/run2 -Dcalibrate-id-shift="$ID_SHIFT" \
+            "IntegrationTest/testOnly $SUITES" || true
+    - name: Propose budgets
+      run: |
+          python3 scripts/propose-budgets.py --margin "$MARGIN" \
+            --unroll-margin "$UNROLL_MARGIN" --gap "$GAP" \
+            --out $CALIBRATION_DIR/budgets --report $CALIBRATION_DIR/report.md \
+            $CALIBRATION_DIR/run1 $CALIBRATION_DIR/run2
+          cat $CALIBRATION_DIR/report.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload the budgets
+      uses: actions/upload-artifact@v4
+      with:
+        name: budgets
+        path: |
+          calibration/budgets
+          calibration/report.md
+          calibration/run1
+          calibration/run2
+    - name: Clean up
+      if: always()
+      run: rm -rf $JAVA_OPTS_TMP_DIR

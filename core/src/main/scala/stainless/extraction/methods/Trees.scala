@@ -22,17 +22,29 @@ trait Trees extends throwing.Trees { self =>
 
   /** $encodingof `this` */
   case class This(ct: ClassType) extends Expr with Terminal {
-    def getType(using Symbols): Type = ct.getType
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = ct.getTpe(stripRefinements)
+  }
+
+  // Field types may refer to `this`, as in `{ x: C | x.outer eq this.outer }` (see `xlang.MemberClasses`)
+  override protected def fieldType(expr: Expr, ct: ClassType, vd: ValDef)(using Symbols): Type = {
+    val tpe = super.fieldType(expr, ct, vd)
+    if (!typeOps.exists { case RefinementType(_, pred) => exprOps.exists { case _: This => true case _ => false } (pred) case _ => false } (tpe)) tpe
+    else new ConcreteSelfTreeTransformer {
+      override def transform(e: Expr): Expr = e match {
+        case _: This => expr
+        case _ => super.transform(e)
+      }
+    }.transform(tpe)
   }
 
   /** $encodingof `super` */
   case class Super(ct: ClassType) extends Expr with Terminal {
-    def getType(using Symbols): Type = ct.getType
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = ct.getTpe(stripRefinements)
   }
 
   /** $encodingof `receiver.id[tps](args)` */
   case class MethodInvocation(receiver: Expr, id: Identifier, tps: Seq[Type], args: Seq[Expr]) extends Expr with CachingTyped {
-    protected def computeType(using s: Symbols): Type = widenTypeParameter(receiver) match {
+    protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = widenTypeParameter(receiver) match {
       case ct: ClassType =>
         val optTfd = s.lookupFunction(id)
           .filter(fd => tps.size == fd.tparams.size && args.size == fd.params.size)
@@ -46,14 +58,14 @@ trait Trees extends throwing.Trees { self =>
           tfd.fd.flags.collectFirst { case IsMethodOf(cid) => cid }
             .flatMap(cid => (ctcd +: ctcd.ancestors).find(_.id == cid))
             .map { tcd =>
-              val tpSubst = tcd.tpSubst ++ tfd.tpSubst
+              val tpSubst = memberTypeSubst(receiver) ++ tcd.tpSubst ++ tfd.tpSubst
               val it = new InstantiateThis(ctcd.toType)
 
               val instParams = tfd.fd.params.map { vd =>
                 it.transform(typeOps.instantiateType(vd.getType, tpSubst))
               }
 
-              val fdTpe = it.transform(typeOps.instantiateType(tfd.fd.getType, tpSubst))
+              val fdTpe = it.transform(typeOps.instantiateType(tfd.fd.getTpe(stripRefinements), tpSubst))
               checkParamTypes(args, instParams, fdTpe)
             }
         }.getOrElse(Untyped)
@@ -80,7 +92,7 @@ trait Trees extends throwing.Trees { self =>
   type Symbols >: Null <: MethodsAbstractSymbols
 
   trait MethodsAbstractSymbols
-    extends ImperativeAbstractSymbols
+    extends ThrowingAbstractSymbols
        with methods.DependencyGraph
        with methods.TypeOps { self0: Symbols =>
 
@@ -143,28 +155,6 @@ trait Trees extends throwing.Trees { self =>
         }(fd.fullBody)
       }
 
-      // Check that abstract methods are overridden by a method, a lazy val, or a constructor parameter (but not by a val)
-      if (!cd.isAbstract) {
-        val remainingAbstract = (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(Set.empty[Symbol]) {
-          case (abstractSymbols, acd) =>
-            val concreteSymbols = acd.methods
-              .map(id => id.symbol -> getFunction(id))
-              .filter { case (_, fd) => !fd.isAbstract }
-              // fd.getFieldDefPosition is empty for lazy val's, non-empty for val's
-              .filter { case (_, fd) =>
-                (!fd.isAccessor || fd.isAccessorOfParam(acd)) && fd.getFieldDefPosition.isEmpty
-              }
-              .map(_._1).toSet
-            val newAbstractSymbols = acd.methods.filter(id => getFunction(id).isAbstract).map(_.symbol).toSet
-            abstractSymbols -- concreteSymbols ++ newAbstractSymbols
-        }
-
-        if (remainingAbstract.nonEmpty) {
-          throw NotWellFormedException(cd,
-            Some("abstract methods " + remainingAbstract.map(_.name).toList.sorted.mkString(", ") + " were not overridden by a method, a lazy val, or a constructor parameter"))
-        }
-      }
-
       val ancestors = cd.ancestors(using this).map(cd => cd.id -> cd).toMap
 
       // Check that type members overrides are well-typed
@@ -217,6 +207,8 @@ trait Trees extends throwing.Trees { self =>
             throw NotWellFormedException(fd, Some(s"type parameters length are not equal"))
 
           val it = new InstantiateThis(cd.typed.toType)
+          // Also instantiates the type parameters of the classes enclosing `acd`, if it is a member class
+          val asubst = memberTypeSubst(This(cd.typed.toType)) ++ acd.tpSubst
 
           val tpSubst = (fd.typeArgs zip sfd.typeArgs).toMap
 
@@ -226,12 +218,12 @@ trait Trees extends throwing.Trees { self =>
 
             if (!isSubtypeOf(
               it.transform(typeOps.instantiateType(lo, tpSubst)),
-              it.transform(typeOps.instantiateType(slo, acd.tpSubst)))) {
+              it.transform(typeOps.instantiateType(slo, asubst)))) {
                 throw NotWellFormedException(fd, Some(s"TODO"))
               }
 
             if (!isSubtypeOf(
-              it.transform(typeOps.instantiateType(shi, acd.tpSubst)),
+              it.transform(typeOps.instantiateType(shi, asubst)),
               it.transform(typeOps.instantiateType(hi, tpSubst)))) {
                 throw NotWellFormedException(fd, Some("TODO"))
               }
@@ -241,14 +233,14 @@ trait Trees extends throwing.Trees { self =>
             throw NotWellFormedException(fd, Some("Method override does not have the same number of parameters as parent"))
 
           (fd.params zip sfd.params).foreach { case (vd, svd) =>
-            val aTpe = it.transform(typeOps.instantiateType(svd.getType, acd.tpSubst))
+            val aTpe = it.transform(typeOps.instantiateType(svd.getType, asubst))
             val tpe = it.transform(typeOps.instantiateType(vd.getType, tpSubst))
             if (!isSubtypeOf(aTpe, tpe))
               throw NotWellFormedException(fd, Some(s"Parameter ${vd.id} of type $tpe is not a subtype of ancestor $aTpe"))
           }
 
           val t1 = it.transform(typeOps.instantiateType(fd.getType, tpSubst))
-          val t2 = it.transform(typeOps.instantiateType(sfd.getType, acd.tpSubst))
+          val t2 = it.transform(typeOps.instantiateType(sfd.getType, asubst))
 
           if (!isSubtypeOf(t1.getType, t2.getType))
             throw NotWellFormedException(fd, Some(s"return type ${t1} is not a subtype of ${t2}"))

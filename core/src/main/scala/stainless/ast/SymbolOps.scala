@@ -57,7 +57,8 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
   }
 
   override def isImpureExpr(expr: Expr): Boolean = expr match {
-    case (_: Require) | (_: Ensuring) | (_: Assert) => true
+    case Choose(res, BooleanLiteral(true)) if hasInstance(res.tpe) == Some(true) => false
+    case (_: Require) | (_: Ensuring) | (_: Assert) | (_: Choose) => true
     case _ => super.isImpureExpr(expr)
   }
 
@@ -93,6 +94,11 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
         // we use A \/ B = ~ (~A /\ ~B)
         val disjunction = subps.map(p => apply(in, p).negate).reduce(_ `merge` _).negate
         bind(ob, in) `merge` disjunction
+
+      case RefinementPattern(underlying, Lambda(vds, pred)) =>
+        val Seq(vd) = vds: @unchecked
+        val patCond = apply(in, underlying)
+        bind(Some(vd), in) `merge` patCond `withCond` replaceFromSymbols(Map(vd -> in), pred)
 
       case up @ UnapplyPattern(ob, _, _, _, subps) =>
         val subs = unwrapTuple(up.get(in), subps.size).zip(subps) map (apply).tupled
@@ -164,12 +170,15 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
 
   /** Rewrites all pattern-matching expressions into if-then-else expressions
     * Introduces additional error conditions. Does not introduce additional variables.
+    *
+    * The variable bound to the scrutinee keeps the refinements of its type, so that the values
+    * extracted from it have their refined types.
     */
   def matchToIfThenElse(expr: Expr, assumeExhaustive: Boolean = true): Expr = {
 
     def rewritePM(e: Expr): Option[Expr] = e match {
       case m @ MatchExpr(scrut, cases) =>
-        val scrutVd = ValDef.fresh("scrut", scrut.getType).setPos(m)
+        val scrutVd = ValDef.fresh("scrut", scrut.getTpe(stripRefinements = false)).setPos(m)
         val scrutV = scrutVd.toVariable
         val condsAndRhs = for (cse <- cases) yield {
           val map = mapForPattern(scrutV, cse.pattern)

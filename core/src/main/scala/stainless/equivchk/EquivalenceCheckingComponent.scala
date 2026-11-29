@@ -79,8 +79,14 @@ object EquivalenceCheckingComponent extends Component {
     inox.transformers.SymbolTransformer(new LoweringImpl(trees, trees))
   }
 
-  override def run(pipeline: StainlessPipeline)(using inox.Context): EquivalenceCheckingRun = {
-    new EquivalenceCheckingRun(pipeline)
+  override def run(pipeline: StainlessPipeline)(using ctx: inox.Context): EquivalenceCheckingRun = {
+    // Equivalence is extensional, so the checked programs compare functions extensionally, unless
+    // another function equality is selected
+    import inox.solvers.unrolling.{optFunctionEquality, FunctionEquality}
+    val equivCtx =
+      if (ctx.options.findOption(optFunctionEquality).isDefined) ctx
+      else ctx.withOpts(optFunctionEquality(FunctionEquality.Extensional))
+    new EquivalenceCheckingRun(pipeline)(using equivCtx)
   }
 }
 
@@ -118,7 +124,18 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     extraction.utils.NamedPipeline("PartialEvaluation", PartialEvaluation(extraction.trees)) `andThen`
     extraction.completer(trees)
 
+  /** What the rounds of equivalence checking checked, see [[EquivalenceCheckingAnalysis]]. Rounds run
+    * one after the other, but their futures may complete on different threads. */
+  private class Checked {
+    private var records = Seq.empty[VerificationReport.Record]
+
+    def add(analysis: VerificationAnalysis): Unit = synchronized { records ++= analysis.toReport.results }
+
+    def get: Seq[VerificationReport.Record] = synchronized { records }
+  }
+
   override def apply(ids: Seq[Identifier], symbols: xt.Symbols): Future[Analysis] = {
+    val checked = new Checked
     val (traceSyms, traceSummary) = tracePrePipeline.extract(symbols)
     val (plainSyms, plainSummary) = tracePostPipeline.extract(traceSyms)
     val ec = EquivalenceChecker.tryCreate(trace.trees)(traceSyms) match {
@@ -129,17 +146,19 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     val underlyingRun1 = new VerificationRun(pipeline)(using context.withOpts(stainless.termination.optCheckMeasures(stainless.utils.YesNoOnly.No),stainless.termination.optInferMeasures(false)))
     for {
       gen <- underlyingRun1.execute(toProcess, plainSyms, ExtractionSummary.Node(traceSummary, plainSummary))
+      _ = checked.add(gen)
       invalidVCsCands = counterExamples(gen).flatMap {
         case (vc, ctex) => ec.reportUnsafe(gen.program)(gen, vc, ctex).getOrElse(Set.empty)
       }.toSeq.distinct
       unknownsSafetyCands = unknowns(gen).flatMap(ec.reportUnknown(gen.program)(gen, _).getOrElse(Set.empty)).toSeq.distinct
       _ = debugInvalidVCsCandidates(invalidVCsCands)
       _ = debugUnknownsSafetyCandidates(unknownsSafetyCands)
-      trRes <- equivCheck(ec)
-    } yield buildAnalysis(ec)(ids, gen, trRes)
+      trRes <- equivCheck(ec, checked)
+    } yield buildAnalysis(ec)(ids, gen, trRes, checked)
   }
 
-  private def buildAnalysis(ec: EquivalenceChecker)(ids: Seq[Identifier], general: VerificationAnalysis, trRes: ec.Results): EquivalenceCheckingAnalysis = {
+  private def buildAnalysis(ec: EquivalenceChecker)(ids: Seq[Identifier], general: VerificationAnalysis, trRes: ec.Results,
+                            checked: Checked): EquivalenceCheckingAnalysis = {
     val genRecors = general.toReport.results.map { verifRecord =>
       Record(verifRecord.id, verifRecord.pos, verifRecord.time, Status.Verification(verifRecord.status), verifRecord.solverName, verifRecord.kind, verifRecord.derivedFrom)
     }
@@ -185,10 +204,10 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     }
 
     val allRecords = genRecors ++ valid ++ unsafe ++ unequiv ++ wrgs ++ unknwsSafety ++ unknwsEquiv
-    new EquivalenceCheckingAnalysis(ids.toSet, allRecords, general.extractionSummary)
+    new EquivalenceCheckingAnalysis(ids.toSet, allRecords, general.extractionSummary, checked.get)
   }
 
-  private def equivCheck(ec: EquivalenceChecker): Future[ec.Results] = {
+  private def equivCheck(ec: EquivalenceChecker, checked: Checked): Future[ec.Results] = {
     class Identity(override val s: ec.trees.type, override val t: trace.trees.type) extends transformers.ConcreteTreeTransformer(s, t)
     val identity = new Identity(ec.trees, trace.trees)
 
@@ -222,6 +241,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
       val plainSyms = tracePostPipeline.extract(syms)._1
       underlyingRun.execute(generated.map(_.id), plainSyms, ExtractionSummary.NoSummary)
         .flatMap { analysis =>
+          checked.add(analysis)
           val concl = ec.concludeRound(analysis)
           concl match {
             case ec.RoundConclusion.NextRound(cand, model, strat, prunedSubFnsPairs) =>
@@ -241,7 +261,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
 
   private def counterExamples(analysis: VerificationAnalysis) = {
     analysis.vrs.collect {
-      case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _)) =>
+      case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _, _)) =>
         vc -> model
     }.toMap
   }

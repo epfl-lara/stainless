@@ -1,0 +1,9 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 24,
+      "terminationWork": 0.5,
+      "unrollBound": 8
+    }
+  }
+}

@@ -12,17 +12,39 @@ package object lang {
   @library
   def ghost[A](@ghost value: => A): Unit = ()
 
-  @library
+  // A placeholder that SizedADTExtraction replaces, hence its body is not analysed
+  @library @extern @pure
   def indexedAt[T](n: BigInt, t: T): T = (??? : T)
 
   @ignore
   implicit class BooleanDecorations(val underlying: Boolean) {
+    /** Ensures that this Boolean is `true`; equivalent to `.ensuring(res => res)`.
+      *
+      * @deprecated Write lemmas as functions returning `Unit` with the statement in
+      *   the postcondition instead, for example
+      *   {{{
+      *   def lemma(l: List[BigInt]): Unit = {
+      *     // proof
+      *   }.ensuring(_ => l ++ Nil() == l)
+      *   }}}
+      *   With `.holds`, the statement is the body of the function, so every caller
+      *   has to unfold the body (proof included) to learn the statement, and the
+      *   lemma cannot be `@opaque`. Call such a lemma as a statement (`lemma(l)`),
+      *   or as `{ lemma(l); true }` where a Boolean is expected.
+      */
+    @deprecated("write the lemma as a Unit function with the statement in `.ensuring(_ => ...)`", "0.10.6")
     def holds : Boolean = {
       underlying
    }.ensuring {
       (res: Boolean) => res
     }
 
+    /** Ensures that `becauseOfThat` and this Boolean are `true`.
+      *
+      * @deprecated See [[holds]]: write the lemma as a Unit function with the
+      *   statement in the postcondition, and call the proof in its body.
+      */
+    @deprecated("write the lemma as a Unit function with the statement in `.ensuring(_ => ...)`", "0.10.6")
     def holds(becauseOfThat: Boolean) = {
       underlying
    }.ensuring {
@@ -39,12 +61,15 @@ package object lang {
     }
   }
 
+  /** The root of Stainless exceptions, which `java.lang.Throwable` and `java.lang.Exception` are extracted as.
+    * Its subclasses for the standard Java exceptions are in `JavaExceptions.scala`. */
   @library
-  abstract class Exception extends Throwable
+  class Exception(msg: String = "") extends Throwable {
+    override def getMessage: String = msg
+  }
 
   @library
-  @extern
-  def Exception(msg: String): Exception = new Exception{}
+  def Exception(msg: String): Exception = new Exception(msg)
 
   @library
   sealed abstract class Try[T]{
@@ -61,18 +86,21 @@ package object lang {
   @library case class Success[T](t: T) extends Try[T]
   @library case class Failure[T](exc: Exception) extends Try[T]
 
-  /* // This would be a widely applicable implicit
-  @ignore 
+  /** `body.throwing(pred)` states that `body` may throw the exceptions that satisfy `pred`.
+    * The exceptions of a function without a `throwing` clause may not escape it.
+    *
+    * `pred` takes a `Throwable`, so that it can match on Java exceptions as well, but Stainless extracts
+    * `Throwable` as `Exception` (see `JavaExceptions.scala`). */
+  @ignore
   implicit class Throwing[T](underlying: => T) {
-    def throwing(pred: Exception => Boolean): T = try {
+    def throwing(pred: Throwable => Boolean): T = try {
       underlying
     } catch {
-      case e: Exception =>
+      case e: Throwable =>
         assert(pred(e))
         throw e
     }
   }
-   */
 
   @inline @library def because(b: Boolean) = b
 
@@ -119,6 +147,22 @@ package object lang {
   @ignore @ghost
   def snapshot[T](value: T): T = value
 
+  /** The body of an abstract method that has a specification:
+    *
+    * {{{
+    * abstract class Shape {
+    *   def area: BigInt = { AbstractMethodBody[BigInt]() }.ensuring(_ >= 0)
+    * }
+    * }}}
+    *
+    * It can only be the body of a method of an abstract class or of a trait. Stainless checks that
+    * the concrete subclasses override such a method, and that it is not called through `super`, so
+    * that it never runs. Use `???` for the code that is not written yet: Stainless then requires it
+    * to be unreachable.
+    */
+  @ignore
+  def AbstractMethodBody[T](): T = throw new NotImplementedError("the body of an abstract method")
+
   /** @note for internal and testing use only */
   @ignore
   def freshCopy[T](value: T): T = (??? : T)
@@ -153,6 +197,7 @@ package object lang {
   @ignore
   object BigInt {
     def apply(b: Int): scala.math.BigInt = scala.math.BigInt(b)
+    def apply(b: Long): scala.math.BigInt = scala.math.BigInt(b)
     def apply(b: String): scala.math.BigInt = scala.math.BigInt(b)
 
     def unapply(b: scala.math.BigInt): scala.Option[Int] = {
@@ -212,6 +257,42 @@ package object lang {
       c1.v = t
   }
 
+  @ignore
+  implicit final class WrappedDouble(d: Double) extends AnyVal {
+    def isNaN: Boolean = java.lang.Double.isNaN(d)
+    def isInfinity: Boolean = java.lang.Double.isInfinite(d)
+    def isInfinite: Boolean = java.lang.Double.isInfinite(d)
+    def isPosInfinity: Boolean = d == Double.PositiveInfinity
+    def isNegInfinity: Boolean = d == Double.NegativeInfinity
+    def isFinite: Boolean = java.lang.Double.isFinite(d)
+    def isPositive: Boolean = d > 0d || d.equals(+0d)
+    def isNegative: Boolean = d < 0d || d.equals(-0d)
+    def isZero: Boolean = d == 0d
+    def equiv(that: Double): Boolean = java.lang.Double.compare(d, that) == 0
+    def toDegrees: Double = scala.math.toDegrees(d)
+    def toRadians: Double = scala.math.toRadians(d)
+  }
+
+  @ignore
+  implicit final class WrappedFloat(f: Float) extends AnyVal {
+    def isNaN: Boolean = java.lang.Float.isNaN(f)
+    def isInfinity: Boolean = java.lang.Float.isInfinite(f)
+    def isInfinite: Boolean = java.lang.Float.isInfinite(f)
+    def isPosInfinity: Boolean = f == Float.PositiveInfinity
+    def isNegInfinity: Boolean = f == Float.NegativeInfinity
+    def isFinite: Boolean = java.lang.Float.isFinite(f)
+    def isPositive: Boolean = f > 0f || f.equals(+0f)
+    def isNegative: Boolean = f < 0f || f.equals(-0f)
+    def isZero: Boolean = f == 0f
+    def equiv(that: Float): Boolean = java.lang.Float.compare(f, that) == 0
+    def toDegrees: Float = scala.math.toDegrees(f.toDouble).toFloat
+    def toRadians: Float = scala.math.toRadians(f.toDouble).toFloat
+  }
+
+  val IntMaxValue: BigInt = BigInt(2147483647)
+  // This type can be used to represent Array indices for example
+  type UInt31 = {v: BigInt with 0 <= v && v <= IntMaxValue} 
+
   // This --full-imperative stuff should perhaps move to a separate object.
 
   @extern @library @mutable @anyHeapRef
@@ -234,6 +315,19 @@ package object lang {
 
   @extern @library
   def objectId[T <: AnyHeapRef](x: T): BigInt = ???
+
+  /**
+  * Used to mark functions observationally pure, meaning that they can have side effects but must be equivalent to a pure function. 
+  * The argument must be a call to a pure function that is observationally equivalent to the annotated function, with the same arguments.
+  * The observationally pure function is allowed to have effects only on internally mutable fields.
+  *
+  * @param toPureFunction
+  */
+  @ghost @library @pure @inlineOnce
+  def sameAs[B](v: B): B => Boolean = {
+    (res: B) => res == v
+  }
+
 
   @library
   case class Heap(/*opaque*/) {
