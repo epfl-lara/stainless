@@ -72,34 +72,38 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
       name = unit.id.name
     } {
       test(s"$dir/$name", ctx => filter(ctx, s"$dir/$name")) { testCtx ?=>
-        given ctx: inox.Context = testCtx.withOpts(budgetOptions(s"$dir/$name", testCtx.options) ++ options(s"$dir/$name")*)
-        for (_ <- 1 to Calibration.idShift) FreshIdentifier("shift")
-        val defs = (unit.allFunctions(using lp.programSymbols).toSet ++ unit.allClasses).filter(identifierFilter)
+        budgeted(s"$dir/$name", s"$dir/$name ${optionsString(testCtx.options)}".stripTrailing, testCtx.options) { extra =>
+          given ctx: inox.Context = testCtx.withOpts(budgetOptions(s"$dir/$name", testCtx.options) ++ options(s"$dir/$name") ++ extra*)
+          for (_ <- 1 to Calibration.idShift) FreshIdentifier("shift")
+          val defs = (unit.allFunctions(using lp.programSymbols).toSet ++ unit.allClasses).filter(identifierFilter)
 
-        val deps = defs.flatMap(id => lp.programSymbols.dependencies(id) + id)
-        val symbols = extraction.xlang.trees.NoSymbols
-          .withClasses(lp.programSymbols.classes.values.filter(cd => deps(cd.id)).toSeq)
-          .withFunctions(lp.programSymbols.functions.values.filter(fd => deps(fd.id)).toSeq)
-          .withTypeDefs(lp.programSymbols.typeDefs.values.filter(td => deps(td.id)).toSeq)
+          val deps = defs.flatMap(id => lp.programSymbols.dependencies(id) + id)
+          val symbols = extraction.xlang.trees.NoSymbols
+            .withClasses(lp.programSymbols.classes.values.filter(cd => deps(cd.id)).toSeq)
+            .withFunctions(lp.programSymbols.functions.values.filter(fd => deps(fd.id)).toSeq)
+            .withTypeDefs(lp.programSymbols.typeDefs.values.filter(td => deps(td.id)).toSeq)
 
-        val run = component.run(extraction.pipeline)
-        val (exSymbols, exSummary) = run.extract(symbols)
-        exSymbols.ensureWellFormed
-        assert(ctx.reporter.errorCount == 0, "There were errors during pipeline extraction")
+          val run = component.run(extraction.pipeline)
+          val (exSymbols, _) = run.extract(symbols)
+          exSymbols.ensureWellFormed
+          assert(ctx.reporter.errorCount == 0, "There were errors during pipeline extraction")
 
-        val funs = inox.utils.fixpoint { (defs: Set[Identifier]) =>
-          def derived(flags: Seq[run.trees.Flag]): Boolean =
-            (defs & flags.collect { case run.trees.Derived(Some(id)) => id }.toSet).nonEmpty ||
-              flags.contains(run.trees.Derived(None))
+          val funs = inox.utils.fixpoint { (defs: Set[Identifier]) =>
+            def derived(flags: Seq[run.trees.Flag]): Boolean =
+              (defs & flags.collect { case run.trees.Derived(Some(id)) => id }.toSet).nonEmpty ||
+                flags.contains(run.trees.Derived(None))
 
-          defs ++
-            exSymbols.functions.values.filter(fd => derived(fd.flags)).map(_.id) ++
-            exSymbols.sorts.values.filter(sort => derived(sort.flags)).map(_.id)
-        }(defs).toSeq.filter(exSymbols.functions.contains)
+            defs ++
+              exSymbols.functions.values.filter(fd => derived(fd.flags)).map(_.id) ++
+              exSymbols.sorts.values.filter(sort => derived(sort.flags)).map(_.id)
+          }(defs).toSeq.filter(exSymbols.functions.contains)
 
-        val report = Await.result(run.execute(funs, exSymbols, ExtractionSummary.NoSummary), Duration.Inf)
-        Calibration.record(budgetName, s"$dir/$name", testCtx.options, ctx.options, report.toReport, exSummary)
-        block(report, ctx.reporter, unit, file)
+          val report: component.Analysis = Await.result(run.execute(funs, exSymbols, ExtractionSummary.NoSummary), Duration.Inf)
+          (ctx.options, Some(report.toReport), (ctx, report))
+        } { (ctx, report) =>
+          given inox.Context = ctx
+          block(report, ctx.reporter, unit, file)
+        }
       }
     }
   }

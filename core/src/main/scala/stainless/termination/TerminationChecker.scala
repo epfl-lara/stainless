@@ -17,11 +17,6 @@ trait TerminationChecker { self =>
   /** The name in reports of the processor whose name is the `reason` of a [[Terminates]] guarantee. */
   def processorShortName(reason: String): String = reason
 
-  /** What the queries since the last call needed: the resources of their largest check, in the units
-    * of the solver's resource limit, and their most unrollings. The queries that their limits stopped
-    * aren't counted. */
-  def takeQueryUsage(): inox.solvers.ResourceUsage
-
   /* Caches for inductive lemmas */
   type Postconditions  = MutableMap[Identifier, Lambda]
   type Applications    = MutableMap[(Identifier, Identifier, Identifier), Seq[ValDef] => Expr]

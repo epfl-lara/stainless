@@ -20,10 +20,8 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
   type Applications    = MutableMap[(Identifier, Identifier, Identifier), Seq[ValDef] => Expr]
   // Result type is transformed function + all inductive lemmas found
   type FunctionResult = (t.FunDef, Postconditions)
-  // The processor that inferred the measure of a user function, by its name in reports, and the function,
-  // with what the termination checker's queries needed while the function was extracted, see
-  // `ProcessingPipeline.takeQueryUsage`
-  override protected type FunctionSummary = (Option[(String, Identifier)], inox.solvers.ResourceUsage)
+  // The processor that inferred the measure of a user function, by its name in reports, and the function
+  override protected type FunctionSummary = Option[(String, Identifier)]
 
   given givenDebugSection: DebugSectionMeasureInference.type = DebugSectionMeasureInference
 
@@ -172,24 +170,23 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
       val tfd   = context.transformer.transform(inferred)
       val posts = context.getPosts(fd.id)
       // Only the measures of user functions are reported, as the library is not verified
-      val reported = inferredBy.filterNot(_ => fd.flags.contains(Library)).map(_ -> fd.id)
-      ((tfd, posts), (reported, context.pipeline.takeQueryUsage()))
+      ((tfd, posts), inferredBy.filterNot(_ => fd.flags.contains(Library)).map(_ -> fd.id))
     } else {
-      ((context.transformer.transform(fd), MutableMap.empty), (None, inox.solvers.ResourceUsage.empty))
+      ((context.transformer.transform(fd), MutableMap.empty), None)
     }
   }
 
   override protected def combineSummaries(summaries: AllSummaries): extraction.ExtractionSummary = {
-    val inferred = summaries.fnsSummary.flatMap(_._1).groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
-    val queries = summaries.fnsSummary.map(_._2).foldLeft(inox.solvers.ResourceUsage.empty)(_ ++ _)
-    extraction.ExtractionSummary.Leaf(MeasureInference)(MeasureInference.SummaryData(inferred, queries))
+    val inferred = summaries.fnsSummary.flatten.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
+    extraction.ExtractionSummary.Leaf(MeasureInference)(MeasureInference.SummaryData(inferred))
   }
 
   override def registerFunctions(symbols: t.Symbols, functions: Seq[FunctionResult]): t.Symbols =
     symbols
 
   override protected def extractSymbols(context: TransformerContext, symbols: s.Symbols): (t.Symbols, AllSummaries) = {
-    // fnsSummaries holds the measure each function got inferred, and what its queries needed, see `combineSummaries`
+    // Note: fnsSummaries is just a Seq of Unit as of now, but is still combined with sortSummaries (Seq of () as well)
+    // for possible future extension
     val (results, fnsSummaries) =
       // In the order of the identifiers: a measure inferred for a function is reused for the
       // functions that are mutually recursive with it (see `measureCache`)
@@ -237,19 +234,12 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
 }
 
 object MeasureInference extends extraction.ExtractionPipelineCreator { self =>
-  /** The user functions whose measure was inferred, by the name in reports of the processor that inferred it,
-    * and what the queries of the termination checker needed: the resources of their largest check, in the
-    * units of the solver's resource limit, and their most unrollings. The queries that their limits stopped
-    * aren't counted (see `ProcessingPipeline.recordQuery`). */
-  case class SummaryData(
-    inferred: Map[String, Set[Identifier]] = Map.empty,
-    queries: inox.solvers.ResourceUsage = inox.solvers.ResourceUsage.empty,
-  ) {
+  /** The user functions whose measure was inferred, by the name in reports of the processor that inferred it. */
+  case class SummaryData(inferred: Map[String, Set[Identifier]] = Map.empty) {
     def ++(other: SummaryData): SummaryData = SummaryData(
       (inferred.keySet ++ other.inferred.keySet).map { by =>
         by -> (inferred.getOrElse(by, Set.empty) ++ other.inferred.getOrElse(by, Set.empty))
-      }.toMap,
-      queries ++ other.queries)
+      }.toMap)
 
     def hasRun: Boolean = inferred.nonEmpty
     def count: Int = inferred.values.map(_.size).sum

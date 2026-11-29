@@ -20,7 +20,8 @@ package object termination {
 
   /** How much work the termination checker's queries may each do when the solvers have a resource
     * limit (`--z3-rlimit`, `--cvc5-rlimit`), as a factor of a number of millions of resource units per
-    * check for each solver and of [[TerminationWork.baseUnrollBound]] unrollings, see [[SolverProvider]]. */
+    * check for each solver and of [[TerminationWork.baseUnrollBound]] unrollings, which replace the resource
+    * limits and the unroll bound of the verification conditions for these queries, see [[SolverProvider]]. */
   object optTerminationWork extends inox.DoubleOptionDef("termination-work", 1.0, "<PosDouble>")
 
   object TerminationWork {

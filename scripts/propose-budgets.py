@@ -3,11 +3,16 @@
 
 A calibration run (`-Dcalibrate=<dir>`, see `Budgets.scala` in the integration tests) writes, for each
 benchmark of each suite and each solver, what the benchmark needed: the resources of its largest
-check, its most unrollings, and the same for the queries of the termination checker. This script reads
-one or more such runs, and writes the budget of each suite to `frontends/benchmarks/budgets`:
+check and its most unrollings, and, if it runs the termination checker, the lowest termination work
+with which its test passed. This script reads one or more such runs, and writes the budget of each
+suite to `frontends/benchmarks/budgets`:
 
 - the budget of a suite is a margin over the most that one of its benchmarks needed, apart from
 - at most 5 overrides: the benchmarks that need much more than the others, which get their own limits.
+
+The margin on the termination work is a step of the calibration's ladder of termination work: a
+benchmark that passed with some work is also expected to pass with twice as much. The test runs with
+the budgets check it.
 
 What a benchmark needs with a solver is the most over the configurations of its suite that use that
 solver (such as `smt-z3` with and without `--feeling-lucky`), as they share the budget of the solver.
@@ -29,18 +34,13 @@ from collections import defaultdict
 MAX_OVERRIDES = 5
 MILLION = 1_000_000
 
-# The limits of the termination checker's queries for --termination-work=1, see
-# `TerminationWork` in core/src/main/scala/stainless/termination/package.scala
-BASE_TERMINATION_RLIMIT = {"smt-z3": 5, "smt-cvc5": 1}
-BASE_TERMINATION_UNROLL_BOUND = 8
+# The margin of the termination work over the work with which a benchmark passed: one step of the
+# calibration's ladder, see `Calibration.terminationLadder` in Budgets.scala
+TERMINATION_MARGIN = 2
 
 
 def has_rlimit(solver):
     return solver == "smt-cvc5" or "z3" in solver
-
-
-def base_termination_rlimit(solver):
-    return BASE_TERMINATION_RLIMIT.get(solver, BASE_TERMINATION_RLIMIT["smt-z3"])
 
 
 def load_runs(dirs):
@@ -57,26 +57,18 @@ def load_runs(dirs):
     return usages
 
 
-def needs(u, solver, margins=(1.0, 1.0)):
+def needs(u, margins=(1.0, 1.0, 1.0)):
     """What the benchmark of usage `u` needs, in the units of the budget: the rlimit in millions, the
-    unroll bound, and the termination work. With `margins`, the margins of the resources and of the
-    unrollings are included, as the termination work combines both."""
-    margin, unroll_margin = margins
+    unroll bound, and the termination work. With `margins`, the margins of the resources, of the
+    unrollings and of the termination work are included."""
+    margin, unroll_margin, termination_margin = margins
     n = {}
-    # The resource limit also bounds the termination checker's queries, whose limit is the lowest of
-    # --z3-rlimit (or --cvc5-rlimit) and of the one that --termination-work gives
-    resources = [u[k] for k in ("resources", "terminationResources") if u.get(k) is not None]
-    if resources:
-        n["rlimit"] = max(resources) / MILLION * margin
+    if u.get("resources") is not None:
+        n["rlimit"] = u["resources"] / MILLION * margin
     if u.get("unrollings") is not None:
         n["unrollBound"] = u["unrollings"] * unroll_margin
-    work = []
-    if u.get("terminationResources") is not None:
-        work.append(u["terminationResources"] / (base_termination_rlimit(solver) * MILLION) * margin)
-    if u.get("terminationUnrollings") is not None:
-        work.append(u["terminationUnrollings"] / BASE_TERMINATION_UNROLL_BOUND * unroll_margin)
-    if work:
-        n["terminationWork"] = max(work)
+    if u.get("terminationWork") is not None:
+        n["terminationWork"] = u["terminationWork"] * termination_margin
     return n
 
 
@@ -84,8 +76,7 @@ def limit(dim, need):
     """The limit of `need`, which includes its margin."""
     if dim in ("rlimit", "unrollBound"):
         return max(1, math.ceil(need))
-    # The termination work is 1 unless the suite needs more, as its base limits were chosen for it
-    return max(1.0, math.ceil(need * 4) / 4)
+    return need
 
 
 def gaps(ranked, gap):
@@ -146,7 +137,7 @@ def spread(runs, solver):
     s = {}
     configurations = defaultdict(list)
     for u in runs:
-        configurations[u.get("configuration")].append(needs(u, solver))
+        configurations[u.get("configuration")].append(needs(u))
     for all_needs in configurations.values():
         for dim in DIMS:
             values = [n[dim] for n in all_needs if dim in n]
@@ -175,7 +166,8 @@ def main():
     budgets = {}
     lines = ["# Proposed budgets", "",
              f"Runs: {len(args.runs)}, margin {args.margin} on the resources and {args.unroll_margin} on the "
-             f"unrollings, gap for an override {args.gap}. The needs below include the margins.", ""]
+             f"unrollings, {TERMINATION_MARGIN} on the termination work, gap for an override {args.gap}. "
+             "The needs below include the margins.", ""]
 
     suites = defaultdict(dict)
     for (suite, solver), benchmarks in usages.items():
@@ -192,7 +184,7 @@ def main():
             for b, runs in sorted(benchmarks.items()):
                 merged = {}
                 for u in runs:
-                    for dim, v in needs(u, solver, (args.margin, args.unroll_margin)).items():
+                    for dim, v in needs(u, (args.margin, args.unroll_margin, TERMINATION_MARGIN)).items():
                         merged[dim] = max(v, merged.get(dim, v))
                 per_benchmark[b] = merged
                 if any(u["inconclusive"] > 0 for u in runs):
@@ -200,7 +192,9 @@ def main():
                 for dim, sp in spread(runs, solver).items():
                     spreads.append((sp, dim, b))
             per_solver[solver] = per_benchmark
-            details[solver] = (len(benchmarks), inconclusive, spreads)
+            slowest = sorted(((max(u.get("seconds", 0) for u in runs), b) for b, runs in benchmarks.items()),
+                             reverse=True)[:5]
+            details[solver] = (len(benchmarks), inconclusive, spreads, slowest)
 
         solver_budgets, overrides = propose(per_solver, args.gap)
         budgets[suite] = {"budgets": solver_budgets, "overrides": overrides}
@@ -212,7 +206,7 @@ def main():
                          ", ".join(f"{b} `{json.dumps(o)}`" for b, o in sorted(overrides.items())))
             lines.append("")
         for solver, per_benchmark in sorted(per_solver.items()):
-            count, inconclusive, spreads = details[solver]
+            count, inconclusive, spreads, slowest = details[solver]
             lines.append(f"### {solver}")
             lines.append("")
             lines.append(f"{count} benchmarks. Budget: `{json.dumps(solver_budgets[solver])}`.")
@@ -220,6 +214,8 @@ def main():
                 top = sorted(((n[dim], b) for b, n in per_benchmark.items() if dim in n), reverse=True)[:3]
                 if top:
                     lines.append(f"- most {dim} needed: " + ", ".join(f"{b} ({v:.3g})" for v, b in top))
+            if slowest and slowest[0][0] > 0:
+                lines.append("- slowest in the calibration: " + ", ".join(f"{b} ({t:.0f} s)" for t, b in slowest))
             if inconclusive:
                 lines.append("- inconclusive within the calibration limits (not counted): " +
                              ", ".join(f"{b} ({n})" for b, n in inconclusive))

@@ -46,21 +46,21 @@ trait SolverProvider { self =>
         extends ProgramEncoder(t, sourceProgram, encoder, decoder)()
       val programEncoder = new ProgramEncoderImpl(stainless.trees, p, self.encoder, new DecoderImpl(stainless.trees, trees))
 
-      // With a resource limit for each solver, a query is bounded by that limit and by an unrolling
-      // bound, which don't depend on the load of the machine. The timeout then only bounds the time
-      // outside of the solver. Otherwise, a query gets a small part of the timeout.
+      // With a resource limit for each solver, a query is bounded by the resource limit and the
+      // unrolling bound of --termination-work, which don't depend on the load of the machine. They
+      // replace those of the verification conditions (--z3-rlimit, --cvc5-rlimit, --unroll-bound), so
+      // that the termination checker's work only depends on --termination-work. The timeout then only
+      // bounds the time outside of the solver. Otherwise, a query gets a small part of the timeout.
       val (timeout, limits) =
         if (SolverProvider.resourceLimited(options)) {
           import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
           val work = options.findOptionOrDefault(optTerminationWork)
           val bound = inox.solvers.unrolling.optUnrollBound(TerminationWork.unrollBound(work))
-          def lower(opt: inox.IntOptionDef, rlimit: Int) = {
-            val current = options.findOptionOrDefault(opt)
-            opt(if (current > 0) current min rlimit else current)
-          }
+          def replace(opt: inox.IntOptionDef, rlimit: Int) =
+            opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
           (options.findOption(inox.optTimeout), Seq(bound,
-            lower(optZ3Rlimit, TerminationWork.z3Rlimit(work)),
-            lower(optCVC5Rlimit, TerminationWork.cvc5Rlimit(work))))
+            replace(optZ3Rlimit, TerminationWork.z3Rlimit(work)),
+            replace(optCVC5Rlimit, TerminationWork.cvc5Rlimit(work))))
         } else {
           (Some(options.findOption(inox.optTimeout).map(_ / 100).getOrElse(2.5.seconds)), Seq())
         }
@@ -80,19 +80,7 @@ trait SolverProvider { self =>
     }
 
   private def solverAPI(transformer: SymbolTransformer { val s: trees.type; val t: trees.type }) = {
-    val factory = solverFactory(transformer)
-    // Records what each query needed when its solver is reclaimed (see `ProcessingPipeline.recordQuery`)
-    inox.solvers.SimpleSolverAPI(new inox.solvers.SolverFactory {
-      val program: factory.program.type = factory.program
-      type S = factory.S
-      val name = factory.name
-      def getNewSolver(): S = factory.getNewSolver()
-      override def reclaim(s: S): Unit = {
-        checker.recordQuery(s)
-        factory.reclaim(s)
-      }
-      override def shutdown(): Unit = factory.shutdown()
-    })
+    inox.solvers.SimpleSolverAPI(solverFactory(transformer))
   }
 
   def getAPI: inox.solvers.SimpleSolverAPI {
