@@ -11,7 +11,7 @@ import scala.util.{Failure, Success, Try}
 
 /** Subclass are only meant to call [[testExtractAll]] and [[testRejectAll]] on
   *  the relevant directories. */
-abstract class ExtractionSuite extends AnyFunSpec with inox.ResourceUtils with InputUtils {
+abstract class ExtractionSuite extends AnyFunSpec with inox.ResourceUtils with InputUtils with Sharded {
 
   def options: Seq[inox.OptionValue[?]] = Seq()
 

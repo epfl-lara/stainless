@@ -12,7 +12,7 @@ import stainless.utils.YesNoOnly
 import java.io.File
 import java.nio.file.{Files, Paths}
 
-abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyFunSuite with InputUtils with Budgeted {
+abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyFunSuite with InputUtils with Budgeted with Sharded {
   import ast.SymbolIdentifier
 
   protected val defaultOptions = Seq(inox.optSelectedSolvers(Set("smt-z3")))

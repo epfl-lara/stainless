@@ -9,7 +9,7 @@ import java.io.File
 import scala.collection.concurrent.TrieMap
 
 // Essentially testing the tests
-class CheckFilesUtilsTest extends AnyFunSuite with Matchers {
+class CheckFilesUtilsTest extends AnyFunSuite with Matchers with Sharded {
   import CheckFilesUtils.*
 
   // See mkIden

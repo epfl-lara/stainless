@@ -70,6 +70,8 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
       (unit, file) <- lp.unitsWithFile
       if unit.isMain
       name = unit.id.name
+      // All the files are loaded, as benchmarks can use each other's definitions.
+      if Sharded.keeps(s"$dir/$name")
     } {
       test(s"$dir/$name", ctx => filter(ctx, s"$dir/$name")) { testCtx ?=>
         budgeted(s"$dir/$name", s"$dir/$name ${optionsString(testCtx.options)}".stripTrailing, testCtx.options) { extra =>

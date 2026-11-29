@@ -51,7 +51,8 @@ jobs:
         distribution: temurin
         java-version: 25
     - name: Setup java options
-      # See stainless-CI.yml
+      # The runners share one machine, with each other and with its users. Without
+      # -XX:ActiveProcessorCount, each JVM sizes its thread pools for all the processors of the machine.
       run: |
           PROCESSORS=$(( $(nproc) < 16 ? $(nproc) : 16 )) && \
           echo "JAVA_OPTS=$JAVA_OPTS -XX:ActiveProcessorCount=$PROCESSORS -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR" >> "$GITHUB_ENV" && \

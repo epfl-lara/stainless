@@ -14,7 +14,7 @@ import java.io.PrintWriter
 
 import Utils._
 
-class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted {
+class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted with Sharded {
   val validFiles = resourceFiles("genc/valid", _.endsWith(".scala"), false).map(_.getPath)
   val invalidFiles = resourceFiles("genc/invalid", _.endsWith(".scala"), false).map(_.getPath)
   val tailrecFiles = validFiles.filter(_.toLowerCase.contains("tailrec".toLowerCase)).map { path =>
@@ -30,6 +30,10 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
     if (Files.exists(Paths.get(checkFile))) Some(path -> checkFile) else None
   }
   val ctx = TestContext.empty
+
+  // The tests of a file share a shard, as they check the C code that its --genc test generates.
+  override protected def shardKey(testName: String): String =
+    raw"([^/ ]+)\.scala".r.findAllMatchIn(testName).toSeq.lastOption.fold(testName)(_.group(1))
 
   for (file <- invalidFiles) {
     val cFile = file.replace(".scala", ".c")
