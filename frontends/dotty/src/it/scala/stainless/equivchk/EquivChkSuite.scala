@@ -8,6 +8,7 @@ import extraction.xlang.{TreeSanitizer, trees as xt}
 import inox.{OptionValue, TestSilentReporter}
 import stainless.equivchk.EquivalenceCheckingReport.Status
 import stainless.extraction.utils.DebugSymbols
+import stainless.extraction.ExtractionSummary
 
 import java.io.File
 import scala.concurrent.Await
@@ -20,13 +21,18 @@ class EquivChkSuite extends ComponentTestSuite {
 
   override def configurations = super.configurations.map { seq =>
     Seq(
-      inox.optTimeout(4.seconds),
+      // The budget of the suite bounds its queries, and the timeout is only a backstop. A calibration run
+      // keeps a short one, as its generous limits would let the queries that are inconclusive run long.
+      inox.optTimeout(if (Calibration.enabled) 4.seconds else 30.seconds),
       termination.optInferMeasures(true),
       termination.optCheckMeasures(YesNoOnly.Yes),
     ) ++ seq
   }
 
   override protected def optionsString(options: inox.Options): String = ""
+
+  // Equivalence checking moves on to its next strategy when a verification condition is inconclusive
+  override protected def calibratedByOutcome: Boolean = true
 
   import EquivChkSuite._
 
@@ -38,7 +44,11 @@ class EquivChkSuite extends ComponentTestSuite {
       if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num }) {
         test(testName, _ => Ignore)(())
       } else {
-        test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=>
+        // The name of the benchmark in the budget of the suite and in its calibration
+        val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
+        test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, ctx0.options) { extra =>
+          // The options of the benchmark's configuration override the step of a calibration run, which
+          // overrides the budget. They are added in turn, as the first of two values of an option wins.
           val opts = Seq(
             optModels(conf.models.toSeq.sorted),
             optCompareFuns(conf.candidates.toSeq.sorted),
@@ -50,6 +60,7 @@ class EquivChkSuite extends ComponentTestSuite {
             conf.n.map(optN.apply).toSeq ++
             conf.initScore.map(optInitScore.apply).toSeq ++
             conf.maxPerm.map(optMaxPerm.apply).toSeq
+          for (_ <- 1 to Calibration.idShift) FreshIdentifier("shift")
           val ids = programSymbols.functions.keySet.toSeq
           val programSymbols2 = {
             if (conf.tests.isEmpty) programSymbols
@@ -60,12 +71,13 @@ class EquivChkSuite extends ComponentTestSuite {
             }
           }
           // Uncomment the `.copy(...)` to print equiv. chk. output
-          val ctx = ctx0.withOpts(opts*)//.copy(reporter = new inox.DefaultReporter(Set(DebugSectionEquivChk)))
+          val ctx = Seq(budgetOptions(name, ctx0.options), extra, opts).foldLeft(ctx0)(_.withOpts(_*))//.copy(reporter = new inox.DefaultReporter(Set(DebugSectionEquivChk)))
           given inox.Context = ctx
           val report = Await.result(component.run(extraction.pipeline).apply(ids, programSymbols2), Duration.Inf)
-          val got = extractResults(conf.candidates, report)
-          got shouldEqual conf.results
-        }
+          // What a calibration run records: the verification conditions of all the rounds
+          val checked = new VerificationReport(report.checked, ids.toSet, ExtractionSummary.NoSummary)
+          (ctx.options, Some(checked), extractResults(conf.candidates, report))
+        } { got => got shouldEqual conf.results } }
       }
     }
   }
