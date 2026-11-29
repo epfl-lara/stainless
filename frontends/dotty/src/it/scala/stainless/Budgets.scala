@@ -126,6 +126,19 @@ object Calibration:
    */
   val terminationLadder: Seq[Double] = Seq(0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 
+  /** The limits that a benchmark of a suite that is calibrated by outcome (see
+   *  [[Budgeted.calibratedByOutcome]]) is calibrated with, in turn, until its test passes. Each step
+   *  scales all the limits by the margins of `scripts/propose-budgets.py` (×2 on the resource limit and
+   *  the termination work, ×1.25 on the unroll bound), so that the margin of a budget over the step
+   *  that passed is about one step.
+   */
+  val outcomeLadder: Seq[Budgets.Limits] = (0 to 6).map { k =>
+    Budgets.Limits(
+      rlimit = Some(1 << k),
+      unrollBound = Some(math.ceil(4 * math.pow(1.25, k)).toInt),
+      terminationWork = Some(math.min(8.0, 0.25 * (1 << k))))
+  }
+
   /** Whether the benchmarks of a configuration with `options` run the termination checker. */
   def checksTermination(options: inox.Options): Boolean =
     options.findOptionOrDefault(termination.optCheckMeasures) != stainless.utils.YesNoOnly.No
@@ -172,10 +185,13 @@ object Calibration:
 
   /** Records what the benchmark `benchmark` of `suite` needed in its `report`, in the `configuration`
    *  of the suite, with all its `options`: the termination work `terminationWork` with which its test
-   *  passed, if it runs the termination checker, and its time in `seconds`.
+   *  passed, if it runs the termination checker, and its time in `seconds`. A benchmark that is
+   *  calibrated by outcome needs the limits `passed` of the step of [[outcomeLadder]] that it passed
+   *  with, rather than what its verification conditions used.
    */
   def record(suite: String, benchmark: String, configuration: inox.Options, options: inox.Options,
-             report: AbstractReport[?], terminationWork: Option[Double], seconds: Double): Unit =
+             report: AbstractReport[?], terminationWork: Option[Double], seconds: Double,
+             passed: Option[Budgets.Limits] = None): Unit =
     for dir <- directory do
       val records = verificationRecords(report)
       val counted = records.filterNot(_.status.isInconclusive)
@@ -183,9 +199,9 @@ object Calibration:
       val config = configurationKey(configuration)
       val usage = Usage(suite, benchmark, solver, config, idShift,
         conditions = records.size, inconclusive = records.size - counted.size,
-        resources = counted.flatMap(_.resourceUsage).maxOption,
-        unrollings = counted.flatMap(_.unrollings).maxOption,
-        terminationWork = terminationWork, seconds = seconds)
+        resources = passed.fold(counted.flatMap(_.resourceUsage).maxOption)(_.rlimit.map(_ * 1000000L)),
+        unrollings = passed.fold(counted.flatMap(_.unrollings).maxOption)(_.unrollBound),
+        terminationWork = passed.fold(terminationWork)(_.terminationWork), seconds = seconds)
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
       Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
@@ -210,6 +226,15 @@ trait Budgeted:
     val solver = Budgets.solverOf(options)
     if Calibration.enabled then Budgets.options(Calibration.generous, solver) ++ calibrationOptions
     else budget.flatMap(_.limits(name, solver)).toSeq.flatMap(Budgets.options(_, solver))
+
+  /** Whether a calibration run finds the limits of the verification conditions of a benchmark by its
+   *  outcome, as it does for the termination work: by running it with each step of
+   *  [[Calibration.outcomeLadder]] in turn, until its test passes. This suits the suites whose
+   *  benchmarks search with their verification conditions, such as equivalence checking, which moves
+   *  on to its next strategy when one is inconclusive: how much a condition may use then decides what
+   *  is found and how long the conditions that fail take, not only whether one is proved.
+   */
+  protected def calibratedByOutcome: Boolean = false
 
   /** Runs and checks the benchmark `name` of the suite, in its `configuration`, and records what it
    *  needed in a calibration run (see [[Calibration]]). `run` runs it with the given options added to
@@ -242,4 +267,19 @@ trait Budgeted:
       case work :: Nil => once(Some(work))
       case Nil => once(None)
 
-    if Calibration.enabled then climb(Calibration.terminationLadder.toList) else once(None)
+    def onStep(limits: Budgets.Limits): Unit =
+      val start = System.nanoTime
+      val (options, report, result) = run(Budgets.options(limits, Budgets.solverOf(configuration)))
+      check(result)
+      report.foreach(r => Calibration.record(budgetName, name, configuration, options, r,
+        limits.terminationWork, (System.nanoTime - start) / 1e9, passed = Some(limits)))
+
+    def climbByOutcome(steps: List[Budgets.Limits]): Unit = steps match
+      case limits :: (rest @ (_ :: _)) =>
+        if scala.util.Try(onStep(limits)).isFailure then climbByOutcome(rest)
+      case limits :: Nil => onStep(limits)
+      case Nil => once(None)
+
+    if !Calibration.enabled then once(None)
+    else if calibratedByOutcome then climbByOutcome(Calibration.outcomeLadder.toList)
+    else climb(Calibration.terminationLadder.toList)

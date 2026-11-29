@@ -31,6 +31,9 @@ class EquivChkSuite extends ComponentTestSuite {
 
   override protected def optionsString(options: inox.Options): String = ""
 
+  // Equivalence checking moves on to its next strategy when a verification condition is inconclusive
+  override protected def calibratedByOutcome: Boolean = true
+
   import EquivChkSuite._
 
   private val ignoredTests: List[(dir : String, variant : Option[Int])] = List(("boardgame", Some(1)), ("boardgame", Some(2)))
@@ -44,8 +47,9 @@ class EquivChkSuite extends ComponentTestSuite {
         // The name of the benchmark in the budget of the suite and in its calibration
         val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
         test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, ctx0.options) { extra =>
-          // The options of the benchmark's configuration override its budget
-          val opts = budgetOptions(name, ctx0.options) ++ extra ++ Seq(
+          // The options of the benchmark's configuration override the step of a calibration run, which
+          // overrides the budget. They are added in turn, as the first of two values of an option wins.
+          val opts = Seq(
             optModels(conf.models.toSeq.sorted),
             optCompareFuns(conf.candidates.toSeq.sorted),
             optSilent(true)) ++
@@ -67,7 +71,7 @@ class EquivChkSuite extends ComponentTestSuite {
             }
           }
           // Uncomment the `.copy(...)` to print equiv. chk. output
-          val ctx = ctx0.withOpts(opts*)//.copy(reporter = new inox.DefaultReporter(Set(DebugSectionEquivChk)))
+          val ctx = Seq(budgetOptions(name, ctx0.options), extra, opts).foldLeft(ctx0)(_.withOpts(_*))//.copy(reporter = new inox.DefaultReporter(Set(DebugSectionEquivChk)))
           given inox.Context = ctx
           val report = Await.result(component.run(extraction.pipeline).apply(ids, programSymbols2), Duration.Inf)
           // What a calibration run records: the verification conditions of all the rounds

@@ -1,9 +1,35 @@
 {
   "budgets": {
     "smt-z3": {
-      "rlimit": 4,
+      "rlimit": 2,
       "terminationWork": 0.5,
       "unrollBound": 13
+    }
+  },
+  "overrides": {
+    "equivalence/factorial": {
+      "smt-z3": {
+        "rlimit": 32,
+        "terminationWork": 8.0
+      }
+    },
+    "equivalence/isSorted": {
+      "smt-z3": {
+        "rlimit": 8,
+        "terminationWork": 2.0
+      }
+    },
+    "equivalence/maxHeapify": {
+      "smt-z3": {
+        "rlimit": 4,
+        "terminationWork": 1.0
+      }
+    },
+    "equivalence/unfoldingSorted": {
+      "smt-z3": {
+        "rlimit": 4,
+        "terminationWork": 1.0
+      }
     }
   }
 }
