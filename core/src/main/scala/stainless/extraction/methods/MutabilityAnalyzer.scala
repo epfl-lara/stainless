@@ -210,7 +210,7 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
           else if (cd.isAbstract) "Fields of abstract classes and traits cannot read their mutable state."
           else "Fields of mutable classes can only read their mutable state through constructor fields and previous fields."
         throw MethodsException(fd,
-          s"""|The initialiser of field ${fd.id.asString} cannot read the mutable state of ${cd.id.asString}.
+          s"""|The initialiser of field ${fd.id.asString} of ${cd.id.asString} may read mutable state.
               |$reason
               |Please make it a constructor parameter or a method instead.""".stripMargin
         )

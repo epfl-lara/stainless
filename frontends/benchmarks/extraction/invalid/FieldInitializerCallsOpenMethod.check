@@ -1,0 +1,5 @@
+[ Error  ] FieldInitializerCallsOpenMethod.scala:11:11: The initialiser of field n of O may read mutable state.
+[ Error  ] Fields of objects in mutable classes cannot read their mutable state.
+[ Error  ] Please make it a constructor parameter or a method instead.
+                 val n: BigInt = s.size
+                     ^
