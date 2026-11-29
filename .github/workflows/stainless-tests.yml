@@ -32,6 +32,9 @@ on:
       stainless-sha:
         description: The Stainless commit that was tested
         value: ${{ jobs.build.outputs.sha }}
+      stainless-tree:
+        description: The Git tree of the Stainless checkout
+        value: ${{ jobs.build.outputs.tree }}
 
 env:
   JAVA_OPTS: >-
@@ -48,6 +51,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
+      tree: ${{ steps.sha.outputs.tree }}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -56,7 +60,10 @@ jobs:
         ref: ${{ inputs.stainless-ref }}
         submodules: recursive
     - id: sha
-      run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      run: |
+        sha=$(git rev-parse HEAD)
+        tree=$(git rev-parse 'HEAD^{tree}')
+        printf 'sha=%s\ntree=%s\n' "$sha" "$tree" >> "$GITHUB_OUTPUT"
     - name: Download the Inox to test
       if: inputs.inox-artifact != ''
       uses: actions/download-artifact@v7
