@@ -14,7 +14,7 @@ import java.io.PrintWriter
 
 import Utils._
 
-class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted {
+class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted with Sharded {
   val validFiles = resourceFiles("genc/valid", _.endsWith(".scala"), false).map(_.getPath)
   val invalidFiles = resourceFiles("genc/invalid", _.endsWith(".scala"), false).map(_.getPath)
   val tailrecFiles = validFiles.filter(_.toLowerCase.contains("tailrec".toLowerCase)).map { path =>

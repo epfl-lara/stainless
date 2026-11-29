@@ -109,11 +109,13 @@ jobs:
   # The tests take about 30 minutes on a 4-core runner when run one suite at a
   # time, and 19 when run two at a time, so two shards make a run about 15
   # minutes long, build included. Their budgets bound the solvers' work rather
-  # than their time, so the tests can share the cores. The second shard runs
-  # every suite that the first doesn't name, so new suites are covered.
+  # than their time, so the tests can share the cores. -Dtest-shard splits the
+  # tests of every integration suite between the shards by the hash of their
+  # names (see Sharded.scala). The unit and sbt plugin tests, about 4 minutes,
+  # run in the last shard.
   tests:
     needs: build
-    name: ${{ matrix.shard.name }}
+    name: tests (shard ${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
     # A shard takes about 12 minutes. Without this limit, a test that hangs
     # keeps a runner busy until GitHub cancels the job, after 6 hours.
@@ -121,11 +123,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          - name: VerificationSuite, LibrarySuite
-            suites: stainless.verification.VerificationSuite stainless.LibrarySuite
-          - name: Other integration tests, unit tests, sbt plugin
-            suites: '* -stainless.verification.VerificationSuite -stainless.LibrarySuite'
+        include:
+          - shard: 1
+          - shard: 2
             then: test scripted
     steps:
     - name: Download the build
@@ -150,7 +150,7 @@ jobs:
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Run tests
-      run: sbt -batch -Dtest-parallelism=2 -Dtestcase-parallelism=5 "it:testOnly ${{ matrix.shard.suites }}" ${{ matrix.shard.then }}
+      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}

@@ -34,7 +34,7 @@ import scala.jdk.CollectionConverters.*
   *    `testN` functions are called directly, the `checksN` functions must not fail, and `main` (if any)
   *    must print the same output as the C program.
   */
-class UnsignedSemanticsSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted {
+class UnsignedSemanticsSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with Matchers with Budgeted with Sharded {
   import UnsignedSemanticsSuite.*
 
   private val benchmarks = resourceFiles("unsigned", _.endsWith(".scala"), false).map(_.getPath).sorted
