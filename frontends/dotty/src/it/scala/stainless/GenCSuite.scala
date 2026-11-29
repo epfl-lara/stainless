@@ -31,6 +31,10 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
   }
   val ctx = TestContext.empty
 
+  // The tests of a file share a shard, as they check the C code that its --genc test generates.
+  override protected def shardKey(testName: String): String =
+    raw"([^/ ]+)\.scala".r.findAllMatchIn(testName).toSeq.lastOption.fold(testName)(_.group(1))
+
   for (file <- invalidFiles) {
     val cFile = file.replace(".scala", ".c")
     val outFile = file.replace(".scala", ".out")

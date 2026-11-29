@@ -1,6 +1,6 @@
 package stainless
 
-import org.scalatest.Suite
+import org.scalatest.{Args, Status, Suite, SucceededStatus}
 import scala.util.hashing.MurmurHash3
 
 /** Runs a share of the tests of a suite, to split the integration tests between CI jobs.
@@ -15,7 +15,13 @@ import scala.util.hashing.MurmurHash3
   * definitions.
   */
 trait Sharded extends Suite {
-  override def testNames: Set[String] = super.testNames.filter(name => Sharded.keeps(s"$suiteName :: $name"))
+  /** The key of a test, which the tests that depend on each other must share. */
+  protected def shardKey(testName: String): String = testName
+
+  // Filtering testNames has no effect: ScalaTest runs the tests it registered.
+  abstract override protected def runTest(testName: String, args: Args): Status =
+    if (Sharded.keeps(s"$suiteName :: ${shardKey(testName)}")) super.runTest(testName, args)
+    else SucceededStatus
 }
 
 object Sharded {
