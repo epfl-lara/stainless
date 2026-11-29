@@ -50,29 +50,27 @@ abstract class AbstractLibrarySuite(opts: Seq[inox.OptionValue[?]]) extends AnyF
   */
 
   test("Stainless library extraction and verification") {
-    val ctx: inox.Context = stainless.TestContext(options ++ budgetOptions("library", options))
-    import ctx.{reporter, given}
-    import verification.VerificationComponent
-    val libProgram = loadLibrary()
+    budgeted("library", options) { extra =>
+      val ctx: inox.Context = stainless.TestContext(options ++ budgetOptions("library", options) ++ extra)
+      import ctx.{reporter, given}
+      import verification.VerificationComponent
+      val libProgram = loadLibrary()
 
-    val run = VerificationComponent.run(extraction.pipeline)
-    val (exSymbols, exSummary) = run.extract(libProgram.symbols)
-    val exProgram = inox.Program(run.trees)(exSymbols)
-    // Note: if we have an error, an exception would have been thrown
-    assert(reporter.errorCount == 0, "Verification extraction had errors")
+      val run = VerificationComponent.run(extraction.pipeline)
+      val exProgram = inox.Program(run.trees)(run.extract(libProgram.symbols)._1)
+      // Note: if we have an error, an exception would have been thrown
+      assert(reporter.errorCount == 0, "Verification extraction had errors")
 
-    val funs = exProgram.symbols.functions.values.filter(keep(exProgram.trees)).map(_.id).toSeq
-    val analysis = Await.result(run.execute(funs, exProgram.symbols, ExtractionSummary.NoSummary), Duration.Inf)
-    val report = analysis.toReport
-    Calibration.record(budgetName, "library", options, ctx.options, report, exSummary)
-    val invalids = analysis.vrs.filter(_._2.isInvalid)
-    val inconcls = analysis.vrs.filter(_._2.isInconclusive)
-    lazy val errMsg = {
-      val errs = prettyInvalidVCs(analysis)
-      val header = s"Library verification failed. Only ${report.totalValid} valid out of ${report.totalConditions}"
-      (header +: errs).mkString("\n")
-    }
-    assert(report.totalConditions == report.totalValid, errMsg)
+      val funs = exProgram.symbols.functions.values.filter(keep(exProgram.trees)).map(_.id).toSeq
+      val analysis = Await.result(run.execute(funs, exProgram.symbols, ExtractionSummary.NoSummary), Duration.Inf)
+      val report = analysis.toReport
+      lazy val errMsg = {
+        val errs = prettyInvalidVCs(analysis)
+        val header = s"Library verification failed. Only ${report.totalValid} valid out of ${report.totalConditions}"
+        (header +: errs).mkString("\n")
+      }
+      (ctx.options, Some(report), () => assert(report.totalConditions == report.totalValid, errMsg))
+    }(_())
   }
 
   final def loadLibrary()(using inox.Context): Program { val trees: xlang.trees.type } = {

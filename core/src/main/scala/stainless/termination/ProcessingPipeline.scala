@@ -45,27 +45,6 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
 
   def interrupt(): Unit = { _interrupted = true }
 
-  // What the queries that answered within their limits needed, see `takeQueryUsage`
-  private var queryUsage: inox.solvers.ResourceUsage = inox.solvers.ResourceUsage.empty
-
-  /** Records what the query of `solver` needed, unless it was stopped by its resource limit or its
-    * unroll bound: such a query needs more than its limits, and its answer doesn't depend on them.
-    * Only the largest check and the most unrollings are kept, which are what the limits bound. */
-  private[termination] def recordQuery(solver: inox.solvers.AbstractSolver): Unit =
-    if (!solver.resourceLimitReached && !solver.unrollBoundReached) {
-      val usage = solver.resourceUsage
-      synchronized {
-        val all = queryUsage ++ usage
-        queryUsage = inox.solvers.ResourceUsage(all.usage.toSeq, all.unrollings.toSeq)
-      }
-    }
-
-  override def takeQueryUsage(): inox.solvers.ResourceUsage = synchronized {
-    val usage = queryUsage
-    queryUsage = inox.solvers.ResourceUsage.empty
-    usage
-  }
-
   sealed abstract class Result(funDef: FunDef)
   case class Cleared(funDef: FunDef, measure: Option[Expr], lemmas: InductiveLemmas) extends Result(funDef)
   case class Broken(funDef: FunDef, reason: NonTerminating) extends Result(funDef)
