@@ -29,7 +29,10 @@ import inox.solvers.unrolling.optUnrollBound
  *  `rlimit` is the resource limit of each check, in millions of units (`--z3-rlimit`,
  *  `--cvc5-rlimit`), `unrollBound` the unroll bound of each verification condition
  *  (`--unroll-bound`), and `terminationWork` scales the limits of the queries of the termination
- *  checker (`--termination-work`). The timeout of the suite stays as a backstop.
+ *  checker (`--termination-work`). `partialEvalWork` scales those of the partial evaluator
+ *  (`--partial-eval-work`); no suite sets it, as the default work of 1.0 gives the queries of the
+ *  benchmarks that partially evaluate calls about 100 times what they need. The timeout of the suite
+ *  stays as a backstop.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
  *  `scripts/propose-budgets.py`).
@@ -41,10 +44,12 @@ object Budgets:
    */
   val maxOverrides: Int = 5
 
-  case class Limits(rlimit: Option[Int] = None, unrollBound: Option[Int] = None, terminationWork: Option[Double] = None):
+  case class Limits(rlimit: Option[Int] = None, unrollBound: Option[Int] = None, terminationWork: Option[Double] = None,
+                    partialEvalWork: Option[Double] = None):
     /** These limits, with those of `other` where these have none. */
     def orElse(other: Limits): Limits =
-      Limits(rlimit.orElse(other.rlimit), unrollBound.orElse(other.unrollBound), terminationWork.orElse(other.terminationWork))
+      Limits(rlimit.orElse(other.rlimit), unrollBound.orElse(other.unrollBound), terminationWork.orElse(other.terminationWork),
+        partialEvalWork.orElse(other.partialEvalWork))
 
   case class Budget(budgets: Map[String, Limits], overrides: Map[String, Map[String, Limits]] = Map.empty):
     /** The limits of the benchmark `name` (such as `verification/valid/Countable`) with `solver`. */
@@ -87,7 +92,8 @@ object Budgets:
     }
     rlimit ++
       limits.unrollBound.map(optUnrollBound(_)) ++
-      limits.terminationWork.map(termination.optTerminationWork(_))
+      limits.terminationWork.map(termination.optTerminationWork(_)) ++
+      limits.partialEvalWork.map(verification.optPartialEvalWork(_))
 
 /** The calibration run of the suites, which records what each benchmark needs instead of bounding it by
  *  the budget of its suite.

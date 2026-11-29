@@ -24,14 +24,30 @@ trait SimplifierWithSolver extends inox.transformers.SimplifierWithPC { self =>
     val symbols: self.symbols.type
   } = inox.Program(trees)(symbols)
 
-  protected lazy val solver =
-    semantics.getSemantics(program)
-      .getSolver(using context.withOpts(optCheckModels(false)))
-      .withTimeout(150.millis)
-      .toAPI
-      .asInstanceOf[inox.solvers.SimpleSolverAPI {
-        val program: self.program.type
-      }]
+  /** The solver that decides the conditions of the paths. With a resource limit for each solver
+    * (`--z3-rlimit`, `--cvc5-rlimit`), a query is bounded by the resource limits and the unrolling
+    * bound of `--partial-eval-work` (see [[verification.PartialEvalWork]]), which don't depend on the load of the machine. They replace
+    * those of the verification conditions, so that what the simplifier proves, and thus the
+    * conditions that it produces, don't depend on them. The timeout (`--timeout`) then only bounds
+    * the time outside of the solver. Otherwise, a query gets 150 ms. */
+  protected lazy val solver = {
+    val (timeout, limits) =
+      if (termination.SolverProvider.resourceLimited(context.options)) {
+        (context.options.findOption(inox.optTimeout), SimplifierWithSolver.limits(context.options))
+      } else {
+        (Some(150.millis), Seq())
+      }
+
+    val factory = semantics.getSemantics(program)
+      .getSolver(using context.withOpts(optCheckModels(false) +: limits*))
+    val api = timeout match {
+      case Some(to) => factory.withTimeout(to).toAPI
+      case None => factory.toAPI
+    }
+    api.asInstanceOf[inox.solvers.SimpleSolverAPI {
+      val program: self.program.type
+    }]
+  }
 
   class Env private (val path: Path) extends PathLike[Env] with SolvingPath {
     override def implies(cond: Expr): Boolean = {
@@ -70,3 +86,20 @@ trait SimplifierWithSolver extends inox.transformers.SimplifierWithPC { self =>
   override def initEnv = Env.empty
 }
 
+object SimplifierWithSolver {
+  /** The options that bound each query of the simplifier when each solver has a resource limit, by
+    * the work of `--partial-eval-work`: they replace the resource limits and the unroll bound of the
+    * verification conditions. */
+  def limits(options: inox.Options): Seq[inox.OptionValue[?]] = {
+    import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    import verification.{optPartialEvalWork, PartialEvalWork}
+    val work = options.findOptionOrDefault(optPartialEvalWork)
+    def replace(opt: inox.IntOptionDef, rlimit: Int) =
+      opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
+    Seq(
+      inox.solvers.unrolling.optUnrollBound(PartialEvalWork.unrollBound(work)),
+      replace(optZ3Rlimit, PartialEvalWork.z3Rlimit(work)),
+      replace(optCVC5Rlimit, PartialEvalWork.cvc5Rlimit(work))
+    )
+  }
+}
