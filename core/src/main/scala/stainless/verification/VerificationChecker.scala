@@ -17,6 +17,7 @@ object optSilent extends inox.FlagOptionDef("silent-verification", false)
 object optFailEarly extends inox.FlagOptionDef("fail-early", false)
 object optFailInvalid extends inox.FlagOptionDef("fail-invalid", false)
 object optVCCache extends inox.FlagOptionDef("vc-cache", true)
+object optRecheckUnknownVCs extends inox.FlagOptionDef("recheck-unknown-vcs", false)
 object optSimplifier extends inox.OptionDef[SimplifierKind] {
   override val name: String = "simplifier"
 
