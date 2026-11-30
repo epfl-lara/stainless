@@ -39,7 +39,7 @@ class VerificationCacheSuite extends AnyFunSpec with InputUtils {
   describe("the VC cache") {
     it("does not take a satisfiable precondition for a valid VC") {
       val cacheDir = Files.createTempDirectory("stainless-vc-cache").toFile
-      val withSatPrecond = verify(cacheDir, optSatPrecond(true))
+      val withSatPrecond = verify(cacheDir, optSatPrecond(SatPrecondMode.All))
       assert(withSatPrecond(VCKind.SATPrecondCheck).status == VCStatus.Valid)
       assert(withSatPrecond(VCKind.DivisionByZero).isInvalid)
       // Also in another run, which reads the cache written by the first one
