@@ -54,7 +54,7 @@ object VerificationReport {
     derivedFrom: Identifier, smtId: Option[Int],
     // What each check of the solver spent, in the units of its resource limit (z3 and cvc5 only)
     resources: Seq[Long] = Seq.empty,
-    // What the solver spent, as its resource limit counts it (`--z3-rlimit`, `--cvc5-rlimit`, in
+    // What the solver spent, as its resource limit counts it (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`, in
     // units rather than millions): the largest check
     resourceUsage: Option[Long] = None,
     // The unrollings that the solver performed, as `--unroll-bound` counts them (unrolling solvers only)

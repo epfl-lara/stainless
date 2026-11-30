@@ -54,7 +54,7 @@ class EquivChkSuite extends ComponentTestSuite {
             optCompareFuns(conf.candidates.toSeq.sorted),
             optSilent(true)) ++
             conf.timeout.map(inox.optTimeout.apply) ++
-            conf.z3Rlimit.map(inox.solvers.smtlib.optZ3Rlimit.apply) ++
+            conf.z3Rlimit.map(r => inox.solvers.smtlib.optZ3Rlimit(r)) ++
             conf.unrollBound.map(inox.solvers.unrolling.optUnrollBound.apply) ++
             conf.norm.map(optNorm.apply).toSeq ++
             conf.n.map(optN.apply).toSeq ++

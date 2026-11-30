@@ -49,7 +49,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     verification.optSilent -> Description(Verification, "Do not print any message when a verification condition fails due to invalidity or timeout"),
     verification.optFailEarly -> Description(Verification, "Halt verification as soon as a check fails (invalid or unknown)"),
     verification.optFailInvalid -> Description(Verification, "Halt verification as soon as a check is invalid"),
-    verification.optPartialEvalWork -> Description(Verification, "Scale how much work each of the partial evaluator's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc5-rlimit): 1.0 is 1 million resource units per check for z3 and cvc5, and 8 unrollings, which replace\nthose limits and --unroll-bound for these queries, which otherwise get 150 ms each"),
+    verification.optPartialEvalWork -> Description(Verification, "Scale how much work each of the partial evaluator's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit): 1.0 is 1 million resource units per check for z3, cvc4 and cvc5, and 8 unrollings, which replace\nthose limits and --unroll-bound for these queries, which otherwise get 150 ms each"),
     verification.optVCCache -> Description(Verification, "Enable caching of verification conditions"),
     verification.optRecheckUnknownVCs -> Description(Verification, "Empty the cache of the VCs found unknown, or that timed out, so that they are checked again"),
     verification.optCoq -> Description(Verification, "Transform the program into a Coq program, and let Coq generate subgoals automatically"),
@@ -66,7 +66,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
       "  bland (experimental) : Common simplification logic to OL and OCBSL, but without any boolean algebra flavor"),
     termination.optCheckMeasures -> Description(Termination, "Check that measures are valid (both inferred and user-defined)"),
     termination.optInferMeasures -> Description(Termination, "Automatically infer measures for recursive functions"),
-    termination.optTerminationWork -> Description(Termination, "Scale how much work each of the termination checker's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc5-rlimit): 1.0 is 5 million resource units per check for z3, 1 million for cvc5, and 8 unrollings, which\nreplace those limits and --unroll-bound for these queries, and the small part of the timeout that each query gets otherwise"),
+    termination.optTerminationWork -> Description(Termination, "Scale how much work each of the termination checker's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit): 1.0 is 5 million resource units per check for z3, 1 million for cvc4 and cvc5, and 8 unrollings, which\nreplace those limits and --unroll-bound for these queries, and the small part of the timeout that each query gets otherwise"),
     inox.optTimeout -> Description(General, "Set a timeout n (in sec) such that\n" +
       "  - verification: each proof attempt takes at most n seconds\n" +
       "  - termination: each solver call takes at most n / 100 seconds"),

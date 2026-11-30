@@ -1,5 +1,9 @@
 {
   "budgets": {
+    "smt-cvc4": {
+      "rlimit": 1,
+      "unrollBound": 3
+    },
     "smt-cvc5": {
       "rlimit": 1,
       "unrollBound": 3
@@ -11,21 +15,33 @@
   },
   "overrides": {
     "verification/unchecked-invalid/Berardi2": {
+      "smt-cvc4": {
+        "unrollBound": 12
+      },
       "smt-cvc5": {
         "unrollBound": 12
       }
     },
     "verification/unchecked-invalid/BinarySearchTreeQuant": {
+      "smt-cvc4": {
+        "unrollBound": 5
+      },
       "smt-cvc5": {
         "unrollBound": 5
       }
     },
     "verification/unchecked-invalid/Countable2": {
+      "smt-cvc4": {
+        "unrollBound": 5
+      },
       "smt-cvc5": {
         "unrollBound": 5
       }
     },
     "verification/unchecked-invalid/MakeFalse": {
+      "smt-cvc4": {
+        "unrollBound": 7
+      },
       "smt-cvc5": {
         "unrollBound": 7
       }
