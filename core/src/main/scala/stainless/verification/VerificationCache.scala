@@ -43,7 +43,16 @@ trait VerificationCache extends VerificationChecker { self =>
 
   private val binaryCacheFlag = context.options.findOptionOrDefault(utils.Caches.optBinaryCache)
 
-  override def checkVC(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) = {
+  override def checkVC(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) =
+    // A precondition satisfiability check is valid when its condition is *not* valid (see
+    // VerificationChecker.checkVC), yet it is built with `satisfiability = false`, so its key would be
+    // that of the validity check of the same condition, whose result is the opposite: with
+    // --sat-precond, the satisfiable precondition of `def f(x: BigInt) = x / 0` made the division by
+    // zero valid. These checks are therefore never cached.
+    if (vc.kind == VCKind.SATPrecondCheck) super.checkVC(vc, origVC, sf)
+    else checkVCWithCache(vc, origVC, sf)
+
+  private def checkVCWithCache(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) = {
     reporter.debug(s" - Checking cache: '${vc.kind}' VC for ${vc.fid} @${vc.getPos}...")(using DebugSectionVerification)
 
     // NOTE This algorithm is not 100% perfect: it is possible that two equivalent VCs in
