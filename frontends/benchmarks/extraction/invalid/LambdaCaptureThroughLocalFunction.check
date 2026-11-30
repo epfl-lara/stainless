@@ -1,0 +1,3 @@
+[ Error  ] LambdaCaptureThroughLocalFunction.scala:9:5: This lambda reads the var field v of c, and may outlive mk (as its result, or stored into a mutable object): it would not see the later mutations of c. Such a lambda can only read the val fields of immutable type of the mutable objects it captures.
+               (u: Unit) => g(u)
+               ^^^^^^^^^^^^^^^^^

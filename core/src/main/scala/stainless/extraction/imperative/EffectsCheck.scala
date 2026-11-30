@@ -135,12 +135,22 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
       case _ => Set.empty
     }(body.getOrElse(UnitLiteral()))
 
+    // The local functions that `e` calls, transitively
+    def calledLocals(e: Expr, seen: Set[Identifier] = Set.empty): Seq[FunAbstraction] = {
+      val calls = exprOps.collect[Identifier] { case ApplyLetRec(id, _, _, _, _) => Set(id) case _ => Set.empty }(e) -- seen
+      calls.toSeq.map(analysis.local).flatMap(fun => fun +: calledLocals(fun.fullBody, seen ++ calls))
+    }
+    
     def check(e: Expr): Unit = e match {
       case _ if ignored.exists(_ eq e) =>
       case l @ Lambda(lambdaParams, lambdaBody) =>
-        val lambdaCaptured = exprOps.variablesOf(lambdaBody) -- lambdaParams.map(_.toVariable)
+        // The lambda also reads what the local functions it calls capture
+        val locals = calledLocals(lambdaBody)
+        val bodies = lambdaBody +: locals.map(_.fullBody)
+        val lambdaCaptured = exprOps.variablesOf(lambdaBody) -- lambdaParams.map(_.toVariable) ++
+          locals.flatMap(fun => exprOps.variablesOf(fun.fullBody) -- fun.params.map(_.toVariable))
         lambdaCaptured.toSeq.sortBy(_.id.name).filter(v => isMutableType(v.tpe)).foreach { v =>
-          readsOfMutableState(lambdaBody, v).headOption.foreach { read =>
+          bodies.flatMap(readsOfMutableState(_, v)).headOption.foreach { read =>
             throw ImperativeEliminationException(l,
               s"This lambda reads $read, and may outlive ${fd.id.asString} (as its result, or stored into a " +
               s"mutable object): it would not see the later mutations of ${v.id.asString}. Such a lambda can only " +
