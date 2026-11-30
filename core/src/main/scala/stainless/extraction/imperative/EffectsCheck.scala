@@ -100,6 +100,89 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
     }
   }
 
+  /** Rejects a lambda that reads the mutable state of a variable it captures, when the lambda may
+   *  outlive `fd`, through its result or by being stored into a mutable object reachable from its
+   *  parameters or captured variables.
+   *
+   *  After imperative elimination, a lambda holds the values of its captured variables when it is
+   *  created. A later mutation of a captured object creates a new value, which the lambda doesn't
+   *  see. `AssignmentRewrite` rejects the lambdas whose captured variables are mutated later in the
+   *  function that creates them (see `ensureLambdaCaptures`), but not those that leave it: a method
+   *  `def f(): BigInt => BigInt = x => m`, with `m` a `var` field, would always see the value of
+   *  `m` when `f` was called.
+   *
+   *  Reading a `val` field of immutable type is fine: its value is the same in every state of the
+   *  object. Lambdas in local functions are checked with the local functions, and postconditions and
+   *  other specifications, which have no effects and are booleans, can't let a lambda escape.
+   */
+  private def ensureNoEscapingStaleCapture(fd: FunAbstraction)(using analysis: TransformerContext): Unit = {
+    import analysis.symbols.{isMutableType, canContainFunction, given}
+
+    val params = fd.params.map(_.toVariable).toSet
+    val captured = exprOps.variablesOf(fd.fullBody) -- params
+    val mayEscape = canContainFunction(fd.returnType) ||
+      (params ++ captured).exists(v => isMutableType(v.tpe) && canContainFunction(v.tpe))
+    if (!mayEscape) return
+
+    // The specifications of `fd` (its pre- and postconditions) are left out
+    val (_, body) = exprOps.deconstructSpecs(fd.fullBody)
+    val ignored = exprOps.collect[Expr] {
+      case LetRec(fds, _) => fds.map(_.fullBody).toSet
+      case Assert(pred, _, _) => Set(pred)
+      case Forall(_, pred) => Set(pred)
+      case While(_, _, invariant, weakInvariant, _) => (invariant.toSet ++ weakInvariant)
+      case Decreases(measure, _) => Set(measure)
+      case _ => Set.empty
+    }(body.getOrElse(UnitLiteral()))
+
+    // The local functions that `e` calls, transitively
+    def calledLocals(e: Expr, seen: Set[Identifier] = Set.empty): Seq[FunAbstraction] = {
+      val calls = exprOps.collect[Identifier] { case ApplyLetRec(id, _, _, _, _) => Set(id) case _ => Set.empty }(e) -- seen
+      calls.toSeq.map(analysis.local).flatMap(fun => fun +: calledLocals(fun.fullBody, seen ++ calls))
+    }
+    
+    def check(e: Expr): Unit = e match {
+      case _ if ignored.exists(_ eq e) =>
+      case l @ Lambda(lambdaParams, lambdaBody) =>
+        // The lambda also reads what the local functions it calls capture
+        val locals = calledLocals(lambdaBody)
+        val bodies = lambdaBody +: locals.map(_.fullBody)
+        val lambdaCaptured = exprOps.variablesOf(lambdaBody) -- lambdaParams.map(_.toVariable) ++
+          locals.flatMap(fun => exprOps.variablesOf(fun.fullBody) -- fun.params.map(_.toVariable))
+        lambdaCaptured.toSeq.sortBy(_.id.name).filter(v => isMutableType(v.tpe)).foreach { v =>
+          bodies.flatMap(readsOfMutableState(_, v)).headOption.foreach { read =>
+            throw ImperativeEliminationException(l,
+              s"This lambda reads $read, and may outlive ${fd.id.asString} (as its result, or stored into a " +
+              s"mutable object): it would not see the later mutations of ${v.id.asString}. Such a lambda can only " +
+              s"read the val fields of immutable type of the mutable objects it captures.")
+          }
+        }
+        check(lambdaBody)
+      case Operator(es, _) => es.foreach(check)
+    }
+
+    body.foreach(check)
+  }
+
+  /** How `body` reads the mutable state of `v`, in order: its `var` fields, its fields of mutable
+   *  type, or `v` as a whole (e.g. passed to a function). Reads of its `val` fields of immutable type,
+   *  the same in every state of `v`, are not returned. */
+  private def readsOfMutableState(body: Expr, v: Variable)(using analysis: TransformerContext): Seq[String] = {
+    import analysis.symbols.{isMutableType, given}
+    def rec(e: Expr): Seq[String] = e match {
+      case cs @ ClassSelector(`v`, id) =>
+        cs.field match {
+          case Some(f) if f.flags.contains(IsVar) => Seq(s"the var field ${id.asString} of ${v.id.asString}")
+          case Some(f) if isMutableType(f.tpe) => Seq(s"the field ${id.asString} of mutable type of ${v.id.asString}")
+          case Some(_) => Seq.empty
+          case None => Seq(s"the field ${id.asString} of ${v.id.asString}")
+        }
+      case `v` => Seq(s"${v.id.asString} as a whole (e.g. passed to a function, or as a receiver), of mutable type")
+      case Operator(es, _) => es.flatMap(rec)
+    }
+    rec(body)
+  }
+
   private def ensureFunction(fd: FunAbstraction)(using analysis: TransformerContext): Unit = {
     import analysis._
     import analysis.symbols.{isMutableType, given}
@@ -285,6 +368,8 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
 
       case _ =>
     }(fd.fullBody)
+
+    ensureNoEscapingStaleCapture(fd)
 
     def resolveCallsToImpure(fd: FunAbstraction): Seq[(Identifier, Set[Variable])] =
       exprOps.collect {
