@@ -54,10 +54,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
 
     def descendants(using s: Symbols): Seq[ClassDef] = s.descendantsOf(id)
 
-    def typeMembers(using s: Symbols): Seq[SymbolIdentifier] =
-      s.typeDefs.values
-        .filter(_.flags contains IsTypeMemberOf(id))
-        .map(_.id.asInstanceOf[SymbolIdentifier]).toSeq
+    def typeMembers(using s: Symbols): Seq[SymbolIdentifier] = s.typeMembersOf(id)
 
     def typeArgs = tparams map (_.tp)
 
@@ -212,6 +209,14 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
         .orderedGroupMap(_._1)(_._2)
 
     private[oo] def childrenOf(id: Identifier): Seq[ClassDef] = childrenMap.getOrElse(id, Seq.empty)
+
+    // The type members of each class, in the order of `typeDefs`, see `ClassDef.typeMembers`
+    private lazy val typeMembersMap: Map[Identifier, Seq[SymbolIdentifier]] =
+      typeDefs.values.toSeq
+        .flatMap(td => td.flags.collect { case IsTypeMemberOf(id) => id -> td.id.asInstanceOf[SymbolIdentifier] })
+        .orderedGroupMap(_._1)(_._2)
+
+    private[oo] def typeMembersOf(id: Identifier): Seq[SymbolIdentifier] = typeMembersMap.getOrElse(id, Seq.empty)
 
     private val descendantsCache = new scala.collection.concurrent.TrieMap[Identifier, Seq[ClassDef]]  // scalafix:ok NoHashCollections; lookups only
 
