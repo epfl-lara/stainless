@@ -24,13 +24,15 @@ object StainlessPlugin {
   val EnableGhostEliminationOptionName = "ghost-elim:"
   val TimeoutOptionName                = "timeout:"
   val FunctionsOptionName              = "functions:"
+  val ConfigurationFileName            = "config-file:"
 }
 
 case class PluginOptions(
   enableVerification: Boolean,
   enableGhostElimination: Boolean,
   timeout: Option[Double],
-  functions: Seq[String]
+  functions: Seq[String],
+  configFile: Option[stainless.OptionOrDefault[java.io.File]],
 )
 
 class StainlessPlugin extends StandardPlugin {
@@ -43,7 +45,7 @@ class StainlessPlugin extends StandardPlugin {
     val pluginOpts = parseOptions(options)
     List(
       if (pluginOpts.enableVerification)
-        Some(new ExtractionAndVerification(pluginOpts.timeout, pluginOpts.functions))
+        Some(new ExtractionAndVerification(pluginOpts.timeout, pluginOpts.functions, pluginOpts.configFile))
       else None,
       if (pluginOpts.enableGhostElimination)
         Some(new GhostAccessRewriter(if (pluginOpts.enableVerification) "stainless" else Pickler.name))
@@ -68,6 +70,7 @@ class StainlessPlugin extends StandardPlugin {
     var enableGhostElimination = false
     var timeout: Option[Double] = None
     var functions: Seq[String] = Seq.empty
+    var configFile: Option[stainless.OptionOrDefault[java.io.File]] = None
 
     for (option <- options) {
       if (option.startsWith(EnableVerificationOptionName)) {
@@ -94,12 +97,20 @@ class StainlessPlugin extends StandardPlugin {
           functions = names
         }
       }
+      else if (option.startsWith(ConfigurationFileName)) {
+        val value = option.substring(ConfigurationFileName.length)
+        // val parsed = stainless.optConfigFile.parser(value).getOrElse {
+        //   throw new IllegalArgumentException(s"Invalid value for plugin option 'config-file': $value")
+        // }
+        configFile = stainless.optConfigFile.parser(value) //Some(parsed)
+      }
     }
     PluginOptions(
       enableVerification = enableVerification,
       enableGhostElimination = enableGhostElimination,
       timeout = timeout,
-      functions = functions
+      functions = functions,
+      configFile = configFile
       )
   }
 
@@ -115,7 +126,11 @@ class StainlessPlugin extends StandardPlugin {
     val value = str.split(";", -1).toSeq.map(_.trim).filter(_.nonEmpty).mkString(",")
     stainless.optFunctions.parser(value)
 
-  private class ExtractionAndVerification(timeout: Option[Double], functions: Seq[String]) extends PluginPhase {
+  private class ExtractionAndVerification(
+    timeout: Option[Double],
+    functions: Seq[String],
+    configFile: Option[stainless.OptionOrDefault[java.io.File]],
+  ) extends PluginPhase {
     override val phaseName = "stainless"
     override val runsAfter = Set(Pickler.name)
     override val runsBefore = Set(FirstTransform.name)
@@ -139,7 +154,9 @@ class StainlessPlugin extends StandardPlugin {
         }
       }
       val inoxCtx = {
-        val base = mainHelper.getConfigContext(inox.Options.empty)(using new stainless.PlainTextReporter(Set.empty))
+        // --config-file:FILE
+        val configFileOptions = configFile.toSeq.map(stainless.optConfigFile(_)) //Would rather expicitly use Options.empty instead of Seq()
+        val base = mainHelper.getConfigContext(inox.Options(configFileOptions))(using new stainless.PlainTextReporter(Set.empty))
         val adapter = new ReporterAdapter(base.reporter.debugSections)
         // --timeout:t
         val timeoutOptions = timeout.toSeq.map(inox.optTimeout(_))
