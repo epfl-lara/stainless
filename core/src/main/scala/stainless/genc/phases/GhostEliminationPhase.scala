@@ -27,8 +27,13 @@ class GhostElimination(override val s: tt.type, // to use `isExported` from `gen
     case _ => false
   }
 
+  /** Whether `flag` is kept in the generated symbols. Flags that only matter for verification are
+   *  dropped. In particular, the call of a `RequireWitness` is never evaluated: it may use ghost
+   *  functions, and the definitions it refers to must not be compiled to C.
+   */
   private def keepFlag(flag: s.Flag): Boolean =
     !flag.isInstanceOf[s.HasADTInvariant] &&
+    !flag.isInstanceOf[s.RequireWitness] &&
     flag != s.IsInvariant &&
     flag != s.InlineInvariant
 
