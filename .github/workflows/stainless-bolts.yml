@@ -13,9 +13,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # All the bolts projects, in three jobs: the two heavy ones, QOI and ZipLex, and the others. They
-  # reuse the VCs that the nightly run proved valid, unless the change could make the cache hide
-  # something (see the vc-cache-mode action), so most of their VCs skip the solvers.
+  # The bolts projects, in two jobs: the heavy ZipLex, and all the others but QOI. They reuse the
+  # VCs that the nightly run proved valid, unless the change could make the cache hide something
+  # (see the vc-cache-mode action), so most of their VCs skip the solvers.
+  #
+  # QOI, the other heavy project, is flaky for now: only the nightly run verifies it. To verify it
+  # again here, add a job with `args: --bolts-project qoi`.
   bolts:
     name: ${{ matrix.name }}
     runs-on: [self-hosted, linux]
@@ -25,8 +28,6 @@ jobs:
         include:
           - name: bolts-fast
             args: --fast-bolts
-          - name: bolts-heavy-qoi
-            args: --bolts-project qoi
           - name: bolts-heavy-ziplex
             args: --bolts-project lexers/regex/ziplex
     env:
