@@ -6,7 +6,6 @@ package imperative
 
 import inox.collections.*
 
-
 trait AssignmentRewrites extends HeapApproximationAnalyses {
   import s._
 
@@ -32,243 +31,14 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     }
   }
 
-  /** Binds to fresh variables the arguments, receivers and indices that the refreshes need to name. */
-  def normalizeBody(body: Expr)(using symbols: Symbols): Expr = {
-    object normalizer extends ConcreteOOSelfTreeTransformer {
-      private val introducedIds = scala.collection.mutable.LinkedHashSet.empty[Identifier]
-
-      override def transform(e: Expr): Expr = {
-        def needsArgumentBindings(call: Expr): Boolean = {
-          val Operator(args, _) = call: @unchecked
-
-          args.exists(arg => symbols.isMutableType(arg.getType) || exprOps.hasEffect(arg))
-        }
-
-        def bindArgument(argument: Expr): (Seq[(ValDef, Expr)], Expr) = {
-          if (symbols.isMutableType(argument.getType)) {
-            return (Seq.empty, transform(argument))
-          }
-
-          bindUnlessImmutable(argument, "argument")
-        }
-
-        e match {
-          case Let(vd, value @ (_: FunctionInvocation | _: ApplyLetRec | _: Application), rest) if CallResult.isWithin(rest) && changingIndices(value).nonEmpty =>
-            val Operator(args, _) = value: @unchecked
-
-            if (args.exists(exprOps.hasEffect)) {
-              throw AliasingRewriteException.effectfulIndexedCall(value)
-            }
-
-            val indexVariables = changingIndices(value).toSeq.map(index => index -> ValDef.fresh("index", index.getType).copiedFrom(index))
-            val withIndexVariables = exprOps.postMap(index => indexVariables.collectFirst { case (`index`, variable) => variable.toVariable.copiedFrom(index) })
-
-            val rebindWriteBacks = exprOps.postMap {
-              case assignment @ Assignment(v, annotated @ Annotated(written, flags)) if exprOps.variablesOf(written).exists(_.id == vd.id) =>
-                val reboundFlags = flags.map(flag => WriteBack.location(flag).fold(flag)(location => WriteBack.flag(withIndexVariables(location))))
-
-                Some(Assignment(v, Annotated(withIndexVariables(written), reboundFlags).copiedFrom(annotated)).copiedFrom(assignment))
-
-              case _ =>
-                None
-            }
-
-            val indexBindings = indexVariables.map { case (index, variable) => variable -> transform(index) }
-            val boundLet = transform(Let(vd, withIndexVariables(value), rebindWriteBacks(rest)).copiedFrom(e))
-
-            withBindings(indexBindings, boundLet)
-
-          case Let(vd, value, rest) =>
-            val (bindings, inner) = splitBindings(transform(value))
-
-            withBindings(bindings, Let(vd, inner, transform(rest)).copiedFrom(e))
-
-          case LetVar(vd, value, rest) =>
-            val (bindings, inner) = splitBindings(transform(value))
-
-            withBindings(bindings, LetVar(vd, inner, transform(rest)).copiedFrom(e))
-
-          case Assignment(v, value) =>
-            val (bindings, inner) = splitBindings(transform(value))
-
-            withBindings(bindings, Assignment(v, inner).copiedFrom(e))
-
-          case Block(exprs, last) =>
-            val statements = exprs.map(transform)
-            val result = transform(last)
-
-            statements.foldRight(result) { (statement, rest) =>
-              val (bindings, inner) = splitBindings(statement)
-              val block = rest match {
-                case Block(restStatements, restResult) => Block(inner +: restStatements, restResult).copiedFrom(e)
-                case _ => Block(Seq(inner), rest).copiedFrom(e)
-              }
-
-              withBindings(bindings, block)
-            }
-
-          case call @ (_: FunctionInvocation | _: ApplyLetRec) if needsArgumentBindings(call) =>
-            val Operator(args, rebuild) = call: @unchecked
-            val (bindings, normalizedArgs) = args.map(bindArgument).unzip
-
-            withBindings(bindings.flatten, rebuild(normalizedArgs).copiedFrom(call))
-
-          case FieldAssignment(obj, selector, value) if exprOps.hasEffect(value) =>
-            val (receiverBindings, receiver) = bind(obj, "receiver")
-            val (valueBindings, assigned) = bind(value, "value")
-
-            withBindings(receiverBindings ++ valueBindings, FieldAssignment(receiver, selector, assigned).copiedFrom(e))
-
-          case FieldAssignment(obj, selector, value) =>
-            val (bindings, receiver) = normalizePath(obj)
-
-            withBindings(bindings, FieldAssignment(receiver, selector, transform(value)).copiedFrom(e))
-
-          case ArrayUpdate(array, index, value) =>
-            val (bindings, receiver, normalizedIndex) = normalizeUpdate(array, index, "index")
-
-            withBindings(bindings, ArrayUpdate(receiver, normalizedIndex, transform(value)).copiedFrom(e))
-
-          case MutableMapUpdate(map, key, value) =>
-            val (bindings, receiver, normalizedKey) = normalizeUpdate(map, key, "key")
-
-            withBindings(bindings, MutableMapUpdate(receiver, normalizedKey, transform(value)).copiedFrom(e))
-
-          case ArraySelect(array, index) =>
-            val (bindings, normalizedArray, normalizedIndex) = normalizeAccess(array, index, "array", "index")
-
-            withBindings(bindings, ArraySelect(normalizedArray, normalizedIndex).copiedFrom(e))
-
-          case ArrayUpdated(array, index, value) =>
-            val (bindings, normalizedArray, normalizedIndex) = normalizeAccess(array, index, "array", "index")
-
-            withBindings(bindings, ArrayUpdated(normalizedArray, normalizedIndex, transform(value)).copiedFrom(e))
-
-          case MutableMapUpdated(map, key, value) =>
-            val (bindings, normalizedMap, normalizedKey) = normalizeAccess(map, key, "map", "key")
-
-            withBindings(bindings, MutableMapUpdated(normalizedMap, normalizedKey, transform(value)).copiedFrom(e))
-
-          case MutableMapApply(map, key) =>
-            val (bindings, normalizedMap, normalizedKey) = normalizeAccess(map, key, "map", "key")
-
-            withBindings(bindings, MutableMapApply(normalizedMap, normalizedKey).copiedFrom(e))
-
-          case _: ClassSelector | _: TupleSelect | _: ArrayLength =>
-            val exprOps.Deconstructor(owner +: rest, rebuild) = e: @unchecked
-            val (bindings, inner) = splitBindings(transform(owner))
-
-            withBindings(bindings, rebuild(inner +: rest).copiedFrom(e))
-
-          case _ =>
-            super.transform(e)
-        }
-      }
-
-      /** The indices and keys read in `e` that may change while `e` runs. */
-      private def changingIndices(e: Expr): Set[Expr] = exprOps.collect[Expr] {
-        case ArraySelect(_, index) if !symbols.isImmutableExpression(index) => OrderedSet(index)
-        case MutableMapApply(_, key) if !symbols.isImmutableExpression(key) => OrderedSet(key)
-        case _ => OrderedSet.empty
-      }(e)
-
-      /** `body` under the bindings `bindings`, in order. */
-      private def withBindings(bindings: Seq[(ValDef, Expr)], body: Expr): Expr =
-        bindings.foldRight(body) { case ((vd, value), rest) => Let(vd, value, rest).copiedFrom(value) }
-
-      /** The bindings this normalizer introduced at the head of `e`, and what they bind in. */
-      private def splitBindings(e: Expr): (Seq[(ValDef, Expr)], Expr) = e match {
-        case Let(vd, value, rest) if introducedIds(vd.id) =>
-          val (bindings, inner) = splitBindings(rest)
-
-          ((vd -> value) +: bindings, inner)
-
-        case _ =>
-          (Seq.empty, e)
-      }
-
-      /** Binds what is not a variable or a selection in the receiver `e`, with its indices. */
-      private def normalizePath(e: Expr): (Seq[(ValDef, Expr)], Expr) = e match {
-        case v: Variable =>
-          (Seq.empty, v)
-
-        case _: ClassSelector | _: TupleSelect | _: AsInstanceOf | _: Annotated =>
-          val exprOps.Deconstructor(owner +: rest, rebuild) = e: @unchecked
-          val (bindings, normalizedOwner) = normalizePath(owner)
-
-          (bindings, rebuild(normalizedOwner +: rest).copiedFrom(e))
-
-        case ArraySelect(owner, index) =>
-          val (ownerBindings, normalizedOwner) = normalizePath(owner)
-          val (indexBindings, normalizedIndex) = bindUnlessImmutable(index, "index")
-
-          (ownerBindings ++ indexBindings, ArraySelect(normalizedOwner, normalizedIndex).copiedFrom(e))
-
-        case MutableMapApply(owner, key) =>
-          val (ownerBindings, normalizedOwner) = normalizePath(owner)
-          val (keyBindings, normalizedKey) = bindUnlessImmutable(key, "key")
-
-          (ownerBindings ++ keyBindings, MutableMapApply(normalizedOwner, normalizedKey).copiedFrom(e))
-
-        case _ =>
-          bind(e, "receiver")
-      }
-
-      /** Binds the receiver and the index of an update. */
-      private def normalizeUpdate(collection: Expr, index: Expr, indexName: String): (Seq[(ValDef, Expr)], Expr, Expr) = {
-        val (collectionBindings, receiver) = normalizePath(collection)
-        val (indexBindings, normalizedIndex) = bindUnlessImmutable(index, indexName)
-
-        (collectionBindings ++ indexBindings, receiver, normalizedIndex)
-      }
-
-      /** Binds the index of an access, and the collection too when the index is bound. */
-      private def normalizeAccess(collection: Expr, index: Expr, collectionName: String, indexName: String): (Seq[(ValDef, Expr)], Expr, Expr) = {
-        def bindCollection: (Seq[(ValDef, Expr)], Expr) = {
-          if (symbols.isImmutableExpression(index)) {
-            return splitBindings(transform(collection))
-          }
-
-          bindUnlessImmutable(collection, collectionName)
-        }
-
-        val (collectionBindings, normalizedCollection) = bindCollection
-        val (indexBindings, normalizedIndex) = bindUnlessImmutable(index, indexName)
-
-        (collectionBindings ++ indexBindings, normalizedCollection, normalizedIndex)
-      }
-
-      /** Binds `e` to a fresh variable named after `name`, unless it is immutable. */
-      private def bindUnlessImmutable(e: Expr, name: String): (Seq[(ValDef, Expr)], Expr) = {
-        if (symbols.isImmutableExpression(e)) {
-          return (Seq.empty, e)
-        }
-
-        bind(e, name)
-      }
-
-      /** Binds `e` to a fresh variable named after `name`, after the bindings introduced inside `e`, which stay in scope as long as the variable. */
-      private def bind(e: Expr, name: String): (Seq[(ValDef, Expr)], Expr) = {
-        val vd = ValDef.fresh(name, e.getType).copiedFrom(e)
-        introducedIds += vd.id
-
-        val (bindings, inner) = splitBindings(transform(e))
-
-        (bindings :+ (vd -> inner), vd.toVariable)
-      }
-    }
-
-    normalizer.transform(body)
-  }
-
   /** The refreshes to run after each mutation, write back and call of `analysis`, keyed by the expression they follow. */
   def resolveRefreshes(analysis: HeapApproximationAnalysis)(using symbols: Symbols): Map[ExpressionID, Seq[Refresh]] = {
     def resolveDeclarations(functionAnalysis: HeapApproximationAnalysis): Map[Identifier, ValDef] = {
-      val params = functionAnalysis.graph.params.map(vd => vd.id -> vd).toOrderedMap
+      val params = functionAnalysis.graph.parameters.map(vd => vd.id -> vd).toOrderedMap
       val locals = functionAnalysis.graph.points.values
         .collect {
-          case ProgramPoint(_, Let(vd, _, _), _) => vd.id -> vd
-          case ProgramPoint(_, LetVar(vd, _, _), _) => vd.id -> vd
+          case ProgramPoint(_, _, Let(vd, _, _)) => vd.id -> vd
+          case ProgramPoint(_, _, LetVar(vd, _, _)) => vd.id -> vd
         }
         .toOrderedMap
 
@@ -292,7 +62,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     def resolveResultCalls(functionAnalysis: HeapApproximationAnalysis): Map[Identifier, ProgramPoint] =
       functionAnalysis.graph.points.values
         .collect {
-          case ProgramPoint(_, Let(vd, call @ (_: FunctionInvocation | _: ApplyLetRec | _: Application), _), _) =>
+          case ProgramPoint(_, _, Let(vd, call @ (_: FunctionInvocation | _: ApplyLetRec | _: Application), _)) =>
             vd.id -> functionAnalysis.graph.points(ExpressionID(call))
         }
         .toOrderedMap
@@ -309,13 +79,17 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       def elementRefreshes(tree: Expr, heap: HeapPointApproximation, targets: HeapTargetSet): Seq[Refresh] = {
         val mutated = targets.values
-        val traversed = mutated ++ heap.resolveDependencies(targets).flatMap(_.values)
+        val dependencies = heap.resolveDependencies(targets).getOrElse(throw AliasingRewriteException.ambiguousAlias(tree))
+        val traversed = mutated ++ dependencies.flatMap(_.values)
         val collections: Set[HeapValue] = (traversed -- mutated).collect { case collection: HeapCollection => collection }
-        val reachable = HeapTargetSet.from(collections.flatMap(heap.resolveAllTargets(_).targets))
+        val reachable = HeapTargetSet.from(collections.flatMap(heap.resolveTargetTree(_).targets.targets))
         val bound = reachable.filter(target => !traversed(target.value))
 
         bound.targets.toSeq.flatMap { target =>
-          val dependencies = heap.resolveDependencies(HeapTargetSet(OrderedSet(target))).toSeq.filterNot(dependency => pendingResults(dependency.variable))
+          val dependencies = heap.resolveDependencies(HeapTargetSet(OrderedSet(target)))
+            .getOrElse(throw AliasingRewriteException.ambiguousAlias(tree))
+            .toSeq
+            .filterNot(dependency => pendingResults(dependency.variable))
           val source = dependencies.find(_.values.exists(collections))
           val aliases = dependencies.filterNot { dependency =>
             source.exists(sourcePath => sourcePath == dependency || (sourcePath.accessors == dependency.accessors && sourcePath.targets.head == dependency.targets.head))
@@ -334,9 +108,9 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         }
       }
 
-      def aliasRefreshes(tree: Expr, heap: HeapPointApproximation, receiver: Expr, ownPath: VariablePath, targets: HeapTargetSet, excluded: Set[Identifier]): Seq[Refresh] = {
+      def aliasRefreshes(tree: Expr, heap: HeapPointApproximation, receiver: Expr, ownPath: VariablePath, location: Option[HeapLocation], targets: HeapTargetSet, excluded: Set[Identifier]): Seq[Refresh] = {
         def isCyclic(accessors: Seq[HeapAccessor]): Boolean = targets.targets.exists { target =>
-          accessors.exists(_.isInstanceOf[ElementAccessor]) || heap.resolveTargets(target.value, accessors).values.contains(target.value)
+          accessors.exists(_.isInstanceOf[ElementAccessor]) || heap.resolveTargetTree(target.value).resolvePath(accessors).values.contains(target.value)
         }
 
         def isInfeasible(dependency: HeapTargetDependency): Boolean = {
@@ -345,10 +119,21 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           dependency.variable == ownPath.root.id && shorter.size < longer.size && longer.startsWith(shorter) && !isCyclic(longer.drop(shorter.size))
         }
 
-        val aliases = heap.resolveDependencies(targets).toSeq
+        val sharing = location
+          .fold(OrderedMap.empty[Identifier, Set[HeapTargetCondition]])(heap.resolveSharing)
+          .filterNot { case (identifier, _) => identifier == ownPath.root.id || excluded(identifier) }
+
+        def isShared(dependency: HeapTargetDependency): Boolean = dependency.accessors.isEmpty && sharing.get(dependency.variable).exists { conditions =>
+          dependency.condition.forall(condition => conditions.exists(condition.implies))
+        }
+
+        val aliases = heap.resolveDependencies(targets)
+          .getOrElse(throw AliasingRewriteException.ambiguousAlias(tree))
+          .toSeq
           .filterNot(ownPath.isPathOf)
           .filterNot(dependency => excluded(dependency.variable))
           .filterNot(isInfeasible)
+          .filterNot(isShared)
 
         if (aliases.nonEmpty && (!targets.isDisjoint || !aliases.forall(_.isDisjoint))) {
           throw AliasingRewriteException.ambiguousAlias(tree)
@@ -361,31 +146,38 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           Refresh(holder, HeapAccessor.updated(holder, accessors, receiver), HeapTargetCondition.toExpression(conditions, tree))
         }
 
-        refreshes ++ elementRefreshes(tree, heap, targets)
+        val sharedRefreshes = sharing.toSeq.sortBy(_._1.uniqueName).map { case (identifier, conditions) =>
+          Refresh(resolveVariable(tree, identifier), receiver, HeapTargetCondition.toExpression(conditions, tree))
+        }
+
+        refreshes ++ sharedRefreshes ++ elementRefreshes(tree, heap, targets)
       }
 
       def mutationRefreshes(tree: Expr, heap: HeapPointApproximation, receiver: Expr, accessor: HeapAccessor, value: Expr): Seq[Refresh] = {
-        val targets = heap.resolveTargets(functionAnalysis.resolveLocation(heap, receiver))
+        val location = functionAnalysis.resolveLocation(heap, receiver)
+        val targets = heap.dereference(heap.references(location)).toTargets
         val path = VariablePath.of(receiver)
         val ownRefresh = Refresh(path.root, HeapAccessor.updated(path.root, path.accessors :+ accessor, value), BooleanLiteral(true).copiedFrom(tree))
 
-        ownRefresh +: aliasRefreshes(tree, heap, receiver, path, targets, OrderedSet.empty)
+        ownRefresh +: aliasRefreshes(tree, heap, receiver, path, Some(location), targets, OrderedSet.empty)
       }
 
       def innerRefreshes(tree: Expr, heap: HeapPointApproximation, before: Option[HeapPointApproximation], path: VariablePath, excluded: Set[Identifier]): Seq[Refresh] = {
         def resolveInnerHolders(heap: HeapPointApproximation): Seq[HeapTargetDependency] = {
-          val roots = heap.resolveTargets(HeapVariable(path.root.id), path.accessors)
-          val inner = roots.flatMap(heap.resolveAllTargets(_)).filter(reached => !roots.values(reached.value))
-          val rootDependencies = heap.resolveDependencies(roots)
+          val roots = heap.resolveTargetTree(HeapVariable(path.root.id)).resolvePath(path.accessors)
+          val inner = roots.flatMap(heap.resolveTargetTree(_).targets).filter(reached => !roots.values(reached.value))
+          val rootDependencies = heap.resolveDependencies(roots).getOrElse(throw AliasingRewriteException.innerAlias(tree))
 
-          heap.resolveDependencies(inner).toSeq
+          heap.resolveDependencies(inner)
+            .getOrElse(throw AliasingRewriteException.innerAlias(tree))
+            .toSeq
             .filterNot(path.isPrefixOf)
             .filterNot(dependency => excluded(dependency.variable))
             .filterNot(dependency => rootDependencies.exists(_.isPrefixOf(dependency)))
         }
 
         def isUnchanged(previous: HeapPointApproximation, value: HeapValue): Boolean = {
-          val reached = previous.resolveAllTargets(value).values ++ heap.resolveAllTargets(value).values
+          val reached = previous.resolveTargetTree(value).targets.values ++ heap.resolveTargetTree(value).targets.values
 
           reached.forall { target =>
             val slots = previous.resolveSlots(target) ++ heap.resolveSlots(target)
@@ -410,7 +202,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
             throw AliasingRewriteException.innerAlias(tree)
           }
 
-          heap.resolveDependencies(HeapTargetSet.of(held.head)).find(path.isPrefixOf) match {
+          heap.resolveDependencies(HeapTargetSet.of(held.head)).getOrElse(throw AliasingRewriteException.innerAlias(tree)).find(path.isPrefixOf) match {
             case Some(source) =>
               val variable = resolveVariable(tree, holder.variable)
               val value = HeapAccessor.toExpression(path.root, source.accessors)
@@ -427,10 +219,10 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       }
 
       def pathRefreshes(tree: Expr, heap: HeapPointApproximation, before: Option[HeapPointApproximation], path: VariablePath, excluded: Set[Identifier]): Seq[Refresh] = {
-        val targets = heap.resolveTargets(HeapVariable(path.root.id), path.accessors)
+        val targets = heap.resolveTargetTree(HeapVariable(path.root.id)).resolvePath(path.accessors)
         val receiver = HeapAccessor.toExpression(path.root, path.accessors)
 
-        aliasRefreshes(tree, heap, receiver, path, targets, excluded).filterNot(refresh => excluded(refresh.holder.id)) ++
+        aliasRefreshes(tree, heap, receiver, path, None, targets, excluded).filterNot(refresh => excluded(refresh.holder.id)) ++
           innerRefreshes(tree, heap, before, path, excluded)
       }
 
@@ -488,8 +280,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       def updateAssertions(tree: Expr, heap: HeapPointApproximation, collection: Expr, index: Expr): Seq[Expr] = {
         def isBound(slot: HeapElement): Boolean =
-          heap.resolveDependencies(heap.resolveAllTargets(slot))
-            .exists(dependency => !dependency.isReachable(slot.owner))
+          heap.resolveDependencies(heap.resolveTargetTree(slot).targets).forall(_.exists(dependency => !dependency.isReachable(slot.owner)))
 
         val location = functionAnalysis.resolveLocation(heap, collection)
         val boundIndices = heap.resolveValues[HeapCollection](location)
@@ -512,7 +303,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         val dependencies = mutableArgs.map { arg =>
           val location = functionAnalysis.resolveLocation(heap, arg)
 
-          heap.resolveDependencies(heap.resolveAllTargets(location)).toSeq
+          heap.resolveDependencies(heap.resolveTargetTree(location).targets).getOrElse(throw AliasingRewriteException.sharedArgument(tree)).toSeq
         }
 
         val differences = for {
@@ -767,7 +558,7 @@ class AssignmentRewrite(override val s: Trees)(override val t: s.type)(using ove
       super.transform(fd.copy(fullBody = transformedFullBody).copiedFrom(fd))
     }
 
-    /** `fd` with fresh expression instances and a normalized body and specifications. */
+    /** `fd` with fresh expression instances in its body and specifications. */
     private def preprocess(fd: FunDef): FunDef = {
       def freshenInstances(body: Expr): Expr =
         exprOps.postMap {
@@ -778,22 +569,20 @@ class AssignmentRewrite(override val s: Trees)(override val t: s.type)(using ove
             Some(builder(children).copiedFrom(e))
         }(body)
 
-      def normalize(e: Expr): Expr = normalizeBody(freshenInstances(e))
-
       val (specs, bodyOpt) = exprOps.deconstructSpecs(fd.fullBody)
-      val normalizedBody = bodyOpt.map(normalize)
-      val normalizedSpecs = specs.map {
+      val freshenedBody = bodyOpt.map(freshenInstances)
+      val freshenedSpecs = specs.map {
         case exprOps.Postcondition(lambda @ Lambda(params, post)) if exprOps.containsEffect(post) =>
-          exprOps.Postcondition(Lambda(params, normalize(post)).copiedFrom(lambda))
+          exprOps.Postcondition(Lambda(params, freshenInstances(post)).copiedFrom(lambda))
 
         case exprOps.Precondition(pre) if exprOps.containsEffect(pre) =>
-          exprOps.Precondition(normalize(pre))
+          exprOps.Precondition(freshenInstances(pre))
 
         case spec =>
           spec
       }
 
-      fd.copy(fullBody = exprOps.reconstructSpecs(normalizedSpecs, normalizedBody, fd.returnType)).copiedFrom(fd)
+      fd.copy(fullBody = exprOps.reconstructSpecs(freshenedSpecs, freshenedBody, fd.returnType)).copiedFrom(fd)
     }
   }
 

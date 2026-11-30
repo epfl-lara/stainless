@@ -6,6 +6,8 @@ package imperative
 
 import inox.collections.*
 
+import scala.annotation.tailrec
+import scala.collection.immutable.SortedSet
 
 trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   val s: Trees
@@ -23,7 +25,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     override def hashCode: Int = 31 * System.identityHashCode(expr) + registry.hashCode
 
     /** Short form for debugging: the start of the expression, its position and its call context. */
-    override def toString: String = s"<${expr.toString.linesIterator.next().take(30)}@${expr.getPos.line}:${expr.getPos.col}${registry.context.fold("")(callsite => s" in $callsite")}>"
+    override def toString: String = s"<${expr.toString.linesIterator.next().take(10)}${registry.context.fold("")(callsite => s" in $callsite")}@${expr.getPos.line}:${expr.getPos.col}>"
   }
 
   object ExpressionID {
@@ -44,6 +46,17 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       id.registry.context
         .fold(this)(context => withContext(relocate(context)))
         .resolve(id.expr)
+
+    /** The id that `relocate` moved to `id`, when `id` is under this registry. */
+    def unrelocate(id: ExpressionID): Option[ExpressionID] = {
+      if (id.registry == this) {
+        return Some(ExpressionRegistry.root.resolve(id.expr))
+      }
+
+      id.registry.context
+        .flatMap(unrelocate)
+        .map(context => ExpressionRegistry(context).resolve(id.expr))
+    }
   }
 
   object ExpressionRegistry {
@@ -56,6 +69,15 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
   /** A node of the heap: a variable, a value, one of its slots, an element set or a location. */
   sealed abstract class HeapObject {
+    /** Whether this object is an opaque location. */
+    def isOpaque: Boolean = this.isInstanceOf[HeapOpaqueLocation]
+
+    /** Whether this object is a location, where an object is held. */
+    def isLocation: Boolean = this.isInstanceOf[HeapLocation]
+
+    /** Whether this object is a value. */
+    def isValue: Boolean = this.isInstanceOf[HeapValue]
+
     /** Replaces the objects matched by `substitution`; a slot or an element set follows its owner when the owner is replaced. */
     def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapObject = {
       def owner(value: HeapValue): HeapValue = value.substitute(substitution) match {
@@ -69,8 +91,8 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
       this match {
         case slot: HeapSlot => HeapSlot(owner(slot.owner), slot.accessor)
-        case HeapOriginal(slot) => slot.substitute(substitution) match {
-          case substituted: HeapSlot => HeapOriginal(substituted)
+        case HeapOriginalLocation(slot) => slot.substitute(substitution) match {
+          case substituted: HeapSlot => HeapOriginalLocation(substituted)
           case other => throw new IllegalArgumentException(s"Substitution maps slot $slot of $this to non-slot $other")
         }
         case elements: HeapElements => owner(elements.owner) match {
@@ -81,16 +103,26 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       }
     }
 
-    /** Moves this object under `registry`; only locations, immutable values and values have a site to move. */
+    /** Moves this object under `registry`; only the locations of expressions and values have a site to move. */
     def relocate(registry: ExpressionRegistry): HeapObject = this match {
-      case HeapLocation(site) => HeapLocation(registry.relocate(site))
-      case HeapImmutable(site) => HeapImmutable(registry.relocate(site))
+      case HeapValueLocation(site) => HeapValueLocation(registry.relocate(site))
+
       case other => throw new IllegalArgumentException(s"$other is not a site")
     }
   }
 
+  /** A variable or a slot: what holds an object. */
+  sealed trait HeapHolder extends HeapObject {
+    /** Replaces the objects matched by `substitution`, which maps a holder to a holder. */
+    override def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapHolder = super.substitute(substitution) match {
+      case holder: HeapHolder => holder
+
+      case other => throw new IllegalArgumentException(s"Substitution maps holder $this to non-holder $other")
+    }
+  }
+
   /** A program variable. */
-  case class HeapVariable(identifier: Identifier) extends HeapObject
+  case class HeapVariable(identifier: Identifier) extends HeapHolder
 
   /** An object of the program, identified by the expression that produced it. */
   sealed abstract class HeapValue extends HeapObject {
@@ -127,18 +159,8 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     }
   }
 
-  object HeapSlot {
-    /** The slot of `owner` reached through `accessor`, whose kinds match by construction. */
-    def apply(owner: HeapValue, accessor: HeapAccessor): HeapSlot = (owner, accessor) match {
-      case (instance: HeapInstance, accessor: FieldAccessor) => instance.resolveSlot(accessor)
-      case (tuple: HeapTuple, accessor: TupleAccessor) => tuple.resolveSlot(accessor)
-      case (collection: HeapCollection, accessor: ElementAccessor) => collection.resolveSlot(accessor)
-      case _ => throw new IllegalArgumentException(s"$accessor is not a component of $owner")
-    }
-  }
-
   /** A place inside a value that holds a reference: a field, a tuple component or a collection element. */
-  sealed abstract class HeapSlot extends HeapObject {
+  sealed abstract class HeapSlot extends HeapHolder {
     /** The value this slot belongs to. */
     def owner: HeapValue
 
@@ -147,6 +169,17 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** The object this slot is registered under: its owner, or the element set for a collection element. */
     def parent: HeapObject
+  }
+
+  object HeapSlot {
+    /** The slot of `owner` reached through `accessor`, whose kinds match by construction. */
+    def apply(owner: HeapValue, accessor: HeapAccessor): HeapSlot = (owner, accessor) match {
+      case (instance: HeapInstance, accessor: FieldAccessor) => instance.resolveSlot(accessor)
+      case (tuple: HeapTuple, accessor: TupleAccessor) => tuple.resolveSlot(accessor)
+      case (collection: HeapCollection, accessor: ElementAccessor) => collection.resolveSlot(accessor)
+      
+      case _ => throw new IllegalArgumentException(s"$accessor is not a component of $owner")
+    }
   }
 
   /** An instance of a class. */
@@ -203,17 +236,33 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def index: Expr = accessor.index
 
     /** Whether the index of this element mentions one of `identifiers`. */
-    def indexDependsOn(identifiers: Set[Identifier]): Boolean = exprOps.variablesOf(index).exists(variable => identifiers(variable.id))
+    def hasDependencyOn(identifiers: Set[Identifier]): Boolean = exprOps.variablesOf(index).exists(variable => identifiers(variable.id))
+  }
+
+  /** Where an object is held: it stands for exactly one object, possibly unknown among what it points to, except an opaque location.
+   *
+   * The variables and slots pointing to the same location hold the same object.
+   */
+  sealed trait HeapLocation extends HeapObject {
+    /** Whether this location is the original of a slot, what it held before the code under analysis. */
+    def isOriginal: Boolean = this.isInstanceOf[HeapOriginalLocation]
+
+    /** Replaces the objects matched by `substitution`, which maps a location to a location. */
+    override def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapLocation = super.substitute(substitution) match {
+      case location: HeapLocation => location
+
+      case other => throw new IllegalArgumentException(s"Substitution maps location $this to non-location $other")
+    }
   }
 
   /** Where the result of an expression is stored. */
-  case class HeapLocation(site: ExpressionID) extends HeapObject
-
-  /** An immutable value written into a slot at `site`: not an object, but distinct for each write. */
-  case class HeapImmutable(site: ExpressionID) extends HeapObject
+  case class HeapValueLocation(site: ExpressionID) extends HeapLocation
 
   /** What a slot held before the code under analysis; once read, it points to the value that names it. */
-  case class HeapOriginal(slot: HeapSlot) extends HeapObject
+  case class HeapOriginalLocation(slot: HeapSlot) extends HeapLocation
+
+  /** The objects that earlier iterations of a loop created at a site, which the analysis no longer tells apart, or any object reachable from them. */
+  case class HeapOpaqueLocation(site: ExpressionID) extends HeapLocation
 
   /** An object registered in the heap, with the scope it was declared in. */
   case class HeapScopedObject(scope: Int, value: HeapObject)
@@ -223,20 +272,14 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Points to the targets of both references. */
     def union(other: HeapReference): HeapReference
 
-    /** Replaces the targets matched by `substitution`. */
-    def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapReference =
-      flatMap(target => ExactHeapReference(target.substitute(substitution)))
+    /** Replaces each target by the one `f` gives for it, keeping the conditions. */
+    def map(f: HeapObject => HeapObject): HeapReference =
+      flatMap(target => ExactHeapReference(f(target)))
 
     /** Replaces each target by the reference `f` gives for it, keeping the conditions. */
     def flatMap(f: HeapObject => HeapReference): HeapReference = this match {
       case ConditionalHeapReference(condition, thenn, elze) => HeapReference.conditional(condition, thenn.flatMap(f), elze.flatMap(f))
       case other => HeapReference.union(other.toSet.map(f))
-    }
-
-    /** Replaces the not-yet-read original by `original`. */
-    def withOriginal(original: HeapObject): HeapReference = flatMap {
-      case _: HeapOriginal => ExactHeapReference(original)
-      case target => ExactHeapReference(target)
     }
 
     /** Forgets the conditions that mention one of `identifiers`, keeping the targets of both branches. */
@@ -272,6 +315,17 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case other =>
         HeapTargetSet.from(other.toSet.collect { case value: HeapValue => HeapTarget(OrderedSet(HeapTargetCondition.always), value) })
     }
+
+    /** Whether this reference, dereferenced beforehand, may point to several values under one of its conditions. */
+    def isAmbiguous: Boolean = this match {
+      case NoHeapReference => false
+      case ExactHeapReference(_: HeapValue) => false
+      case ConditionalHeapReference(_, thenn, elze) => thenn.isAmbiguous || elze.isAmbiguous
+      case _ => true
+    }
+
+    /** Whether this reference may designate an opaque location. */
+    def isOpaque: Boolean = toSet.exists(_.isOpaque)
   }
 
   object HeapReference {
@@ -352,62 +406,96 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def toSet: Set[HeapObject] = thenn.toSet ++ elze.toSet
   }
 
-  /** The references of all objects, with the reverse index from each target to the objects pointing to it. */
+  /** The references of all objects, with the reverse index from each target to the objects pointing to it.
+   *
+   * An object that was never assigned, or was assigned its default, points to its original for a slot and to nothing otherwise.
+   * Variables and slots point only to locations.
+   */
   case class HeapReferences private (
-    references: Map[HeapObject, HeapReference],
-    parents: Map[HeapObject, Set[HeapObject]]
+    private val references: Map[HeapObject, HeapReference],
+    private val parents: Map[HeapObject, Set[HeapObject]]
   ) {
     /** What `source` points to; a slot that was never assigned points to its original. */
-    def apply(source: HeapObject): HeapReference = references.getOrElse(source, default(source))
+    def apply(source: HeapObject): HeapReference =
+      get(source).getOrElse(default(source))
 
     /** What `source` was explicitly assigned, if anything. */
-    def get(source: HeapObject): Option[HeapReference] = references.get(source)
+    def get(source: HeapObject): Option[HeapReference] =
+      references.get(source)
+
+    /** The objects explicitly assigned something. */
+    def sources: Set[HeapObject] = references.keySet
 
     /** The objects pointing directly to `target`. */
     def parentsOf(target: HeapObject): Set[HeapObject] = parents.getOrElse(target, OrderedSet.empty)
 
-    /** The variables and slots that point to `target`, through any locations or read originals in between; a read original is also held by its own slot. */
-    def holdersOf(target: HeapObject): Set[HeapObject] = {
-      def holdersFrom(node: HeapObject, visited: Set[HeapObject]): Set[HeapObject] =
+    /** The variables and slots that point to `target`, through any locations in between; a read original is also held by its own slot. */
+    def holdersOf(target: HeapObject): Set[HeapHolder] = {
+      def holdersFrom(node: HeapObject, visited: Set[HeapObject]): Set[HeapHolder] =
         parentsOf(node).flatMap {
           case location: HeapLocation if visited(location) => OrderedSet.empty
+          case original: HeapOriginalLocation => holdersFrom(original, visited + original) + original.slot
           case location: HeapLocation => holdersFrom(location, visited + location)
-          case original: HeapOriginal if visited(original) => OrderedSet.empty
-          case original: HeapOriginal => holdersFrom(original, visited + original) + original.slot
-          case holder => OrderedSet(holder)
+          case holder: HeapHolder => OrderedSet(holder)
+          case _ => OrderedSet.empty
         }
 
       holdersFrom(target, OrderedSet.empty)
     }
 
-    /** Makes `source` point to `reference`, keeping the reverse index in sync. */
-    def updated(source: HeapObject, reference: HeapReference): HeapReferences = {
-      val withoutPrevious = apply(source)
-        .toSet
-        .foldLeft(parents) { (parents, target) =>
-          parents.updatedWith(target)(_.map(_ - source).filter(_.nonEmpty))
-        }
+    /** Whether an opaque location reaches `target`, through locations and slots. */
+    def isReachedOpaquely(target: HeapObject): Boolean = {
+      @tailrec
+      def reach(pending: List[HeapObject], visited: Set[HeapObject]): Boolean = pending match {
+        case Nil => false
+        case (_: HeapOpaqueLocation) :: _ => true
+        case node :: rest if visited(node) => reach(rest, visited)
+        case node :: rest =>
+          val sources = node match {
+            case slot: HeapSlot => OrderedSet(slot.parent)
+            case original: HeapOriginalLocation => parentsOf(original) + original.slot
+            case _ => parentsOf(node)
+          }
 
-      val withCurrent = reference
-        .toSet
-        .foldLeft(withoutPrevious) { (parents, target) =>
-          parents.updatedWith(target)(sources => Some(sources.getOrElse(OrderedSet.empty) + source))
-        }
+          reach(rest ++ sources, visited + node)
+      }
 
-      val newReferences =
-        if (reference == default(source)) references - source
-        else references + (source -> reference)
-
-      HeapReferences(newReferences, withCurrent)
+      reach(List(target), OrderedSet.empty)
     }
 
-    /** What `source` points to when it was never assigned: its original for a slot, nothing otherwise. */
+    /** Makes `source` point to `reference`; a variable or a slot can only point to locations. */
+    def updated(source: HeapObject, reference: HeapReference): HeapReferences = {
+      val targets = reference.toSet
+
+      if (source.isInstanceOf[HeapHolder] && !targets.forall(_.isLocation)) {
+        throw new IllegalArgumentException(s"$source can only point to locations")
+      }
+
+      val previous = get(source).fold(OrderedSet.empty[HeapObject])(_.toSet)
+
+      if (reference == default(source)) {
+        return HeapReferences(references - source, reindexed(source, previous, OrderedSet.empty))
+      }
+
+      HeapReferences(references + (source -> reference), reindexed(source, previous, targets))
+    }
+
+    private def reindexed(source: HeapObject, previous: Set[HeapObject], targets: Set[HeapObject]): Map[HeapObject, Set[HeapObject]] = {
+      val withoutPrevious = previous.foldLeft(parents) { (parents, target) =>
+        parents.updatedWith(target)(_.map(_ - source).filter(_.nonEmpty))
+      }
+
+      targets.foldLeft(withoutPrevious) { (parents, target) =>
+        parents.updatedWith(target)(sources => Some(sources.getOrElse(OrderedSet.empty) + source))
+      }
+    }
+
     private def default(source: HeapObject): HeapReference = source match {
-      case slot: HeapSlot => ExactHeapReference(HeapOriginal(slot))
+      case slot: HeapSlot => ExactHeapReference(HeapOriginalLocation(slot))
       case _ => NoHeapReference
     }
 
-    /** The objects `source` ends up at, following references until a value or an object pointing to nothing. */
+    /** The objects `source` ends up at, following references until a value, an opaque location or an object pointing to nothing. */
     def resolve(source: HeapObject): Set[HeapObject] = {
       def resolveFrom(source: HeapObject, visited: Set[HeapObject]): Set[HeapObject] = {
         if (visited(source)) {
@@ -416,7 +504,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
         val targets = apply(source).toSet
 
-        if (source.isInstanceOf[HeapValue] || targets.isEmpty) {
+        if (source.isValue || source.isOpaque || targets.isEmpty) {
           return OrderedSet(source)
         }
 
@@ -428,14 +516,15 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** Points each object to the targets it has in either map. */
     def union(other: HeapReferences): HeapReferences =
-      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
-        result.updated(source, apply(source).union(other(source)))
-      }
+      combine(other)(_.union(_))
 
     /** Points each object to what it has in this map when `condition` holds, and in `elze` otherwise. */
     def conditional(condition: Expr, elze: HeapReferences): HeapReferences =
-      (references.keySet ++ elze.references.keySet).foldLeft(this) { (result, source) =>
-        result.updated(source, HeapReference.conditional(condition, apply(source), elze(source)))
+      combine(elze)(HeapReference.conditional(condition, _, _))
+
+    private def combine(other: HeapReferences)(f: (HeapReference, HeapReference) => HeapReference): HeapReferences =
+      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
+        result.updated(source, f(apply(source), other(source)))
       }
 
     /** Rewrites every reference with `f`. */
@@ -444,12 +533,18 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         result.updated(source, f(reference))
       }
 
+    /** Replaces objects as given by `substitution`, joining the references of the objects that become equal. */
+    def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapReferences =
+      references.foldLeft(HeapReferences.empty) { case (result, (source, reference)) =>
+        val key = source.substitute(substitution)
+        val substituted = reference.map(_.substitute(substitution))
+
+        result.updated(key, result.get(key).fold(substituted)(_.union(substituted)))
+      }
+
     /** Drops the references of the objects in `pruned`. */
     def prune(pruned: Set[HeapObject]): HeapReferences =
-      references.foldLeft(HeapReferences.empty) {
-        case (result, (source, _)) if pruned(source) => result
-        case (result, (source, reference)) => result.updated(source, reference)
-      }
+      pruned.foldLeft(this)((result, source) => result.updated(source, default(source)))
   }
 
   object HeapReferences {
@@ -462,6 +557,10 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Whether both conjunctions require some condition to have opposite values, so that they never hold together. */
     def isDisjoint(other: HeapTargetCondition): Boolean =
       choices.exists { case (condition, holds) => other.choices.contains(condition -> !holds) }
+
+    /** Whether this conjunction implies `other`: it requires all the choices `other` does. */
+    def implies(other: HeapTargetCondition): Boolean =
+      other.choices.forall(choices.contains)
 
     /** Both conjunctions at once. */
     def and(other: HeapTargetCondition): HeapTargetCondition =
@@ -561,6 +660,88 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         .toOrderedSet
 
       HeapTargetSet(grouped)
+    }
+  }
+
+  /** The part of a heap that `root` reaches: the registered objects reached from it, and their references. */
+  case class HeapTargetTree(root: HeapObject, objects: Set[HeapObject], references: HeapReferences) {
+    /** The slots of each value of the tree: its fields, tuple components or elements. */
+    private lazy val slots: Map[HeapValue, Seq[HeapSlot]] =
+      objects.toSeq
+        .collect { case slot: HeapSlot => slot.owner -> slot }
+        .orderedGroupMap(_._1)(_._2)
+        .withDefaultValue(Seq.empty)
+
+    /** Every value the tree reaches, with the conditions under which it does. */
+    lazy val targets: HeapTargetSet = {
+      def reachFrom(value: HeapValue, visiting: Set[HeapValue]): HeapTargetSet = {
+        if (visiting(value)) {
+          return HeapTargetSet(OrderedSet.empty)
+        }
+
+        val children = HeapTargetSet.from(slots(value).flatMap(resolveTargets(_).targets))
+        val reached = children.flatMap(child => reachFrom(child, visiting + value))
+
+        HeapTargetSet.from(HeapTargetSet.of(value).targets ++ reached.targets)
+      }
+
+      resolveTargets(root).flatMap(reachFrom(_, OrderedSet.empty))
+    }
+
+    /** Whether an opaque location hides part of the tree. */
+    lazy val isOpaque: Boolean = objects.exists(_.isOpaque)
+
+    /** Whether a collection of the tree shares its elements with another one. */
+    lazy val isShared: Boolean = targets.values.exists(value => references(value).toSet.size > 1)
+
+    /** Whether what `root` reaches is a tree: no value reaches itself, no two slots of a value reach a common object, and no opaque location hides part of it. */
+    lazy val isTree: Boolean =
+      !isOpaque && targets.targets.forall { target =>
+        val reachable = slots(target.value).map(slot => subtree(slot).targets.restrict(target.conditions))
+
+        val cyclic = reachable.exists(_.values.contains(target.value))
+        val overlapping = reachable.combinations(2).exists { case Seq(first, second) => !first.intersect(second).isEmpty }
+
+        !cyclic && !overlapping
+      }
+
+    /** The part of this tree that `root` reaches. */
+    def subtree(root: HeapObject): HeapTargetTree = copy(root = root)
+
+    /** What `root` points to, then what is reached from there through `accessors`, step by step. */
+    def resolvePath(accessors: Seq[HeapAccessor]): HeapTargetSet =
+      accessors.foldLeft(resolveTargets(root)) { (owners, accessor) =>
+        owners.flatMap(owner => resolveTargets(HeapSlot(owner, accessor)))
+      }
+
+    /** What `source` points to, directly or through locations. */
+    private def resolveTargets(source: HeapObject): HeapTargetSet = source match {
+      case value: HeapValue => HeapTargetSet.of(value)
+      case _ => dereference(references(source), OrderedSet.empty).toTargets
+    }
+
+    /** `reference` with every location replaced by what it points to, except the originals not read yet and the opaque locations. */
+    private def dereference(reference: HeapReference, visited: Set[HeapLocation]): HeapReference = reference match {
+      case ExactHeapReference(original: HeapOriginalLocation) if !objects(original) =>
+        reference
+
+      case ExactHeapReference(_: HeapOpaqueLocation) =>
+        reference
+
+      case ExactHeapReference(location: HeapLocation) if visited(location) =>
+        NoHeapReference
+
+      case ExactHeapReference(location: HeapLocation) =>
+        dereference(references(location), visited + location)
+
+      case AmbiguousHeapReference(targets) =>
+        targets.foldLeft(NoHeapReference: HeapReference)((result, target) => result.union(dereference(ExactHeapReference(target), visited)))
+
+      case ConditionalHeapReference(condition, thenn, elze) =>
+        HeapReference.conditional(condition, dereference(thenn, visited), dereference(elze, visited))
+
+      case _ =>
+        reference
     }
   }
 

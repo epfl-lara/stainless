@@ -9,8 +9,6 @@ package object imperative {
 
   object optOldAliasing extends inox.FlagOptionDef("old-aliasing", false)
 
-  object optHeapMaxChanges extends inox.IntOptionDef("heap-max-changes", 20, "<PosInt>")
-
   object trees extends imperative.Trees with oo.ClassSymbols {
     case class Symbols(
       functions: Map[Identifier, FunDef],
@@ -82,6 +80,11 @@ package object imperative {
 
     def danglingIndex(tree: inox.ast.Trees#Tree) = apply(tree, danglingIndexMessage)
 
+    private val loopSummaryMessage =
+      "this mutates or copies an object that a loop created in an earlier iteration, which the analysis no longer tells apart from the objects of other iterations"
+
+    def loopSummary(tree: inox.ast.Trees#Tree) = apply(tree, loopSummaryMessage)
+
     private val unimportableCallMessage =
       "the effect of this call cannot be expressed at the call site"
 
@@ -130,11 +133,6 @@ package object imperative {
       "this lambda captures a variable that is reassigned or refreshed in the function -- after imperative elimination the lambda would see a stale value"
 
     def staleCapture(tree: inox.ast.Trees#Tree) = apply(tree, staleCaptureMessage)
-
-    private val nonConvergentLoopMessage =
-      "the heap analysis did not stabilize on this loop -- loops that walk a recursive structure (e.g. `l = l.tail`) are not yet supported by AssignmentRewrite's heap analysis"
-
-    def nonConvergentLoop(tree: inox.ast.Trees#Tree) = apply(tree, nonConvergentLoopMessage)
 
     private val conditionOutOfScopeMessage =
       "this mutation affects an alias only under a branch condition that is no longer in scope here " +
@@ -187,7 +185,7 @@ package object imperative {
     utils.NamedPipeline("EffectElaboration", EffectElaboration(trees)).andThen(
     utils.NamedPipeline("EffectsCheck", EffectsCheck(trees)).andThen(
     utils.NamedPipeline("FunctionRewrite", FunctionRewrite(trees)).andThen(
-    utils.NamedPipeline("ConditionalHoisting", ConditionalHoisting(trees)).andThen(
+    utils.NamedPipeline("OperandHoisting", OperandHoisting(trees)).andThen(
     utils.NamedPipeline("AssignmentRewrite", AssignmentRewrite(trees)).andThen(
     utils.NamedPipeline("ReturnElimination", ReturnElimination(trees)).andThen(
     utils.NamedPipeline("ImperativeCodeElimination", ImperativeCodeElimination(trees)).andThen(

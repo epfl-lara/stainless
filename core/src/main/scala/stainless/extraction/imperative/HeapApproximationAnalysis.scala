@@ -6,32 +6,21 @@ package imperative
 
 import inox.collections.*
 
-
 import scala.annotation.tailrec
-import scala.collection.immutable.Queue
 
 trait HeapApproximationAnalyses extends HeapApproximationGraphs {
   import s._
-
-  /** The context of the phase running the analysis, for its options. */
-  val context: inox.Context
 
   /** A parameter the function mutates, and the local variable `FunctionRewrite` copied it into. */
   case class MutatedParameter(param: Identifier, copy: Identifier)
 
   /** A function whose body the analysis can enter: a top-level function, a local function or a lambda. */
   sealed abstract class FunctionDefinition(using symbols: Symbols) {
-    /** The parameters of the function. */
-    def params: Seq[ValDef]
-
-    /** The body of the function, without its specifications. */
-    def body: Expr
-
     /** The free variables of the body that are not parameters, in a stable order. */
     lazy val capturedVariables: Seq[ValDef] = sorted(exprOps.variablesOf(body) -- params.map(_.toVariable))
 
     /** The control-flow graph of the body, over the parameters and the captured variables. */
-    lazy val graph: HeapApproximationGraph = HeapApproximationGraph.build(params ++ capturedVariables, body)
+    lazy val graph: HeapApproximationGraph = HeapApproximationGraph.build(params, capturedVariables, body)
 
     /** The parameters the function mutates, found from the copies `var copy = param` that `FunctionRewrite` adds. */
     lazy val mutatedParameters: Set[MutatedParameter] = exprOps.collect[MutatedParameter] {
@@ -40,6 +29,12 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       case _ =>
         OrderedSet.empty
     }(body)
+
+    /** The parameters of the function. */
+    def params: Seq[ValDef]
+
+    /** The body of the function, without its specifications. */
+    def body: Expr
 
     /** Whether a call to this function can reach it again. */
     def isRecursive: Boolean
@@ -54,20 +49,17 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
   /** A top-level function. */
   case class GlobalFunctionDefinition(tfd: TypedFunDef)(using symbols: Symbols) extends FunctionDefinition {
-    def params: Seq[ValDef] = tfd.params
-    def body: Expr = exprOps.deconstructSpecs(tfd.fullBody)._2.get
-
     /** Whether the function has a body, rather than being abstract or external. */
     lazy val hasBody: Boolean = exprOps.deconstructSpecs(tfd.fullBody)._2.isDefined
 
     lazy val isRecursive: Boolean = symbols.isRecursive(tfd.id)
+
+    def params: Seq[ValDef] = tfd.params
+    def body: Expr = exprOps.deconstructSpecs(tfd.fullBody)._2.get
   }
 
   /** A function defined by a `LetRec`, with the local functions visible where it is defined. */
   case class LocalFunctionDefinition(fd: LocalFunDef, visible: Map[Identifier, LocalFunDef])(using Symbols) extends FunctionDefinition {
-    def params: Seq[ValDef] = fd.params
-    def body: Expr = LocalFunctionDefinition.bodyOf(fd)
-
     /** The visible local functions that a call to this one can reach. */
     lazy val reachableCalls: Set[Identifier] = {
       @tailrec
@@ -89,6 +81,9 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
       sorted(freeVariables(fd) ++ (reachableCalls - fd.id).flatMap(id => freeVariables(visible(id))))
     }
+
+    def params: Seq[ValDef] = fd.params
+    def body: Expr = LocalFunctionDefinition.bodyOf(fd)
   }
 
   object LocalFunctionDefinition {
@@ -98,12 +93,12 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
   /** A lambda, always summarized. */
   case class LambdaFunctionDefinition(lambda: Lambda)(using Symbols) extends FunctionDefinition {
-    def params: Seq[ValDef] = lambda.params
-    def body: Expr = lambda.body
-
     val isRecursive: Boolean = false
 
     override val isOpaque: Boolean = true
+
+    def params: Seq[ValDef] = lambda.params
+    def body: Expr = lambda.body
   }
 
   /** The analysis of a local function or lambda body, kept to check it and to rewrite it later. */
@@ -117,27 +112,31 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     /** The captured mutable variables whose objects the body mutates, directly or by calling a local function that captures them. */
     def resolveCapturedMutations: Set[Identifier] = {
       def resolveReceiver(heap: HeapPointApproximation, receiver: Expr): HeapTargetSet =
-        heap.resolveTargets(analysis.resolveLocation(heap, receiver))
+        heap.dereference(heap.references(analysis.resolveLocation(heap, receiver))).toTargets
 
       def resolveCalleeCaptures(heap: HeapPointApproximation, id: Identifier): HeapTargetSet = {
         val callee = analysis.resolveLocalFunction(id).filterNot(_.isRecursive)
         val captures = callee.toSeq.flatMap(_.capturedVariables).filter(vd => symbols.isMutableType(vd.tpe))
 
-        HeapTargetSet.from(captures.flatMap(vd => heap.resolveAllTargets(HeapVariable(vd.id)).targets))
+        HeapTargetSet.from(captures.flatMap(vd => heap.resolveTargetTree(HeapVariable(vd.id)).targets.targets))
       }
 
       def resolveMutated(heap: HeapPointApproximation, e: Expr): HeapTargetSet = e match {
         case FieldAssignment(receiver, _, _) => resolveReceiver(heap, receiver)
         case ArrayUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
         case MutableMapUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
-        case assignment @ WriteBack(_) => heap.resolveAllTargets(HeapVariable(assignment.v.id))
+        case assignment @ WriteBack(_) => heap.resolveTargetTree(HeapVariable(assignment.v.id)).targets
         case ApplyLetRec(id, _, _, _, _) => resolveCalleeCaptures(heap, id)
         case _ => HeapTargetSet(OrderedSet.empty)
       }
 
       def isMutated(variable: HeapVariable): Boolean = graph.points.values.exists { point =>
         analysis.heapAt.get(point.id).exists { heap =>
-          !heap.resolveAllTargets(variable).intersect(resolveMutated(heap, point.e)).isEmpty
+          val mutated = resolveMutated(heap, point.e)
+
+          val tree = heap.resolveTargetTree(variable)
+
+          !tree.targets.intersect(mutated).isEmpty || (!mutated.isEmpty && tree.isOpaque)
         }
       }
 
@@ -176,7 +175,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     def resolveHeapAt(point: ExpressionID): HeapPointApproximation =
       heapAt
         .get(point)
-        .fold(HeapPointApproximation.empty(graph.scopeAt(point)))(_.withoutResults(graph.dependsOn(point)))
+        .fold(HeapPointApproximation.empty(graph.pointAt(point)))(_.withoutResults(graph.dependsOn(point)))
 
     /** The heap flowing into `point` from its single parent, pruned to the scope of the point. */
     def resolveParentHeap(point: ProgramPoint): HeapPointApproximation = {
@@ -191,10 +190,38 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         .prune(point.scope)
     }
 
-    /** Records `heap` at `point`, after forgetting the variables of the graph that are dead there. */
+    /** Records `heap` at `point`, without the conditions on the variables of the graph out of scope there, and after forgetting
+     * the variables of the graph that are dead there.
+     *
+     * The heap of the exit keeps its conditions: it is the outcome of the function, whose callers translate its variables.
+     *
+     * Forgetting a dead variable is only an optimization, unlike the pruning of what goes out of scope. It keeps the variables
+     * `point` writes, whose new value its heap must still show, and those reaching a collection that a pending result reaches, or an
+     * original element of which a kept variable or a pending result designates, as the refreshes of that element go through it.
+     */
     def withHeap(point: ProgramPoint, heap: HeapPointApproximation): HeapApproximationAnalysis = {
-      val dead = heap.variables.collect { case HeapVariable(identifier) if graph.declared(identifier) && !point.live(identifier) => identifier }
+      val outOfScope = if point.id == graph.exitpoint then OrderedSet.empty[Identifier] else graph.locals -- graph.variablesInScopeAt(point)
+      val unused = heap.variables.collect {
+        case HeapVariable(identifier) if graph.locals(identifier) && !graph.variablesLiveAt(point)(identifier) && !point.assignedVariables(identifier) => identifier
+      }
+
+      @tailrec
+      def resolveDead(dead: Set[Identifier]): Set[Identifier] = {
+        val held = (heap.variables.map(_.identifier) -- dead).flatMap(identifier => heap.resolveVariable(identifier).toSet) ++ heap.results.values
+        val pending = heap.results.values.flatMap(heap.resolveTargetTree(_).targets.values).collect { case collection: HeapCollection => collection }
+        val collections: Set[HeapValue] = pending.toOrderedSet ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
+        val needed = dead.filter(identifier => heap.resolveTargetTree(HeapVariable(identifier)).targets.values.exists(collections))
+
+        if (needed.isEmpty) {
+          return dead
+        }
+
+        resolveDead(dead -- needed)
+      }
+
+      val dead = resolveDead(unused)
       val pruned = heap
+        .withoutConditionOn(outOfScope)
         .withoutReferencesOf(dead)
         .prune(heap.scope)
 
@@ -249,7 +276,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       def reassignsCopy: Boolean = graph.points.values.exists {
-        case ProgramPoint(_, assignment @ Assignment(v, _), _) => isCopy(v) && WriteBack.unapply(assignment).isEmpty
+        case ProgramPoint(_, _, assignment @ Assignment(v, _)) => isCopy(v) && WriteBack.unapply(assignment).isEmpty
         case _ => false
       }
 
@@ -271,12 +298,12 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
           .toOrderedSet
 
         exit
-          .resolveResult(graph.exitpoint)
+          .dereference(exit.resolveResult(graph.exitpoint))
           .flatMap {
             case tuple: HeapTuple if returnedIDs(ExpressionID(tuple.site.expr)) =>
               val Tuple(exprs) = tuple.site.expr: @unchecked
               val components = exprs.zipWithIndex.collect {
-                case (component, index) if !isCopy(component) => exit.references(tuple.resolveSlot(TupleAccessor(index + 1)))
+                case (component, index) if !isCopy(component) => exit.dereference(exit.references(tuple.resolveSlot(TupleAccessor(index + 1))))
               }
 
               HeapReference.union(components)
@@ -289,12 +316,13 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       def returnsOriginal(exit: HeapPointApproximation): Boolean =
-        resolveReturned(exit).exists(value => exit.resolveAllTargets(value).values.exists(_.isOriginal))
+        resolveReturned(exit).exists(value => exit.resolveTargetTree(value).targets.values.exists(_.isOriginal))
 
       def leavesEntangled(exit: HeapPointApproximation): Boolean =
         exit.results
           .get(graph.exitpoint)
-          .exists(location => exit.isShared(location) || !exit.isTree(location))
+          .map(exit.resolveTargetTree)
+          .exists(tree => tree.isShared || !tree.isTree)
 
       if (reassignsCopy) {
         throw AliasingRewriteException.reassignedCopy(definition.body)
@@ -318,6 +346,8 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
    * {{{
    *   x --> o          the variable x points to o
    *   @e               the location holding the result of e
+   *   e'               e, one loop iteration back
+   *   #e               the opaque location of what e created in earlier loop iterations
    *   o.f, o[i]        a slot of o: a field, a tuple component or an element
    *   o*               the elements of the collection o, shared by the collections pointing to it
    *   a | b            either a or b
@@ -325,37 +355,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
    * }}}
    */
   object HeapApproximationAnalysis {
-    /** How many times the heap of a point may change before the analysis gives up, set by `--heap-max-changes`. */
-    private lazy val maxChanges: Int = context.options.findOptionOrDefault(optHeapMaxChanges)
-
-    /** The points left to refine, with how often each one changed, to stop loops that do not converge. */
-    private case class HeapWorklist(pending: Queue[ExpressionID], changes: Map[ExpressionID, Int] = OrderedMap.empty) {
-      /** Whether no point is left to refine. */
-      def isEmpty: Boolean = pending.isEmpty
-
-      /** The next point to refine, and the worklist without it. */
-      def dequeue: (ExpressionID, HeapWorklist) = {
-        val (point, rest) = pending.dequeue
-
-        (point, copy(pending = rest))
-      }
-
-      /** Schedules the successors of `point`, whose heap changed. */
-      def changed(point: ProgramPoint, successors: Seq[ProgramPoint]): HeapWorklist = {
-        val count = changes.getOrElse(point.id, 0) + 1
-
-        if (count > maxChanges) {
-          throw AliasingRewriteException.nonConvergentLoop(point.e)
-        }
-
-        val successorIDs = successors
-          .map(_.id)
-          .filterNot(pending.contains)
-
-        copy(pending = pending ++ successorIDs, changes = changes.updated(point.id, count))
-      }
-    }
-
     /** Analyzes a top-level function. */
     def refineDefinition(tfd: TypedFunDef)(using symbols: Symbols): HeapApproximationAnalysis = {
       val definition = GlobalFunctionDefinition(tfd)
@@ -373,7 +372,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     /** Analyzes the body of `definition` from its parameters, knowing the functions of `enclosing`. */
     private def refineFunction(enclosing: HeapApproximationAnalysis, definition: FunctionDefinition)(using symbols: Symbols): HeapApproximationAnalysis = {
       val graph = definition.graph
-      val entryHeap = HeapPointApproximation.initial(graph.scopeAt(graph.entrypoint), graph.params)
+      val entryHeap = HeapPointApproximation.initial(graph.pointAt(graph.entrypoint), graph.parameters)
       val analysis = refineBody(enclosing.copy(graph = graph, heapAt = OrderedMap(graph.entrypoint -> entryHeap), functions = OrderedMap.empty))
 
       if (definition.isOpaque) {
@@ -383,29 +382,21 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       analysis
     }
 
-    /** Refines the points of the graph until no heap changes. */
+    /** Refines the points of the graph until no heap changes.
+     *
+     * A point is refined after the points leading to it: a loop-free body refines each point once,
+     * and a loop is stable before the points after it are refined. A loop always stabilizes, see `refineWhile`.
+     */
     private def refineBody(analysis: HeapApproximationAnalysis)(using symbols: Symbols): HeapApproximationAnalysis = {
-      @tailrec
-      def refineFixpoint(analysis: HeapApproximationAnalysis, worklist: HeapWorklist): HeapApproximationAnalysis = {
-        if (worklist.isEmpty) {
-          return analysis
-        }
-
-        val (pointID, rest) = worklist.dequeue
-        val point = analysis.graph.points(pointID)
-
-        val newAnalysis = refineExpression(analysis, point)
-        val changed = newAnalysis.heapAt.get(pointID) != analysis.heapAt.get(pointID)
-
-        val newWorklist = if (changed) rest.changed(point, analysis.graph.nextOf(point)) else rest
-
-        refineFixpoint(newAnalysis, newWorklist)
-      }
-
       val graph = analysis.graph
-      val start = graph.transitions(graph.entrypoint).head
+      val start = graph.points(graph.transitions(graph.entrypoint).head)
 
-      refineFixpoint(analysis, HeapWorklist(Queue(start)))
+      HeapApproximationGraphFixpointRunner.forward(graph, Seq(start), analysis)((analysis, point) => {
+        val newAnalysis = refineExpression(analysis, point)
+        val changed = newAnalysis.heapAt.get(point.id) != analysis.heapAt.get(point.id)
+
+        (newAnalysis, changed)
+      })
     }
 
     /** Refines `point` according to the kind of its expression. */
@@ -478,15 +469,15 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       case _ => false
     }
 
-    /** What storing `value` into a slot puts there: the object it designates, or the immutable value written at this site. */
+    /** What storing `value` into a slot puts there: the location of its object, shared with the other holders of that object, or the location of the immutable value written at this site. */
     private def resolveContent(analysis: HeapApproximationAnalysis, heap: HeapPointApproximation, value: Expr)(using symbols: Symbols): (HeapReference, HeapPointApproximation) = {
       if (symbols.isMutableType(value.getType)) {
-        return (heap.dereference(analysis.resolveExpression(heap, value)), heap)
+        return (analysis.resolveExpression(heap, value), heap)
       }
 
-      val (immutable, registered) = heap.withImmutable(ExpressionID(value))
+      val (location, registered) = heap.withImmutable(ExpressionID(value))
 
-      (ExactHeapReference(immutable), registered)
+      (ExactHeapReference(location), registered)
     }
 
     /** Passes the parent heap through: nothing is created.
@@ -501,7 +492,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       analysis.withHeap(point, heap)
     }
 
-    /** Joins the returning points and records what the function returns.
+    /** Joins the returning points and records what the function returns, keeping the conditions on the locals: a call drops them when it imports the result.
      *
      * {{{
      *   return a   ...   b      @exit --> o_a | o_b
@@ -509,7 +500,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
      */
     private def refineExit(analysis: HeapApproximationAnalysis, point: ProgramPoint)(using symbols: Symbols): HeapApproximationAnalysis = {
       val graph = analysis.graph
-      val parents = graph.parentsOf(point)
+      val parents = graph.parentsOf(point).toSeq
 
       val parentHeaps = parents.flatMap(parent => analysis.heapAt.get(parent.id))
       val mergedHeap = HeapPointApproximation.merge(point.scope, parentHeaps)
@@ -527,11 +518,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         .withoutResults(graph.points.keySet)
         .withExpressionResult(point.e, HeapReference.union(returned))
 
-      val finalHeap = resultHeap
-        .withoutConditionOn(graph.locals)
-        .prune(point.scope)
-
-      analysis.withHeap(point, finalHeap)
+      analysis.withHeap(point, resultHeap.prune(point.scope))
     }
 
     /** Joins the two branches, making what they disagree on conditional on the condition.
@@ -586,12 +573,29 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       analysis.withHeap(point, finalHeap)
     }
 
-    /** Joins the loop entry with the previous iteration, whose new objects are relocated to stay apart from the current ones.
+    /** Joins the loop entry with the previous iterations: each object the loop created goes one iteration further back, and the
+     * iterations that the same variables reach are collapsed.
+     *
+     * Collapsing first makes one the values an original points to, as they name the same object. Then, when two levels of a site, or a
+     * level and the opaque location of the site, are reached by the same variables, that level and those further back are collapsed:
+     * into the opaque location, with their slots, when they hold values or the site already has one, as it points to everything they
+     * pointed to; into the shallowest of them otherwise, as they are only locations, holding objects that existed before.
+     *
+     * {{{
+     *   original --> v' | v''    ==>    original --> v'
+     *   x --> a | @n'' | @n'     ==>    x --> a | #n,  #n --> what @n'', @n' and their slots pointed to    (n creates a value)
+     *   x --> a | @r'' | @r'     ==>    x --> a | @r',  @r' --> what @r'' and @r' pointed to              (r only reads)
+     * }}}
+     *
+     * The head always stabilizes. It keeps what it held before, as it joins its previous heap, and collapsing only merges objects,
+     * so it can only grow. It is also bounded: the levels of a site are reached by different sets of variables, so a site has at most
+     * one level per set of variables, besides its opaque location.
      *
      * {{{
      *   entry:     x --> a
-     *   back edge: x --> n       (n created by the body)
-     *   head:      x --> a | n'  (n' is n, relocated to the previous iteration)
+     *   back edge: x --> @n               (n created by the body)
+     *   head:      x --> a | @n'          (n' is n, one iteration back)
+     *   later:     x --> a | @n' | @n''   ==>    x --> a | #n    (x reaches both: #n is opaque)
      * }}}
      */
     private def refineWhile(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: While)(using symbols: Symbols): HeapApproximationAnalysis = {
@@ -600,12 +604,13 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
       val entryHeaps = graph
         .parentsOf(point)
+        .toSeq
         .filter(_.id != backEdge)
         .map(parent => analysis.resolveHeapAt(parent.id))
 
-      val headHeaps = entryHeaps ++ analysis.heapAt.get(point.id)
+      val loopEntry = HeapPointApproximation.merge(point.scope, entryHeaps)
       val entryHeap = HeapPointApproximation
-        .merge(point.scope, headHeaps)
+        .merge(point.scope, loopEntry +: analysis.heapAt.get(point.id).toSeq)
         .prune(point.scope)
 
       val backHeap = analysis.resolveHeapAt(backEdge)
@@ -615,24 +620,103 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       val previousIteration = ExpressionRegistry(ExpressionID(e))
-      val iterationHeap = backHeap.withoutResults(e)
-      val relocatedHeap = iterationHeap
-        .created(entryHeap)
-        .foldLeft(iterationHeap)((heap, created) => heap.withRelocate(previousIteration, created))
-        .prune(point.scope)
 
-      val mergedHeap = HeapPointApproximation.merge(point.scope, Seq(entryHeap, relocatedHeap))
-      val outsideHeap = HeapPointApproximation.merge(point.scope, entryHeaps :+ relocatedHeap)
+      @tailrec
+      def collapseIterations(heap: HeapPointApproximation): HeapPointApproximation = {
+        def base(site: ExpressionID): ExpressionID = previousIteration.unrelocate(site).fold(site)(base)
+        def level(site: ExpressionID): Int = previousIteration.unrelocate(site).fold(0)(level(_) + 1)
 
-      val finalHeap = mergedHeap.references.references.keySet
-        .foldLeft(mergedHeap) { (heap, holder) =>
-          if (relocatedHeap.references.get(holder).isEmpty || !relocatedHeap.isFresh(holder)) {
-            heap
-          } else {
-            heap.withReference(holder, outsideHeap.references(holder))
-          }
+        val named = heap.objects.keySet.toSeq
+          .collect { case original: HeapOriginalLocation => heap.references(original).toSet.collect { case value: HeapValue => value } }
+          .find(_.size > 1)
+          .getOrElse(OrderedSet.empty)
+
+        if (named.nonEmpty) {
+          val kept = named.minBy(value => (level(value.site), value.site.toString))
+
+          return collapseIterations(heap.renamed((named - kept).map(value => (value: HeapObject) -> (kept: HeapObject)).toOrderedMap))
         }
+
+        def reachedBy(reference: HeapReference, visited: Set[HeapObject]): Set[HeapObject] = reference.toSet.flatMap {
+          case target if visited(target) => OrderedSet(target)
+          case opaque: HeapOpaqueLocation => OrderedSet(opaque)
+          case location: HeapLocation => reachedBy(heap.references(location), visited + location) + location
+          case target => OrderedSet(target)
+        }
+
+        val reachers = heap.variables.toSeq
+          .flatMap(variable => reachedBy(heap.references(variable), OrderedSet.empty).map(_ -> variable.identifier))
+          .orderedGroupMap(_._1)(_._2)
+          .withDefaultValue(Seq.empty)
+
+        def reachersOf(heapObjects: Iterable[HeapObject]): Set[Identifier] = heapObjects.flatMap(reachers).toOrderedSet
+
+        val sites = heap.objects.keySet.toSeq
+          .collect {
+            case value: HeapValue => value -> value.site
+            case location: HeapValueLocation => location -> location.site
+          }
+          .filter { case (_, site) => previousIteration.unrelocate(site).isDefined }
+
+        val collapsible = sites
+          .orderedGroupMap { case (_, site) => base(site) } { case (heapObject, site) => level(site) -> heapObject }
+          .toSeq
+          .sortBy { case (base, _) => base.toString }
+          .flatMap { case (base, leveled) =>
+            val opaque = HeapOpaqueLocation(previousIteration.relocate(base))
+            val levels = leveled.orderedGroupMap(_._1)(_._2).toSeq.sortBy(_._1)
+            val reached = levels.map { case (level, heapObjects) => level -> reachersOf(heapObjects) }
+
+            def isRepeated(level: Int, held: Set[Identifier]): Boolean =
+              (heap.isAlive(opaque) && reachersOf(Seq(opaque)) == held) || reached.exists { case (deeper, deeperHeld) => deeper > level && deeperHeld == held }
+
+            reached.collectFirst { case (first, held) if isRepeated(first, held) => opaque -> levels.filter(_._1 >= first).map(_._2) }
+          }
+
+        if (collapsible.isEmpty) {
+          return heap
+        }
+
+        val (opaque, collapsedLevels) = collapsible.head
+        val collapsed = collapsedLevels.flatten
+        val values = collapsed.collect { case value: HeapValue => value }
+
+        if (values.isEmpty && !heap.isAlive(opaque)) {
+          val kept = collapsedLevels.head.head
+          val merged = heap.renamed(collapsed.map(location => location -> kept).toOrderedMap)
+          val withoutItself = merged.references(kept).flatMap {
+            case `kept` => NoHeapReference
+            case target => ExactHeapReference(target)
+          }
+
+          return collapseIterations(merged.withReference(kept, withoutItself))
+        }
+
+        val slots = values.flatMap(heap.resolveSlots)
+        val renaming: Map[HeapObject, HeapObject] =
+          (collapsed ++ slots.map(HeapOriginalLocation(_)) ++ values.collect { case collection: HeapCollection => collection.elements }).map(_ -> opaque).toOrderedMap
+
+        val contents = HeapReference
+          .union((collapsed.collect { case location: HeapLocation => location } ++ slots :+ opaque).map(heap.references(_)))
+          .map(_.substitute(renaming))
+
+        collapseIterations(
+          heap
+            .withoutObject(renaming.keySet ++ slots)
+            .renamed(renaming)
+            .withLocation(opaque)
+            .withReference(opaque, contents)
+        )
+        
+      }
+
+      val iterationHeap = backHeap.withoutResults(e)
+      val shiftedHeap = iterationHeap
+        .withRelocate(previousIteration, iterationHeap.created(loopEntry))
         .prune(point.scope)
+
+      val joinedHeap = HeapPointApproximation.merge(point.scope, Seq(entryHeap, shiftedHeap))
+      val finalHeap = collapseIterations(joinedHeap).prune(point.scope)
 
       analysis.withHeap(point, finalHeap)
     }
@@ -814,7 +898,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       refineExternal(analysis, point)
     }
 
-    /** Enters the callee with its parameters bound to the arguments, and imports its effects and result.
+    /** Enters the callee with its parameters bound to the arguments, and imports its effects and result, without the conditions on its locals.
      *
      * {{{
      *   caller:  a --> o                      f(a), where def f(p) = { p.g = C(); p }
@@ -831,18 +915,18 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val capturedVariables = definition.capturedVariables.map(vd => heap.resolveVariable(vd.id))
       val arguments = args.map(analysis.resolveExpression(heap, _)) ++ capturedVariables
 
-      if (arguments.exists(heap.isAmbiguous)) {
+      if (arguments.exists(argument => heap.dereference(argument).isAmbiguous)) {
         throw AliasingRewriteException.unimportableCall(e)
       }
 
       val graph = definition.graph
-      val scope = graph.scopeAt(graph.entrypoint)
+      val scope = graph.pointAt(graph.entrypoint)
       val scopedHeap = heap.withScope(scope)
 
-      val initialHeap = graph.params
+      val initialHeap = graph.parameters
         .zip(arguments)
         .foldLeft(scopedHeap) { case (heap, (vd, argument)) => heap.withReassignVariable(vd.id, argument) }
-        .withRestriction(graph.params.map(_.id).toOrderedSet)
+        .withRestriction(graph.parameters.map(_.id).toOrderedSet)
 
       val entryAnalysis = analysis.copy(graph = graph, heapAt = OrderedMap(graph.entrypoint -> initialHeap))
       val resultAnalysis = refineBody(entryAnalysis)
@@ -854,13 +938,11 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val bindings = definition.params.zip(args).toOrderedMap
       val unstable = bindings.collect { case (vd, arg) if !isStable(arg) => vd.id }.toOrderedSet
       val translatedResultHeap = resultHeap
-        .withoutConditionOn(unstable)
+        .withoutConditionOn(unstable ++ graph.localVariables)
         .withSubstitution(bindings)
 
       val context = ExpressionRegistry(ExpressionID(e))
-      val relocatedResultHeap = translatedResultHeap
-        .created(initialHeap)
-        .foldLeft(translatedResultHeap)((heap, value) => heap.withRelocate(context, value))
+      val relocatedResultHeap = translatedResultHeap.withRelocate(context, translatedResultHeap.created(initialHeap))
 
       val finalHeap = heap
         .withOverride(relocatedResultHeap)
@@ -918,9 +1000,10 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     /** Reads a slot of the receiver, giving a name to its original content the first time it is read.
      *
      * {{{
-     *   @r --> o,  o.f --> original           ==>    original --> v,  @r.f --> v    (v names the original, o.f is unchanged)
-     *   @r --> o,  o.f --> w                  ==>    @r.f --> w
-     *   @r --> o1 | o2,  o1.f --> original    ==>    o1.f --> v | original,  @r.f --> v | ...    (only one of them is read)
+     *   @r --> o,  o.f --> original           ==>    original --> v,  @r.f = original    (v names the original, o.f is unchanged)
+     *   @r --> o,  o.f --> l                  ==>    @r.f = l    (the read shares the location of the slot)
+     *   @r --> o1 | o2,  o1.f --> original    ==>    @r.f --> v | ...,  o1.f --> @r.f | original    (only one of them is read)
+     *   @r --> o1 | o2,  o1.f --> l           ==>    @r.f --> l | ...    (o1.f is unchanged)
      * }}}
      */
     private def refineSlotSelect(analysis: HeapApproximationAnalysis, point: ProgramPoint, receiver: Expr, accessor: HeapAccessor)(using symbols: Symbols): HeapApproximationAnalysis = {
@@ -931,31 +1014,49 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val values = heap.resolveValues[HeapValue](location).filter(_.hasSlot(accessor))
 
       val (original, registered) = heap.withValue(ExpressionID(e), e.getType)
-      val contents = values
-        .map(owner => owner -> heap.dereference(heap.references(HeapSlot(owner, accessor))).withOriginal(original))
-        .toOrderedMap[HeapObject, HeapReference]
-
       val owners = heap.dereference(ExactHeapReference(location))
+
       val observed = owners match {
         case ExactHeapReference(owner: HeapValue) if values(owner) =>
           val slot = HeapSlot(owner, accessor)
-          val unread = heap.dereference(heap.references(slot)).toSet.collect { case unread: HeapOriginal => unread }
-
-          unread.foldLeft(registered.withReference(slot, heap.references(slot))) { (heap, unread) =>
-            heap.withReference(unread, ExactHeapReference(original))
+          val unread = heap.dereference(heap.references(slot)).toSet.collect { case unread: HeapOriginalLocation => unread }
+          val named = unread.foldLeft(registered.withSlot(slot).withReference(slot, heap.references(slot))) { (heap, unread) =>
+            heap.withOriginal(unread).withReference(unread, ExactHeapReference(original))
           }
+
+          named.withExpressionResult(e, heap.references(slot))
 
         case _ =>
-          values.foldLeft(registered) { (heap, owner) =>
-            val slot = HeapSlot(owner, accessor)
-
-            heap.withReference(slot, owners.flatMap(candidate => if (candidate == owner) contents(owner) else heap.references(slot)))
+          def isUnread(target: HeapObject): Boolean = target match {
+            case unread: HeapOriginalLocation => !heap.isAlive(unread)
+            case _ => false
           }
+
+          val contents = owners.flatMap {
+            case owner: HeapValue if values(owner) =>
+              heap.references(HeapSlot(owner, accessor)).map(target => if (isUnread(target)) original else target)
+
+            case opaque: HeapOpaqueLocation =>
+              ExactHeapReference(opaque)
+
+            case _ =>
+              NoHeapReference
+          }
+
+          val read = registered.withExpressionResult(e, contents)
+          val result = read.results(ExpressionID(e))
+
+          values
+            .filter(owner => heap.references(HeapSlot(owner, accessor)).toSet.exists(isUnread))
+            .foldLeft(read) { (observed, owner) =>
+              val slot = HeapSlot(owner, accessor)
+              val content = heap.references(slot)
+
+              observed.withSlot(slot).withReference(slot, owners.flatMap(candidate => if (candidate == owner) content.map(target => if (isUnread(target)) result else target) else content))
+            }
       }
 
-      val result = owners.flatMap(owner => contents.getOrElse(owner, NoHeapReference))
-
-      analysis.withHeap(point, observed.withExpressionResult(e, result))
+      analysis.withHeap(point, observed)
     }
 
     /** `r.f = e`: see `refineSlotAssignment`. */
@@ -990,11 +1091,16 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val values = heap.resolveValues[HeapValue](location).filter(_.hasSlot(accessor))
 
       val owners = heap.dereference(ExactHeapReference(location))
+
+      if (heap.dereference(owners).isOpaque) {
+        throw AliasingRewriteException.loopSummary(point.e)
+      }
+
       val (reference, stored) = resolveContent(analysis, heap, value)
       val refined = values.foldLeft(stored) { (heap, owner) =>
         val slot = HeapSlot(owner, accessor)
 
-        heap.withReference(slot, owners.flatMap(candidate => if (candidate == owner) reference else heap.references(slot)))
+        heap.withSlot(slot).withReference(slot, owners.flatMap(candidate => if (candidate == owner) reference else heap.references(slot)))
       }
 
       analysis.withHeap(point, refined)
@@ -1035,8 +1141,9 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val (value, registered) = heap.withValue(ExpressionID(point.e), point.e.getType)
       val initialized = components.foldLeft(registered) { case (heap, (accessor, component)) =>
         val (content, stored) = resolveContent(analysis, heap, component)
+        val slot = HeapSlot(value, accessor)
 
-        stored.withReference(HeapSlot(value, accessor), content)
+        stored.withSlot(slot).withReference(slot, content)
       }
 
       analysis.withHeap(point, initialized.withExpressionResult(point.e, ExactHeapReference(value)))
@@ -1050,10 +1157,10 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     private def refineMutableMapUpdated(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapUpdated)(using symbols: Symbols): HeapApproximationAnalysis =
       refineCollectionUpdated(analysis, point, e.map, e.key, e.value)
 
-    /** Creates a fresh collection sharing its elements with the source, then writes one element.
+    /** Creates a fresh collection sharing its elements with the source, with a copy of each known element, then writes one element.
      *
      * {{{
-     *   s --> s*    ==>    s --> s* | n*,  n --> s* | n*,  n[i] --> w,  @e --> n    (n fresh, @e --> w)
+     *   s --> s*,  s[k] --> v    ==>    s --> s* | n*,  n --> s* | n*,  n[k] --> v,  n[i] --> w,  @e --> n    (n fresh, @e --> w)
      * }}}
      */
     private def refineCollectionUpdated(analysis: HeapApproximationAnalysis, point: ProgramPoint, source: Expr, index: Expr, value: Expr)(using symbols: Symbols): HeapApproximationAnalysis = {
@@ -1061,6 +1168,10 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val heap = analysis.resolveParentHeap(point)
 
       val location = analysis.resolveLocation(heap, source)
+
+      if (heap.dereference(ExactHeapReference(location)).isOpaque) {
+        throw AliasingRewriteException.loopSummary(e)
+      }
 
       if (CallResult.isWithin(value)) {
         return analysis.withHeap(point, heap.withExpressionResult(e, ExactHeapReference(location)))
@@ -1075,9 +1186,21 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val sources = heap.resolveValues[HeapCollection](location)
       val elements = sources.foldLeft(registered.references(collection))((elements, source) => elements.union(registered.references(source)))
       val (reference, stored) = resolveContent(analysis, registered, value)
-      val updated = (sources + collection)
-        .foldLeft(stored)((heap, shared) => heap.withReference(shared, elements))
-        .withAssignElement(collection, index, reference)
+      val shared = (sources + collection).foldLeft(stored)((heap, shared) => heap.withReference(shared, elements))
+
+      val slots = sources.toSeq
+        .flatMap(shared.resolveSlots)
+        .collect { case slot: HeapElement => slot }
+
+      val copied = slots.foldLeft(shared) { (heap, slot) =>
+        val element = heap.references
+          .get(collection.resolveSlot(slot.accessor))
+          .fold(heap.references(slot))(_.union(heap.references(slot)))
+
+        heap.withAssignElement(collection, slot.index, element)
+      }
+
+      val updated = copied.withAssignElement(collection, index, reference)
 
       analysis.withHeap(point, updated.withExpressionResult(e, ExactHeapReference(collection)))
     }
@@ -1097,7 +1220,13 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         return analysis.withHeap(point, registered.withExpressionResult(e, ExactHeapReference(collection)))
       }
 
-      val sources = heap.resolveValues[HeapCollection](analysis.resolveLocation(heap, e.map))
+      val location = analysis.resolveLocation(heap, e.map)
+
+      if (heap.dereference(ExactHeapReference(location)).isOpaque) {
+        throw AliasingRewriteException.loopSummary(e)
+      }
+
+      val sources = heap.resolveValues[HeapCollection](location)
       val elements = sources.foldLeft(registered.references(collection))((elements, source) => elements.union(registered.references(source)))
       val shared = (sources + collection).foldLeft(registered)((heap, shared) => heap.withReference(shared, elements))
 
@@ -1189,7 +1318,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
       val heap = analysis.resolveParentHeap(point)
 
-      if (heap.isShared(analysis.resolveLocation(heap, collection))) {
+      if (heap.resolveTargetTree(analysis.resolveLocation(heap, collection)).isShared) {
         throw AliasingRewriteException.sharedCollection(collection)
       }
     }
@@ -1203,12 +1332,12 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         .filter(arg => symbols.isMutableType(arg.getType))
         .map(arg => analysis.resolveLocation(heap, arg)) ++ captured
 
-      val reachable = sources.map(heap.resolveAllTargets)
-      val overlapping = reachable
+      val trees = sources.map(heap.resolveTargetTree)
+      val overlapping = trees
         .combinations(2)
-        .exists { case Seq(first, second) => !first.intersect(second).isEmpty }
+        .exists { case Seq(first, second) => !first.targets.intersect(second.targets).isEmpty }
 
-      val entangled = sources.exists(source => !heap.isTree(source))
+      val entangled = trees.exists(tree => !tree.isTree)
 
       if (overlapping || entangled) {
         throw AliasingRewriteException.sharedArgument(point.e)

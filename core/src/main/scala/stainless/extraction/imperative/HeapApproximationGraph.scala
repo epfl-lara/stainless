@@ -6,22 +6,130 @@ package imperative
 
 import inox.collections.*
 
-
 import scala.annotation.tailrec
+import scala.collection.immutable.SortedSet
+import scala.collection.immutable.Queue
 
 trait HeapApproximationGraphs extends HeapApproximationPoints {
   import s._
   import s.exprOps.Deconstructor
 
-  /** A node of the graph: the expression `e`, the scope it runs in, and the variables live after it. */
-  case class ProgramPoint(scope: Int, e: Expr, live: Set[Identifier] = OrderedSet.empty) {
-    /** The id of the expression of this point. */
-    def id: ExpressionID = ExpressionID(e)
+  /** Iterates over the points of a graph, in a given order, until no point is left to visit. */
+  object HeapApproximationGraphFixpointRunner {
+    /** The points left to visit, in the order of the fixpoint. */
+    final class Worklist(queue: SortedSet[ProgramPoint]) {
+      /** Whether no point is left to visit. */
+      def isEmpty: Boolean = queue.isEmpty
+
+      /** Schedules `elements`. */
+      def enqueueAll(elements: ProgramPoint*): Worklist = Worklist(queue ++ elements)
+
+      /** The next point to visit, and the worklist without it. */
+      def dequeue(): (ProgramPoint, Worklist) = (queue.head, Worklist(queue.tail))
+    }
+
+    /** `initial` after visiting the points of `start`, then the points each visit schedules, in the given order. */
+    private def execute[S](start: Iterable[ProgramPoint], initial: S)(visit: (S, ProgramPoint) => (S, Set[ProgramPoint]))(using Ordering[ProgramPoint]): S = {
+      @tailrec
+      def executeAll(queue: Worklist, state: S): S = {
+        if (queue.isEmpty) {
+          return state
+        }
+
+        val (point, rest) = queue.dequeue()
+        val (newState, scheduled) = visit(state, point)
+        val newQueue = rest.enqueueAll(scheduled.toSeq*)
+
+        executeAll(newQueue, newState)
+      }
+
+      executeAll(Worklist(SortedSet.from(start)), initial)
+    }
+
+    /** `initial` after visiting the points of `start`, then, in forward order, the points after each point that `transfer` says changed. */
+    def forward[S](graph: HeapApproximationGraph, start: Iterable[ProgramPoint], initial: S)(transfer: (S, ProgramPoint) => (S, Boolean)): S =
+      execute(start, initial)((state, point) => {
+        val (newState, changed) = transfer(state, point)
+        val scheduled = if changed then graph.nextOf(point) else OrderedSet.empty
+
+        (newState, scheduled)
+      })(using ProgramPointForwardOrdering)
+
+    /** `initial` after visiting the points of `start`, then, in backward order, the points before each point that `transfer` says changed. */
+    def backward[S](graph: HeapApproximationGraph, start: Iterable[ProgramPoint], initial: S)(transfer: (S, ProgramPoint) => (S, Boolean)): S =
+      execute(start, initial)((state, point) => {
+        val (newState, changed) = transfer(state, point)
+        val scheduled = if changed then graph.parentsOf(point) else OrderedSet.empty
+
+        (newState, scheduled)
+      })(using ProgramPointBackwardOrdering)
   }
 
-  /** The control flow of a function body, from `entrypoint` to `exitpoint`, with one point per expression. */
+  /** A node of the graph: its `index` in the graph, the expression `e`, and the scope it runs in.
+   *
+   * A point is indexed above its parents, except for the back edge of a loop. The code after a `return` or an error has no
+   * parent from the entry, and is indexed among the other points.
+   */
+  case class ProgramPoint(index: Int, scope: Int, e: Expr) {
+    /** The id of the expression of this point. */
+    def id: ExpressionID = ExpressionID(e)
+
+    /** The variables this point declares. */
+    def declaredVariables: Set[Identifier] = e match {
+      case Let(vd, _, _) => OrderedSet(vd.id)
+      case LetVar(vd, _, _) => OrderedSet(vd.id)
+
+      case _ => OrderedSet.empty
+    }
+
+    /** The variables this point gives a value to: those it declares, and the one it assigns. */
+    def assignedVariables: Set[Identifier] = e match {
+      case Assignment(v, _) => OrderedSet(v.id)
+
+      case _ => declaredVariables
+    }
+
+    /** The variables this point reads itself: those of the parts of its expression that have no point of their own. */
+    def dependsOnVariables: Set[Identifier] = {
+      val variables = e match {
+        case v: Variable => OrderedSet(v)
+        case w @ WriteBack(_) => OrderedSet(w.v)
+
+        case x: Lambda => exprOps.variablesOf(x)
+        case LetRec(fds, _) => {
+          val parameters = fds.flatMap(fd => fd.params.map(_.toVariable)).toOrderedSet
+          val locals = fds.flatMap(fd => exprOps.variablesOf(fd.fullBody)).toOrderedSet
+
+          locals -- parameters
+        }
+
+        case w: While => (w.pred.toSeq ++ w.pred2).flatMap(exprOps.variablesOf).toOrderedSet
+        case m: MatchExpr => exprOps.variablesOf(m)
+
+        case _ => OrderedSet.empty
+      }
+
+      variables.map(_.id)
+    }
+  }
+
+  /** Orders the points before the points they lead to: lowest index first. */
+  object ProgramPointForwardOrdering extends Ordering[ProgramPoint] {
+    def compare(a: ProgramPoint, b: ProgramPoint): Int = Integer.compare(a.index, b.index)
+  }
+
+  /** Orders the points after the points they lead to: highest index first. */
+  object ProgramPointBackwardOrdering extends Ordering[ProgramPoint] {
+    def compare(a: ProgramPoint, b: ProgramPoint): Int = Integer.compare(b.index, a.index)
+  }
+
+  /** The control flow of a function body, from `entrypoint` to `exitpoint`, with one point per expression.
+   *
+   * The `parameters` include the `captured` variables, those the body reads from the function that defines it.
+   */
   case class HeapApproximationGraph private (
-    params: Seq[ValDef],
+    parameters: Seq[ValDef],
+    captured: Seq[ValDef],
 
     entrypoint: ExpressionID,
     exitpoint: ExpressionID,
@@ -30,19 +138,11 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
     parents: Map[ExpressionID, Set[ExpressionID]],
     transitions: Map[ExpressionID, Set[ExpressionID]],
   ) {
-    /** The scope of `point`. */
-    def scopeAt(point: ExpressionID): Int = points(point).scope
+    /** The parameters and the variables the body declares. */
+    lazy val locals: Set[Identifier] = parameters.map(_.id).toOrderedSet ++ localVariables
 
     /** The variables the body declares. */
-    lazy val locals: Set[Identifier] = points.values
-      .collect {
-        case ProgramPoint(_, Let(vd, _, _), _) => vd.id
-        case ProgramPoint(_, LetVar(vd, _, _), _) => vd.id
-      }
-      .toOrderedSet
-
-    /** The parameters and the variables the body declares. */
-    lazy val declared: Set[Identifier] = params.map(_.id).toOrderedSet ++ locals
+    lazy val localVariables: Set[Identifier] = points.values.flatMap(_.declaredVariables).toOrderedSet
 
     /** The results each point reads: those of its operands, except the one it passes on as its own. */
     lazy val dependsOn: Map[ExpressionID, Set[ExpressionID]] = points.map { case (id, point) =>
@@ -51,11 +151,63 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       id -> operands.map(exitOf).filter(_ != exitOf(point.e)).toOrderedSet
     }
 
-    /** Adds the point of `e`, at `scope`. */
+    /** The variables in scope after each point: the parameters, and the variables declared on the way to it whose scope it has not left. */
+    private lazy val variablesInScope: Map[ExpressionID, Set[Identifier]] = {
+      val declarationScopes = points.values
+        .flatMap(point => point.declaredVariables.map(_ -> point.scope))
+        .toOrderedMap
+
+      HeapApproximationGraphFixpointRunner.forward(this, points.values.filter(_.id != entrypoint), OrderedMap(entrypoint -> parameters.map(_.id).toOrderedSet))((results, point) => {
+        val previous = results.get(point.id)
+        val variables = parentsOf(point).foldLeft(OrderedSet.empty[Identifier])((acc, x) => acc ++ results.getOrElse(x.id, OrderedSet.empty))
+        
+        val newVariables = (variables ++ point.declaredVariables).filter(x => declarationScopes.get(x).forall(_ <= point.scope))
+        val changed = !previous.contains(newVariables)
+
+        (results + (point.id -> newVariables), changed)
+      })
+    }
+
+    /** The variables live after each point: read later, or captured by a lambda or a local function on the way to it.
+     *
+     * A captured variable stays live after its scope ends, where it can no longer be designated.
+     */
+    private lazy val variablesLive: Map[ExpressionID, Set[Identifier]] = {
+      val capturedAfter = HeapApproximationGraphFixpointRunner.forward(this, points.values.filter(_.id != entrypoint), OrderedMap(entrypoint -> captured.map(_.id).toOrderedSet))((results, point) => {
+        val previous = results.get(point.id)
+        val variables = parentsOf(point).foldLeft(OrderedSet.empty[Identifier])((acc, x) => acc ++ results.getOrElse(x.id, OrderedSet.empty))
+        
+        val newVariables = point.e match {
+          case _: Lambda | _: LetRec => variables ++ point.dependsOnVariables
+          case _ => variables
+        }
+
+        val changed = !previous.contains(newVariables)
+        (results + (point.id -> newVariables), changed)
+      })
+
+      val liveBefore = HeapApproximationGraphFixpointRunner.backward(this, points.values, OrderedMap.empty[ExpressionID, Set[Identifier]])((results, point) => {
+        val previous = results.get(point.id)
+        val variables = nextOf(point).foldLeft(OrderedSet.empty[Identifier])((acc, x) => acc ++ results.getOrElse(x.id, OrderedSet.empty))
+        
+        val newVariables = variables -- point.assignedVariables ++ point.dependsOnVariables
+        val changed = !previous.contains(newVariables)
+
+        (results + (point.id -> newVariables), changed)
+      })
+
+      points.map { case (id, point) =>
+        val read = nextOf(point).foldLeft(OrderedSet.empty[Identifier])((acc, x) => acc ++ liveBefore.getOrElse(x.id, OrderedSet.empty))
+
+        id -> (read ++ capturedAfter.getOrElse(id, OrderedSet.empty))
+      }
+    }
+
+    /** Adds the point of `e`, at `scope`, indexed after the points already added. */
     private def withProgramPoint(scope: Int, e: Expr): HeapApproximationGraph = {
       assert(!points.contains(ExpressionID(e)), s"Expression instance appears twice in the graph: $e")
 
-      copy(points = points + (ExpressionID(e) -> ProgramPoint(scope, e)))
+      copy(points = points + (ExpressionID(e) -> ProgramPoint(points.size, scope, e)))
     }
 
     /** Adds an edge from `from` to `to`. */
@@ -69,13 +221,16 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
         transitions = transitions + (from -> (transitions.getOrElse(from, OrderedSet.empty) ++ to))
       )
 
+    /** The scope of `point`. */
+    def pointAt(point: ExpressionID): Int = points(point).scope
+
     /** The points with an edge to `point`. */
-    def parentsOf(point: ProgramPoint): Seq[ProgramPoint] =
-      parents.getOrElse(point.id, OrderedSet.empty).toSeq.map(points)
+    def parentsOf(point: ProgramPoint): Set[ProgramPoint] =
+      parents.getOrElse(point.id, OrderedSet.empty).map(points)
 
     /** The points `point` has an edge to. */
-    def nextOf(point: ProgramPoint): Seq[ProgramPoint] =
-      transitions.getOrElse(point.id, OrderedSet.empty).toSeq.map(points)
+    def nextOf(point: ProgramPoint): Set[ProgramPoint] =
+      transitions.getOrElse(point.id, OrderedSet.empty).map(points)
 
     /** The point whose result is the result of `e`: the body of a binding, the condition of a loop, `e` itself otherwise. */
     def exitOf(e: Expr): ExpressionID = e match {
@@ -87,125 +242,75 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       case _ => ExpressionID(e)
     }
 
-    /** Records at each point the variables live after it, the variables captured by a lambda or a local function being always live. */
-    private def computeLiveness(using Symbols): HeapApproximationGraph = {
-      def readsCollection(value: Expr): Boolean = value match {
-        case _: Snapshot | _: FreshCopy => false
-        case _: ArraySelect | _: MutableMapApply => true
-        case _ =>
-          val Deconstructor(operands, _) = value: @unchecked
-          operands.exists(readsCollection)
+    /** Indexes each point after its parents, ignoring the back edges of loops. */
+    private def computeOrdering: HeapApproximationGraph = {
+      def isBackEdge(from: ExpressionID, to: ExpressionID): Boolean = points(to).e match {
+        case w: While => exitOf(w.body) == from
+        case _ => false
       }
 
-      def sourcesOf(value: Expr): Set[Identifier] =
-        if (readsCollection(value)) exprOps.variablesOf(value).map(_.id) else OrderedSet.empty
-
-      val sources: Map[Identifier, Set[Identifier]] = points.values
-        .toSeq
-        .flatMap(_.e match {
-          case Let(vd, value, _) => Seq(vd.id -> sourcesOf(value))
-          case LetVar(vd, value, _) => Seq(vd.id -> sourcesOf(value))
-          case Assignment(v, value) => Seq(v.id -> sourcesOf(value))
-          case ArrayUpdate(array, _, value) => exprOps.variablesOf(value).toSeq.map(_.id -> exprOps.variablesOf(array).map(_.id))
-          case MutableMapUpdate(map, _, value) => exprOps.variablesOf(value).toSeq.map(_.id -> exprOps.variablesOf(map).map(_.id))
-          case _ => Seq.empty
-        })
-        .orderedGroupMapReduce(_._1)(_._2)(_ ++ _)
+      def forwardParents(id: ExpressionID): Set[ExpressionID] =
+        parents.getOrElse(id, OrderedSet.empty).filterNot(isBackEdge(_, id))
 
       @tailrec
-      def withSources(pending: List[Identifier], visited: Set[Identifier]): Set[Identifier] = pending match {
-        case Nil => visited
-        case head :: rest if visited(head) => withSources(rest, visited)
-        case head :: rest => withSources(sources.getOrElse(head, OrderedSet.empty).toList ++ rest, visited + head)
+      def visit(queue: Queue[ExpressionID], seen: Set[ExpressionID], ordered: Seq[ExpressionID]): Seq[ExpressionID] = {
+        if (queue.isEmpty) {
+          return ordered
+        }
+
+        val (id, rest) = queue.dequeue
+        val newSeen = seen + id
+        val ready = transitions
+          .getOrElse(id, OrderedSet.empty)
+          .filter(successor => !newSeen(successor) && forwardParents(successor).forall(newSeen))
+
+        visit(rest.enqueueAll(ready), newSeen, ordered :+ id)
       }
 
-      def usesOf(e: Expr): Set[Identifier] = e match {
-        case v: Variable => withSources(List(v.id), OrderedSet.empty)
-        case e @ WriteBack(_) => OrderedSet(e.v.id)
-        case w: While =>
-          (w.pred.toSeq ++ w.pred2)
-            .flatMap(exprOps.variablesOf)
-            .map(_.id)
-            .toOrderedSet
-        case _ => OrderedSet.empty
-      }
+      val roots = points.keys.filter(forwardParents(_).isEmpty)
+      val ordered = visit(Queue.from(roots), OrderedSet.empty, Seq.empty)
 
-      def definedBy(e: Expr): Set[Identifier] = e match {
-        case Let(vd, _, _) => OrderedSet(vd.id)
-        case LetVar(vd, _, _) => OrderedSet(vd.id)
-        case Assignment(v, _) => OrderedSet(v.id)
-        case _ => OrderedSet.empty
-      }
-
-      def capturedBy(e: Expr): Set[Identifier] = e match {
-        case lambda: Lambda => exprOps.variablesOf(lambda).map(_.id)
-        case LetRec(fds, _) =>
-          fds
-            .flatMap(fd => exprOps.variablesOf(fd.fullBody) -- fd.params.map(_.toVariable))
-            .map(_.id)
-            .toOrderedSet
-        case _ => OrderedSet.empty
-      }
-
-      val returned = points.values.collect { case ProgramPoint(_, LetVar(_, Variable(id, _, _), _), _) => id }.toOrderedSet
-
-      def liveIn(id: ExpressionID, liveOut: Map[ExpressionID, Set[Identifier]]): Set[Identifier] =
-        usesOf(points(id).e) ++ (liveOut.getOrElse(id, OrderedSet.empty) -- definedBy(points(id).e))
-
-      @tailrec
-      def propagate(pending: List[ExpressionID], liveOut: Map[ExpressionID, Set[Identifier]]): Map[ExpressionID, Set[Identifier]] = pending match {
-        case Nil => liveOut
-        case id :: rest =>
-          val out =
-            if (id == exitpoint) params.map(_.id).toOrderedSet -- returned
-            else transitions.getOrElse(id, OrderedSet.empty).flatMap(liveIn(_, liveOut))
-
-          if (liveOut.get(id).contains(out)) {
-            return propagate(rest, liveOut)
-          }
-
-          val next = parents.getOrElse(id, OrderedSet.empty).toList ++ rest
-
-          propagate(next, liveOut + (id -> out))
-      }
-
-      val captured = points.values
-        .flatMap(point => capturedBy(point.e))
-        .toOrderedSet
-      val liveOut = propagate(points.keys.toList, OrderedMap.empty)
-
-      copy(points = points.map { case (id, point) => id -> point.copy(live = liveOut.getOrElse(id, OrderedSet.empty) ++ definedBy(point.e) ++ captured) })
+      copy(points = ordered.zipWithIndex.map { case (id, index) => id -> points(id).copy(index = index) }.toOrderedMap)
     }
+
+    /** The variables in scope after `point`. */
+    def variablesInScopeAt(point: ProgramPoint): Set[Identifier] = variablesInScope.getOrElse(point.id, OrderedSet.empty)
+
+    /** The variables live after `point`: read later, or captured by a lambda or a local function. */
+    def variablesLiveAt(point: ProgramPoint): Set[Identifier] = variablesLive.getOrElse(point.id, OrderedSet.empty)
   }
 
   object HeapApproximationGraph {
-    /** The graph of `e`, a body with parameters `params`, whose points start at scope `baseScope`. */
-    def build(params: Seq[ValDef], e: Expr, baseScope: Int = 0)(using symbols: Symbols): HeapApproximationGraph = {
+    /** The graph of `e`, a body with parameters `params` that reads the variables `captured` of the function defining it, whose
+     * points start at scope `baseScope`.
+     */
+    def build(params: Seq[ValDef], captured: Seq[ValDef], e: Expr, baseScope: Int = 0)(using symbols: Symbols): HeapApproximationGraph = {
       def isSingleton(e: Expr): Boolean = e.getClass.getName.endsWith("$")
 
       def buildRec(graph: HeapApproximationGraph, scope: Int, next: Set[ExpressionID], e: Expr): (ExpressionID, HeapApproximationGraph) = e match {
+        // value -> let -> body -> next
         case e @ Let(_, value, body) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope + 1, OrderedSet(newPoint), value)
-          val (bodyPoint, graph2) = buildRec(graph1, scope + 1, next, body)
+          val (bodyPoint, graph1) = buildRec(graph, scope + 1, next, body)
 
-          val graph3 = graph2
+          val graph2 = graph1
             .withProgramPoint(scope + 1, e)
             .withTransition(newPoint, bodyPoint)
 
-          (valuePoint, graph3)
+          buildRec(graph2, scope + 1, OrderedSet(newPoint), value)
 
+        // value -> letvar -> body -> next
         case e @ LetVar(_, value, body) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope + 1, OrderedSet(newPoint), value)
-          val (bodyPoint, graph2) = buildRec(graph1, scope + 1, next, body)
+          val (bodyPoint, graph1) = buildRec(graph, scope + 1, next, body)
 
-          val graph3 = graph2
+          val graph2 = graph1
             .withProgramPoint(scope + 1, e)
             .withTransition(newPoint, bodyPoint)
 
-          (valuePoint, graph3)
+          buildRec(graph2, scope + 1, OrderedSet(newPoint), value)
 
+        // letrec -> body -> next    (the local functions get no point here)
         case e @ LetRec(_, body) =>
           val newPoint = ExpressionID(e)
           val (bodyPoint, graph1) = buildRec(graph, scope, next, body)
@@ -216,63 +321,60 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
           (newPoint, graph2)
 
+        // value -> assignment -> next
         case e @ Assignment(_, value) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope, OrderedSet(newPoint), value)
-
-          val graph2 = graph1
+          val graph1 = graph
             .withProgramPoint(scope, e)
             .withTransitions(newPoint, next)
 
-          (valuePoint, graph2)
+          buildRec(graph1, scope, OrderedSet(newPoint), value)
 
+        // obj -> value -> obj.f = value -> next
         case e @ FieldAssignment(obj, _, value) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope, OrderedSet(newPoint), value)
-          val (objPoint, graph2) = buildRec(graph1, scope, OrderedSet(valuePoint), obj)
-
-          val graph3 = graph2
+          val graph1 = graph
             .withProgramPoint(scope, e)
             .withTransitions(newPoint, next)
+          val (valuePoint, graph2) = buildRec(graph1, scope, OrderedSet(newPoint), value)
 
-          (objPoint, graph3)
+          buildRec(graph2, scope, OrderedSet(valuePoint), obj)
 
+        // array -> index -> value -> array(index) = value -> next
         case e @ ArrayUpdate(array, index, value) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope, OrderedSet(newPoint), value)
-          val (indexPoint, graph2) = buildRec(graph1, scope, OrderedSet(valuePoint), index)
-          val (arrayPoint, graph3) = buildRec(graph2, scope, OrderedSet(indexPoint), array)
-
-          val graph4 = graph3
+          val graph1 = graph
             .withProgramPoint(scope, e)
             .withTransitions(newPoint, next)
+          val (valuePoint, graph2) = buildRec(graph1, scope, OrderedSet(newPoint), value)
+          val (indexPoint, graph3) = buildRec(graph2, scope, OrderedSet(valuePoint), index)
 
-          (arrayPoint, graph4)
+          buildRec(graph3, scope, OrderedSet(indexPoint), array)
 
+        // map -> key -> value -> map(key) = value -> next
         case e @ MutableMapUpdate(map, key, value) =>
           val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope, OrderedSet(newPoint), value)
-          val (keyPoint, graph2) = buildRec(graph1, scope, OrderedSet(valuePoint), key)
-          val (mapPoint, graph3) = buildRec(graph2, scope, OrderedSet(keyPoint), map)
-
-          val graph4 = graph3
+          val graph1 = graph
             .withProgramPoint(scope, e)
             .withTransitions(newPoint, next)
+          val (valuePoint, graph2) = buildRec(graph1, scope, OrderedSet(newPoint), value)
+          val (keyPoint, graph3) = buildRec(graph2, scope, OrderedSet(valuePoint), key)
 
-          (mapPoint, graph4)
+          buildRec(graph3, scope, OrderedSet(keyPoint), map)
 
+        // cond -> thn | els -> if -> next    (the if joins both branches; the condition and the branches are one scope deeper)
         case e @ IfExpr(cond, thn, els) =>
           val newPoint = ExpressionID(e)
-          val (thnPoint, graph1) = buildRec(graph, scope + 1, OrderedSet(newPoint), thn)
-          val (elsPoint, graph2) = buildRec(graph1, scope + 1, OrderedSet(newPoint), els)
-          val (condPoint, graph3) = buildRec(graph2, scope, OrderedSet(thnPoint, elsPoint), cond)
-
-          val graph4 = graph3
+          val graph1 = graph
             .withProgramPoint(scope, e)
             .withTransitions(newPoint, next)
+            
+          val (thnPoint, graph2) = buildRec(graph1, scope + 1, OrderedSet(newPoint), thn)
+          val (elsPoint, graph3) = buildRec(graph2, scope + 1, OrderedSet(newPoint), els)
 
-          (condPoint, graph4)
+          buildRec(graph3, scope + 1, OrderedSet(thnPoint, elsPoint), cond)
 
+        // match -> next    (a single point: no mutable value flows through it)
         case e: MatchExpr if !symbols.containsMutableType(e) =>
           val newPoint = ExpressionID(e)
           val graph1 = graph
@@ -281,9 +383,11 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
           (newPoint, graph1)
 
+        // rejected
         case e: MatchExpr =>
           throw AliasingRewriteException.unsupportedConstruct(e)
 
+        // lambda -> next    (the lambda body gets no point here)
         case e: Lambda =>
           val newPoint = ExpressionID(e)
           val graph1 = graph
@@ -292,10 +396,12 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
           (newPoint, graph1)
 
+        // while -> cond -> body -> while    (back edge; the condition and the body are one scope deeper)
+        //          cond -> next             (loop exit)
         case e @ While(cond, body, _, _, _) =>
           val newPoint = ExpressionID(e)
           val (bodyPoint, graph1) = buildRec(graph, scope + 1, OrderedSet(newPoint), body)
-          val (condPoint, graph2) = buildRec(graph1, scope, OrderedSet(bodyPoint) ++ next, cond)
+          val (condPoint, graph2) = buildRec(graph1, scope + 1, OrderedSet(bodyPoint) ++ next, cond)
 
           val graph3 = graph2
             .withProgramPoint(scope, e)
@@ -303,22 +409,23 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
           (newPoint, graph3)
 
+        // body -> return -> exitpoint    (next is skipped)
         case e @ Return(body) =>
           val newPoint = ExpressionID(e)
-          val (bodyPoint, graph1) = buildRec(graph, scope, OrderedSet(newPoint), body)
-
-          val graph2 = graph1
+          val graph1 = graph
             .withProgramPoint(scope, e)
-            .withTransition(newPoint, graph1.exitpoint)
+            .withTransition(newPoint, graph.exitpoint)
 
-          (bodyPoint, graph2)
+          buildRec(graph1, scope, OrderedSet(newPoint), body)
 
+        // error    (no successor)
         case e: Error =>
           val newPoint = ExpressionID(e)
           val graph1 = graph.withProgramPoint(scope, e)
 
           (newPoint, graph1)
 
+        // e1 -> ... -> en -> last -> block -> next
         case e @ Block(exprs, last) =>
           val newPoint = ExpressionID(e)
           val graph1 = graph
@@ -329,6 +436,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
             buildRec(graph, scope + 1, OrderedSet(next), child)
           }
 
+        // op1 -> ... -> opn -> e -> next    (singleton operands get no point; e alone when there is no other operand)
         case other =>
           val Deconstructor(operands, _) = other: @unchecked
           val expressions = operands.filterNot(isSingleton)
@@ -351,7 +459,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       val entrypoint = ExpressionID(entryLiteral)
       val exitpoint = ExpressionID(exitLiteral)
 
-      val initialGraph = HeapApproximationGraph(params, entrypoint, exitpoint, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty)
+      val initialGraph = HeapApproximationGraph(params ++ captured, captured, entrypoint, exitpoint, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty)
         .withProgramPoint(baseScope, exitLiteral)
 
       val (bodyEntrypoint, graph) = buildRec(initialGraph, baseScope + 1, OrderedSet(exitpoint), e)
@@ -359,7 +467,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       graph
         .withProgramPoint(baseScope, entryLiteral)
         .withTransition(entrypoint, bodyEntrypoint)
-        .computeLiveness
+        .computeOrdering
     }
   }
 }
