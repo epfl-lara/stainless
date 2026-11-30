@@ -3,7 +3,6 @@
 package stainless
 package utils
 
-import scala.collection.immutable.VectorMap
 
 /** Filter functions for verification purposes. */
 trait CheckFilter {
@@ -60,12 +59,12 @@ trait CheckFilter {
             case trees.Derived(Some(orig)) => Some(orig)
             case _ => None
           }.toOrderedSet
-          val transitiveOrigins = origins ++ acc.filter(_._2.intersect(origins).nonEmpty).orderedKeySet
+          val transitiveOrigins = origins ++ acc.filter(_._2.intersect(origins).nonEmpty).keySet
           transitiveOrigins.foldLeft(acc) {
             case (acc, origin) => acc.updatedWith(origin)(_.map(_ + fd.id).orElse(Some(OrderedSet(fd.id))))
           }
       }
-    } (VectorMap.empty)
+    } (OrderedMap.empty)
 
     // Take all functions that are derived from the ones found in `ids` and that should be checked for.
     // This takes care of inner functions.

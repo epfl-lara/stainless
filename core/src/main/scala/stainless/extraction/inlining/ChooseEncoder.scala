@@ -4,7 +4,6 @@ package stainless
 package extraction
 package inlining
 
-import scala.collection.immutable.VectorMap
 
 /** Hides each `choose` of a function body under a fresh function of the variables in its scope, whose body is the
   * `choose`. Unless the `choose` is marked with `DropVCs`, its call asserts that its predicate is satisfiable.
@@ -103,7 +102,7 @@ class ChooseEncoder(override val s: ast.Trees, override val t: ast.Trees)
         case c: s.Choose if inType => rejectChoose(c, fd)
 
         case c @ s.Choose(vd, pred) =>
-          val (substMap, freshParams) = env.foldLeft((VectorMap[t.ValDef, t.Expr](), Seq[t.ValDef]())) {
+          val (substMap, freshParams) = env.foldLeft((OrderedMap[t.ValDef, t.Expr](), Seq[t.ValDef]())) {
             case ((substMap, vds), vd) =>
               val ntpe = t.typeOps.replaceFromSymbols(substMap, vd.tpe)
               val nvd = t.ValDef(vd.id.freshen, ntpe, vd.flags).copiedFrom(vd)

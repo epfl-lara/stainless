@@ -3,8 +3,6 @@
 package stainless
 package codegen
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import inox.utils.UniqueCounter
 import runtime.Monitor
@@ -73,8 +71,8 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
 
   private val runtimeCounter = new UniqueCounter[Unit]
 
-  private var runtimeTypeToIdMap = VectorMap[Type, Int]()
-  private var runtimeIdToTypeMap = VectorMap[Int, Type]()
+  private var runtimeTypeToIdMap = OrderedMap[Type, Int]()
+  private var runtimeIdToTypeMap = OrderedMap[Int, Type]()
   private[stainless] def getType(id: Int): Type = synchronized(runtimeIdToTypeMap(id))
   private[stainless] def registerType(tpe: Type): Int = synchronized(runtimeTypeToIdMap.get(tpe) match {
     case Some(id) => id
@@ -85,7 +83,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
       id
   })
 
-  private var runtimeChooseMap = VectorMap[Int, (Seq[ValDef], Seq[TypeParameter], Choose)]()
+  private var runtimeChooseMap = OrderedMap[Int, (Seq[ValDef], Seq[TypeParameter], Choose)]()
   private[stainless] def getChoose(id: Int): (Seq[ValDef], Seq[TypeParameter], Choose) = synchronized(runtimeChooseMap(id))
   private[stainless] def registerChoose(c: Choose, params: Seq[ValDef], tps: Seq[TypeParameter]): Int = synchronized {
     val id = runtimeCounter.nextGlobal
@@ -93,7 +91,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
     id
   }
 
-  private var runtimeUninterpretedMap = VectorMap[Int, (Seq[TypeParameter], UninterpretedCall)]()
+  private var runtimeUninterpretedMap = OrderedMap[Int, (Seq[TypeParameter], UninterpretedCall)]()
   private[stainless] def getUninterpreted(id: Int): (Seq[TypeParameter], UninterpretedCall) = synchronized(runtimeUninterpretedMap(id))
   private[stainless] def registerUninterpreted(uc: UninterpretedCall, tps: Seq[TypeParameter]): Int = synchronized {
     val id = runtimeCounter.nextGlobal
@@ -101,7 +99,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
     id
   }
 
-  private var runtimeForallMap = VectorMap[Int, (Seq[TypeParameter], Forall)]()
+  private var runtimeForallMap = OrderedMap[Int, (Seq[TypeParameter], Forall)]()
   private[stainless] def getForall(id: Int): (Seq[TypeParameter], Forall) = synchronized(runtimeForallMap(id))
   private[stainless] def registerForall(f: Forall, tps: Seq[TypeParameter]): Int = synchronized {
     val id = runtimeCounter.nextGlobal
@@ -110,7 +108,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
   }
 
   // Get the Java constructor corresponding to the Case class
-  private val adtConstructors: MutableMap[ADTConstructor, Constructor[?]] = LinkedHashMap.empty
+  private val adtConstructors: MutableMap[ADTConstructor, Constructor[?]] = MutableOrderedMap.empty
 
   private def adtConstructor(cons: ADTConstructor): Constructor[?] = synchronized {
     adtConstructors.getOrElse(cons, {
@@ -211,7 +209,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
       val (l: Lambda, deps) = normalizeStructure(matchToIfThenElse(lambda, assumeExhaustive = false)): @unchecked
       if (deps.forall { case (_, e, conds) => isValue(e) && conds.isEmpty }) {
         val (afName, closures, tparams, consSig) = compileLambda(l, Seq.empty)(using ContractsCtx(locallyIgnored = false))
-        val depsMap = deps.map { case (v, dep, _) => v.id -> valueToJVM(dep) }.toVectorMap
+        val depsMap = deps.map { case (v, dep, _) => v.id -> valueToJVM(dep) }.toOrderedMap
 
         val args = closures.map { case (id, _) =>
           if (id == monitorID) monitor
@@ -397,7 +395,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
       } else {
         val arr = lambda.getClass.getField(tpsID.uniqueName).get(lambda).asInstanceOf[Array[Int]]
         val tps = arr.toSeq.map(getType)
-        typeOps.instantiateType(l, (tparams zip tps).toVectorMap)
+        typeOps.instantiateType(l, (tparams zip tps).toOrderedMap)
       }
 
       val closures = exprOps.variablesOf(tpLambda).toSeq.sortBy(_.id.uniqueName)
@@ -406,7 +404,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
         jvmToValue(fieldVal, v.getType)
       }
 
-      exprOps.replaceFromSymbols((closures zip closureVals).toVectorMap, tpLambda)
+      exprOps.replaceFromSymbols((closures zip closureVals).toOrderedMap, tpLambda)
 
     case (_, UnitType()) =>
       UnitLiteral()
@@ -423,7 +421,7 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
         FiniteArray(elems.map(_._2), base)
       } else {
         val default = jvmToValue(ar.default, base)
-        LargeArray(elems.toVectorMap, default, Int32Literal(ar.size), base)
+        LargeArray(elems.toOrderedMap, default, Int32Literal(ar.size), base)
       }
 
     case _ =>
@@ -467,14 +465,14 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
     val ch = m.codeHandler
 
     var nextFree = 1
-    val newMapping = VectorMap(monitorID -> 0) ++ args.map(v =>
+    val newMapping = OrderedMap(monitorID -> 0) ++ args.map(v =>
       val slot = nextFree
       v.getType match {
         case Int64Type() | Float64Type() => nextFree += 2
         case _ => nextFree += 1
       }
       v.id -> slot
-    ).toVectorMap
+    ).toOrderedMap
 
     mkExpr(e, ch)(using NoLocals.withVars(newMapping), ContractsCtx(locallyIgnored = false))
 

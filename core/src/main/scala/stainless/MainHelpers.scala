@@ -2,7 +2,6 @@
 
 package stainless
 
-import scala.collection.immutable.VectorMap
 
 import utils.JsonUtils
 import java.io.File
@@ -29,7 +28,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     override def toString: String = "Equivalence checking"
   }
 
-  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked - inox.solvers.optStringsBMP ++ VectorMap(
+  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked - inox.solvers.optStringsBMP ++ OrderedMap(
     optVersion -> Description(General, "Display the version number"),
     optConfigFile -> Description(General, "Path to configuration file, set to false to disable (default: stainless.conf or .stainless.conf)"),
     optFunctions -> Description(General, "Only consider functions f1,f2,..."),

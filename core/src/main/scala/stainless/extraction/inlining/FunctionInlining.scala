@@ -4,7 +4,6 @@ package stainless
 package extraction
 package inlining
 
-import scala.collection.immutable.VectorMap
 
 class FunctionInlining(override val s: Trees, override val t: trace.Trees)
                       (using override val context: inox.Context)
@@ -78,7 +77,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
         val specced = BodyWithSpecs(tfd.fullBody)
         // simple path for inlining when all arguments are values, and the function's body doesn't contain other function invocations
         if (specced.specs.isEmpty && args.forall(isValue) && !exprOps.containsFunctionCalls(tfd.fullBody) && !isSynthetic && !isOpaqueOrExtern) {
-          annotated(exprOps.replaceFromSymbols(tfd.params.zip(args).toVectorMap, exprOps.freshenLocals(tfd.fullBody)), DropVCs)
+          annotated(exprOps.replaceFromSymbols(tfd.params.zip(args).toOrderedMap, exprOps.freshenLocals(tfd.fullBody)), DropVCs)
         } else {
           val pre = specced.specs.filter(spec => spec.kind == LetKind || spec.kind == PreconditionKind)
           val n = pre.count(_.kind == PreconditionKind)
@@ -122,7 +121,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
               (tfd.params, decorated)
             case Some(_) =>
               val (replMap, argBinders) = tfd.params
-                .foldLeft((VectorMap[ValDef, Expr](), Seq[ValDef]())) {
+                .foldLeft((OrderedMap[ValDef, Expr](), Seq[ValDef]())) {
                   case ((replMap, argBinders), param) =>
                     val freshened = param.freshen
                     val argBinder = freshened.copy(tpe = typeOps.replaceFromSymbols(replMap, param.tpe))

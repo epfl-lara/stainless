@@ -4,7 +4,6 @@ package stainless
 package genc
 package phases
 
-import scala.collection.immutable.VectorMap
 
 import extraction._
 import extraction.throwing. { trees => tt }
@@ -153,7 +152,7 @@ class GhostElimination(override val s: tt.type, // to use `isExported` from `gen
   }
 
   def transform(symbols: s.Symbols): t.Symbols = {
-    val emptyEnv = Env(VectorMap())
+    val emptyEnv = Env(OrderedMap())
     t.NoSymbols
       .withFunctions(symbols.functions.values.toSeq.filterNot(fd => fd.flags.contains(s.Ghost) || fd.flags.contains(s.IsInvariant)).map(transform(_, emptyEnv)))
       .withSorts(symbols.sorts.values.toSeq.map(transform(_, emptyEnv)))

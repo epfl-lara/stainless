@@ -55,9 +55,9 @@ class DispatchFlattening(override val s: Trees, override val t: Trees)
         case FunctionInvocation(gid, _, _) if gid != fd.id && symbolOf(gid) == symbolOf(fd.id) => OrderedSet(gid)
         case _ => OrderedSet.empty
       } (fd.fullBody).toSeq
-    }.orderedGroupBy(id => id).view.mapValues(_.size).toVectorMap.withDefaultValue(0)
+    }.orderedGroupBy(id => id).view.mapValues(_.size).toOrderedMap.withDefaultValue(0)
 
-    private val flattened = scala.collection.mutable.LinkedHashMap[Identifier, Expr]()
+    private val flattened = MutableOrderedMap[Identifier, Expr]()
 
     /** The body of `id` with the overrides it dispatches to inlined, where `seen` are the overrides
       * being inlined. */

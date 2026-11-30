@@ -182,7 +182,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
           sortTparams,
           constructors(cd.id).map { cid =>
             val consCd = context.symbols.getClass(cid)
-            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toVectorMap
+            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toOrderedMap
             new t.ADTConstructor(
               constructorID(cid),
               cd.id,
@@ -251,7 +251,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
       .withSorts(OptionSort.sorts(using symbols))
 
     val dependencies: Set[Identifier] =
-      (symbols.functions.orderedKeySet ++ symbols.sorts.orderedKeySet ++ symbols.classes.orderedKeySet)
+      (symbols.functions.keySet ++ symbols.sorts.keySet ++ symbols.classes.keySet)
         .flatMap(id => newSymbols.dependencies(id) + id)
 
     val independentSymbols = t.NoSymbols

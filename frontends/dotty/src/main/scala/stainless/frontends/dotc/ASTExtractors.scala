@@ -1,7 +1,6 @@
 package stainless
 package frontends.dotc
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.language.implicitConversions
 import scala.annotation.tailrec
@@ -157,7 +156,7 @@ trait ASTExtractors {
     all.flatMap { (java, stainless) =>
       val (javaSym, stainlessSym) = (getClassIfDefined(java), getClassIfDefined(stainless))
       if (javaSym.exists && stainlessSym.exists) Some(javaSym -> stainlessSym.asClass) else None
-    }.toVectorMap
+    }.toOrderedMap
   }
 
   protected lazy val setSym         = classFromName("stainless.lang.Set")
@@ -172,17 +171,17 @@ trait ASTExtractors {
   /** The opaque types `UByte`, `UShort`, `UInt` and `ULong` of `stainless.math.Unsigned`, with their size. */
   protected lazy val unsignedTypeSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
     unsignedModuleClass.info.decl(typeName(name)).symbol -> size
-  }.toVectorMap
+  }.toOrderedMap
   /** The (module classes of the) companion objects of these types, with the size of the type. */
   protected lazy val unsignedCompanionSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
     unsignedModuleClass.info.decl(termName(name)).symbol.moduleClass -> size
-  }.toVectorMap
+  }.toOrderedMap
   /** The `@extern` functions of `stainless.math.UnsignedStrings` that stand for `toStringUnsigned`, by size. */
   protected lazy val unsignedToStringSyms: Map[Int, Symbol] = {
     val stringsModuleClass = moduleFromName("stainless.math.UnsignedStrings").moduleClass
     unsignedTypeNames.map { (name, size) =>
       size -> stringsModuleClass.info.decl(termName(name.toLowerCase + "ToString")).symbol
-    }.toVectorMap
+    }.toOrderedMap
   }
 
   protected lazy val optionSymbol = classFromName("stainless.lang.Option")
@@ -219,7 +218,7 @@ trait ASTExtractors {
 
   object TupleSymbol {
     // It is particularly time expensive so we cache this.
-    private val cache = LinkedHashMap[Symbol, Option[Int]]()
+    private val cache = MutableOrderedMap[Symbol, Option[Int]]()
     private val cardinality = """Tuple(\d{1,2})""".r
     def unapply(sym: Symbol): Option[Int] = cache.getOrElse(sym, {
       // First, extract a guess about the cardinality of the Tuple.

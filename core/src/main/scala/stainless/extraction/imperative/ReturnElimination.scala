@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 class ReturnElimination(override val s: Trees, override val t: Trees)
                        (using override val context: inox.Context)
@@ -23,7 +22,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
     private val deconstructor = s.getDeconstructor(t)
 
     // the set of expressions containing a return expression
-    val exprHasReturn = collection.mutable.LinkedHashMap[Identifier, collection.mutable.Set[s.Expr]]()
+    val exprHasReturn = MutableOrderedMap[Identifier, collection.mutable.Set[s.Expr]]()
     // the set of local functions containing a while expression
     val hasWhile = collection.mutable.LinkedHashSet.empty[Identifier]
 
@@ -289,7 +288,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
                   topLevelPost.map {
                     case s.exprOps.Postcondition(s.Lambda(Seq(postVd), postBody)) =>
                       t.exprOps.replaceFromSymbols(
-                        VectorMap(simpleWhileTransformer.transform(postVd) -> v),
+                        OrderedMap(simpleWhileTransformer.transform(postVd) -> v),
                         simpleWhileTransformer.transform(postBody)
                       )(using t.convertToVal)
                     case s.exprOps.Postcondition(l @ s.Lambda(_, _)) =>
@@ -365,7 +364,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
               controlFlowVal.toVariable,
               (v: t.Variable) =>
                 t.exprOps.replaceFromSymbols(
-                  VectorMap(vdChecked -> v),
+                  OrderedMap(vdChecked -> v),
                   proceedOrTransform(body, currentType)
                 )(using t.convertToVal),
               body.getPos
@@ -391,7 +390,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
               controlFlowVal.toVariable,
               (v: t.Variable) =>
                 t.exprOps.replaceFromSymbols(
-                  VectorMap(vdChecked -> v),
+                  OrderedMap(vdChecked -> v),
                   proceedOrTransform(body, currentType)
                 )(using t.convertToVal),
               body.getPos

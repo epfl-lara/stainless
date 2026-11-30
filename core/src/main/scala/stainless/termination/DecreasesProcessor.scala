@@ -3,8 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import scala.concurrent.duration._
 import scala.annotation.tailrec
@@ -84,8 +82,8 @@ class DecreasesProcessor(override val checker: ProcessingPipeline)
 
   private object MeasureRegister {
     // change cache to contain only idenfier
-    private val cache: MutableMap[FunDef, Set[(Option[Relation], Expr, BigInt)]] = LinkedHashMap.empty
-    private val measures: MutableMap[FunDef, Expr] = LinkedHashMap.empty
+    private val cache: MutableMap[FunDef, Set[(Option[Relation], Expr, BigInt)]] = MutableOrderedMap.empty
+    private val measures: MutableMap[FunDef, Expr] = MutableOrderedMap.empty
     def add(fd: FunDef, r: Option[Relation], measure: Expr, index: BigInt) = cache.get(fd) match {
       case Some(s) => cache.update(fd, s + ((r, measure, index)))
       case None    => cache += (fd -> OrderedSet((r, measure, index)))
@@ -130,7 +128,7 @@ class DecreasesProcessor(override val checker: ProcessingPipeline)
               case (oRel, oExpr, oIndex) =>
                 val nCall = Relation(fd, path, fi, false) // for now we don't need inLambda
                 val rel = oRel match { case Some(r) => nCall `compose` r; case None => nCall }
-                val (freshParams, subst) = freshenBindings(rel.call.tfd.params, VectorMap.empty)
+                val (freshParams, subst) = freshenBindings(rel.call.tfd.params, OrderedMap.empty)
                 val fullPath = rel.path `withBindings` (freshParams zip rel.call.args)
                 val oExprP = exprOps.replaceFromSymbols(subst, oExpr)
                 val (nRel, nExpr, nIndex) = (Some(rel), bindingsToLets(fullPath.bindings, oExprP), oIndex + 1)

@@ -4,7 +4,6 @@ package stainless
 package genc
 package phases
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import ir.IRs.{ TIR }
@@ -37,11 +36,11 @@ private class IR2CImpl()(using ctx: inox.Context) {
   def apply(ir: Prog): C.Prog = rec(ir)
 
   // We use a cache to keep track of the C function, struct, ...
-  private val funCache = LinkedHashMap[FunDef, C.Fun]()
-  private val structCache = LinkedHashMap[ClassDef, C.Struct]()
-  private val unionCache = LinkedHashMap[ClassDef, C.Union]() // For top hierarchy classes only!
-  private val enumCache = LinkedHashMap[ClassDef, C.Enum]() // For top hierarchy classes only!
-  private val arrayCache = LinkedHashMap[ArrayType, C.Struct]()
+  private val funCache = MutableOrderedMap[FunDef, C.Fun]()
+  private val structCache = MutableOrderedMap[ClassDef, C.Struct]()
+  private val unionCache = MutableOrderedMap[ClassDef, C.Union]() // For top hierarchy classes only!
+  private val enumCache = MutableOrderedMap[ClassDef, C.Enum]() // For top hierarchy classes only!
+  private val arrayCache = MutableOrderedMap[ArrayType, C.Struct]()
   private val headerIncludes = LinkedHashSet[C.Include]()
   private val cIncludes = LinkedHashSet[C.Include]()
   private val typdefs = LinkedHashSet[C.TypeDef]()
@@ -70,7 +69,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
 
   private def rec(prog: Prog): C.Prog = {
 
-    val globals = prog.decls.map { case (decl, modes) => decl.vd.id -> (decl, modes) }.toVectorMap
+    val globals = prog.decls.map { case (decl, modes) => decl.vd.id -> (decl, modes) }.toOrderedMap
 
     val decls = prog.decls.map { case (decl, modes) =>
       rec(decl, allowFixedArray = true) match {
@@ -706,7 +705,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
   // NOTE Leon doesn't support == on arrays.
   // TODO Such support should be added here as well one day.
   private object CmpFactory {
-    private val cache = LinkedHashMap[Type, FunDef]()
+    private val cache = MutableOrderedMap[Type, FunDef]()
 
     import ir.PrimitiveTypes.{ StringType, BoolType }
 

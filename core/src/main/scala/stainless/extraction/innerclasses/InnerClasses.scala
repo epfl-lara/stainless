@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerclasses
 
-import scala.collection.immutable.VectorMap
 
 /** Lift local classes (ie. class defined within a method body,
   * such as eg. anonymous classes) to the top-level.
@@ -131,7 +130,7 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
     /** The context in a which a local class is defined in */
     case class Context(
       path: Path = Path.empty,                         // Current path condition
-      substs: Map[Identifier, ClassSubst] = VectorMap.empty, // Already lifted classes in scope
+      substs: Map[Identifier, ClassSubst] = OrderedMap.empty, // Already lifted classes in scope
       currentClass: Option[ClassDef] = None,           // Enclosing class
       currentFunction: Option[FunDef] = None           // Enclosing method
     ) extends PathLike[Context] {
@@ -150,7 +149,7 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
           thiss = This(ClassType(cd.id, cd.typeArgs).copiedFrom(field)).copiedFrom(field)
         } yield freeVar.id -> ClassSelector(thiss, field.id).copiedFrom(field)
 
-        (params ++ fields).toVectorMap
+        (params ++ fields).toOrderedMap
       }
 
       /** Map each closed over free type parameter to the appropriate reference */
@@ -166,7 +165,7 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
           (freeTParam, tparamDef) <- subst.newTypeParams
         } yield freeTParam -> tparamDef.tp
 
-        (fromFn ++ fromClass).toVectorMap
+        (fromFn ++ fromClass).toOrderedMap
       }
 
       /** Transform a local class type to a global one */
@@ -234,7 +233,7 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
       type Env = Context
       val pp = Context
 
-      var result: Map[Identifier, ClassSubst] = VectorMap.empty
+      var result: Map[Identifier, ClassSubst] = OrderedMap.empty
 
       def transform(cd: ClassDef, ctx: Context): t.ClassDef = {
         new ClassDef(
@@ -473,12 +472,12 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
       // Map each free variable to the corresponding field selector
       val freeVarsAsFieldsMap = freeVarsAsFields.zip(newVarFields).map { case (v, vd) =>
         v -> ClassSelector(This(classType).copiedFrom(v), vd.id).copiedFrom(v)
-      }.toVectorMap
+      }.toOrderedMap
 
       // Map each outer reference to the corresponding field selector
       val freeOuterRefsMap = freeOuterRefs.zip(outerRefFields).map { case (thiss, vd) =>
         thiss.ct.id -> ClassSelector(This(classType).copiedFrom(thiss), vd.id).copiedFrom(thiss)
-      }.toVectorMap
+      }.toOrderedMap
 
       /** Rewrite the given method to access free variables through the new fields,
         * and to supply the proper arguments when constructing an instance of its own class.
@@ -498,7 +497,7 @@ class InnerClasses(override val s: Trees, override val t: methods.Trees)
       }
 
       def doLiftMethod(fd: LocalMethodDef): FunDef = {
-        val freshBindings = pc.bindings.map(p => p._1.toVariable -> p._1.toVariable.freshen).toVectorMap
+        val freshBindings = pc.bindings.map(p => p._1.toVariable -> p._1.toVariable.freshen).toOrderedMap
         val body = exprOps.preMap {
           case v: Variable if freeVarsAsFieldsMap contains v =>
             Some(freeVarsAsFieldsMap(v))

@@ -4,7 +4,6 @@ package stainless
 package extraction
 package xlang
 
-import scala.collection.mutable.LinkedHashMap
 
 import stainless.ast.{Symbol, SymbolIdentifier}
 import scala.collection.mutable.{Map => MutableMap}
@@ -63,10 +62,10 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
     case _ => OrderedSet()
   } (fd.fullBody)
 
-  private val identityFields = LinkedHashMap[Identifier, Identifier]()
-  private val identityAccessors = LinkedHashMap[Identifier, Identifier]()
-  private val outerIdentityFields = LinkedHashMap[Identifier, Identifier]()
-  private val outerIdentityAccessors = LinkedHashMap[Identifier, Identifier]()
+  private val identityFields = MutableOrderedMap[Identifier, Identifier]()
+  private val identityAccessors = MutableOrderedMap[Identifier, Identifier]()
+  private val outerIdentityFields = MutableOrderedMap[Identifier, Identifier]()
+  private val outerIdentityAccessors = MutableOrderedMap[Identifier, Identifier]()
   private lazy val outerIdentitySymbol = Symbol("stainless.lang.outerIdentity")
   // Identity accessors all override each other (a class may inherit them from unrelated traits)
   private lazy val identitySymbol = Symbol("stainless.lang.identity")
@@ -244,18 +243,18 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
     // Overriding methods share their symbol, and must all take the allocator if one of them does
     val overrides: Map[Identifier, Set[Identifier]] = {
       val bySymbol = symbols.functions.keys.toSeq.collect { case id: SymbolIdentifier => id }.orderedGroupBy(_.symbol)
-      symbols.functions.orderedKeySet.map {
+      symbols.functions.keySet.map {
         case id: SymbolIdentifier if symbols.functions(id).isMethod => id -> bySymbol(id.symbol).toOrderedSet
         case id => id -> OrderedSet(id)
-      }.toVectorMap
+      }.toOrderedMap
     }
 
-    val calls: Map[Identifier, Set[Identifier]] = symbols.functions.values.map(fd => fd.id -> callees(fd)).toVectorMap
+    val calls: Map[Identifier, Set[Identifier]] = symbols.functions.values.map(fd => fd.id -> callees(fd)).toOrderedMap
 
     var allocating = allocating0.flatMap(overrides)
     var changed = true
     while (changed) {
-      val next = allocating ++ symbols.functions.orderedKeySet.filter(id => calls(id).exists(allocating)).flatMap(overrides)
+      val next = allocating ++ symbols.functions.keySet.filter(id => calls(id).exists(allocating)).flatMap(overrides)
       changed = next.size != allocating.size
       allocating = next
     }

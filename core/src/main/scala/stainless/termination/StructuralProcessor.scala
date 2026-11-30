@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.immutable.VectorMap
 
 /** Finds structural measures: parameters of each function of the problem, of the same sorts for all
  *  functions, that decrease lexicographically in every call between these functions: the callee's
@@ -73,7 +72,7 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
 
     def decreases(choice: Choice): Boolean = calls.forall {
       case Relation(fd, path, fi @ FunctionInvocation(_, _, args), _) =>
-        val bindings = path.bindings.map { case (vd, e) => vd.toVariable -> e }.toVectorMap
+        val bindings = path.bindings.map { case (vd, e) => vd.toVariable -> e }.toOrderedMap
         val callee = fi.tfd.fd
         val components = (choice(fd) zip choice(callee)).map { case ((current, tpe), (param, _)) =>
           (current, tpe, args(callee.params.indexWhere(_.id == param.id)))
@@ -98,10 +97,10 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
       val candidates = fds.map(fd => fd -> paramSeqs(fd, sorts))
       if (candidates.exists(_._2.isEmpty) || candidates.map(_._2.size.toLong).product > maxChoices) None
       else {
-        val choices = candidates.foldLeft(Seq(VectorMap.empty: Choice)) {
+        val choices = candidates.foldLeft(Seq(OrderedMap.empty: Choice)) {
           case (choices, (fd, seqs)) => for (choice <- choices; seq <- seqs) yield choice + (fd -> seq)
         }
-        choices.find(decreases).map(_.view.mapValues(_.map(_._1)).toVectorMap)
+        choices.find(decreases).map(_.view.mapValues(_.map(_._1)).toOrderedMap)
       }
     }.nextOption()
   }
@@ -126,14 +125,14 @@ class StructuralProcessor(override val checker: ProcessingPipeline)
     if (noGuarantees) {
       None
     } else if (calls.isEmpty) {
-      cleared(fds.map(_ -> None).toVectorMap)
+      cleared(fds.map(_ -> None).toOrderedMap)
     } else if (fds.exists(_.measure.isDefined)) {
       // The measures of a problem must have the same type, so a measure given by the user rules them out
       None
     } else {
       structuralMeasures(fds, calls, subtermsOnly = true)
         .orElse(structuralMeasures(fds, calls, subtermsOnly = false))
-        .flatMap(measures => cleared(measures.view.mapValues(params => Some(tupleWrap(params))).toVectorMap))
+        .flatMap(measures => cleared(measures.view.mapValues(params => Some(tupleWrap(params))).toOrderedMap))
     }
   }
 }

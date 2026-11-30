@@ -26,8 +26,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = fa.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toVectorMap
-    def annotations: Set[String] = extAnnotations.orderedKeySet
+    }.toOrderedMap
+    def annotations: Set[String] = extAnnotations.keySet
 
     private def hasAnnotation(annot: String): Boolean = annotations contains annot
   }
@@ -47,8 +47,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = fd.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toVectorMap
-    def annotations: Set[String] = extAnnotations.orderedKeySet
+    }.toOrderedMap
+    def annotations: Set[String] = extAnnotations.keySet
 
     def isGeneric = fd.tparams.length > 0
 
@@ -75,8 +75,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = cd.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toVectorMap
-    def annotations: Set[String] = extAnnotations.orderedKeySet
+    }.toOrderedMap
+    def annotations: Set[String] = extAnnotations.keySet
 
     def getManualType: ManualType = {
       assert(isManuallyTyped)

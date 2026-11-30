@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import inox.FatalError
 
@@ -80,7 +79,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   }
 
   protected object Result {
-    def empty: Result = Result(VectorMap.empty, VectorMap.empty)
+    def empty: Result = Result(OrderedMap.empty, OrderedMap.empty)
   }
 
   protected type TransformerContext <: EffectsAnalysis
@@ -118,10 +117,10 @@ trait EffectsAnalyzer extends oo.CachingPhase {
               case LetRec(fds, _) => fds.map(Inner(_)).toOrderedSet
               case _ => OrderedSet.empty
             } (fd.fullBody)
-          }.toVectorMap
+          }.toOrderedMap
 
           val baseResult = Result(
-            inners.flatMap { case (fd, inners) => inners + Outer(fd) }.map(_ -> OrderedSet.empty[Effect]).toVectorMap,
+            inners.flatMap { case (fd, inners) => inners + Outer(fd) }.map(_ -> OrderedSet.empty[Effect]).toOrderedMap,
             inners.flatMap { case (_, inners) => inners.map(fun => fun.id -> fun) })
 
           val result = inox.utils.fixpoint[Result] { case res @ Result(effects, locals) =>
@@ -163,7 +162,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         val freshParams = aliasedParams.map(vd => vd.freshen)
         val subst = aliasedParams.zip(freshParams).map { case (orig, fresh) =>
           (orig.toVariable, fresh.toVariable)
-        }.toVectorMap
+        }.toOrderedMap
         val substBody = typeOps.replaceFromSymbols(subst, fd.returnType)
         sigmaTypeWrap(freshParams, substBody)
       }
@@ -352,7 +351,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   }
 
   def bindNonValue(x: ValDef, e: Expr, body: Expr): Expr = {
-    if (isValue(e)) exprOps.replaceFromSymbols(VectorMap(x -> e), body)
+    if (isValue(e)) exprOps.replaceFromSymbols(OrderedMap(x -> e), body)
     else if (exprOps.variablesOf(body).contains(x.toVariable)) Let(x, e, body)
     else body
   }
@@ -833,7 +832,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
 
         if ((variablesOf(e) & variablesOf(b)).forall(v => !isMutableType(v.tpe))) {
           val effe = rec(e, env)
-          val newEnv = (variablesOf(b) ++ freeVars).map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toVectorMap
+          val newEnv = (variablesOf(b) ++ freeVars).map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toOrderedMap
           val effb = rec(b, newEnv)
           effe ++ effb.flatMap { ef =>
             if (ef.receiver == vd.toVariable) ef.on(e).map(_._1)
@@ -915,7 +914,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         if (fun.flags.contains(IsPure)) argsEff
         else {
           val currentEffects: Set[Effect] = result.effects(fun)
-          val paramSubst = (fun.params.map(_.toVariable) zip args).toVectorMap
+          val paramSubst = (fun.params.map(_.toVariable) zip args).toOrderedMap
           val invocEffects = currentEffects.flatMap(e => paramSubst.get(e.receiver) match {
             case Some(arg) => (e `on` arg).flatMap((e, _) => inEnv(e, env))
             case None => Seq(e) // This effect occurs on some variable captured from scope
@@ -969,7 +968,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       effect.withPath(newPath).withKind(newKind)
     }
 
-    val mutated = try (rec(expr, freeVars.map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toVectorMap))
+    val mutated = try (rec(expr, freeVars.map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toOrderedMap))
       catch {
         case _: MalformedStainlessCode =>
           freeVars.map(v => ModifyingEffect(v, Path.empty)).toOrderedSet
@@ -1017,7 +1016,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   }
 
   type FunRef = (id: Identifier, kind: "local" | "global")
-  val mutableStateFnCache = scala.collection.mutable.LinkedHashMap.empty[Identifier, Set[Either[Variable, FunRef]]]
+  val mutableStateFnCache = MutableOrderedMap.empty[Identifier, Set[Either[Variable, FunRef]]]
 
   /** This overaproximattes sometimes, e.g.
    * ```

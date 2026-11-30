@@ -4,7 +4,6 @@ package stainless
 package extraction
 package methods
 
-import scala.collection.immutable.VectorMap
 
 import inox.utils.Graphs._
 
@@ -73,7 +72,7 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
   }
 
   private def laws(cd: ClassDef): Set[Identifier] = {
-    (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(VectorMap[Symbol, Identifier]()) {
+    (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(OrderedMap[Symbol, Identifier]()) {
       case (laws, cd) =>
         val methods = cd.methods
         val newLaws = methods

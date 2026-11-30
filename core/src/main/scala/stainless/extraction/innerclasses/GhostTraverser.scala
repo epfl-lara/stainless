@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerclasses
 
-import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -13,7 +12,7 @@ trait GhostTraverser extends methods.GhostTraverser with DefinitionTraverser {
   import trees._
   import symbols.given
 
-  private var localClasses = VectorMap.empty[Identifier, LocalClassDef]
+  private var localClasses = OrderedMap.empty[Identifier, LocalClassDef]
 
   private def withLocalClasses[A](lcds: Seq[LocalClassDef])(a: => A): A = {
     val prev = localClasses

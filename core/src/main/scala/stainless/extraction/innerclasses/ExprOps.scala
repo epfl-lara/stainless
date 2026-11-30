@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerclasses
 
-import scala.collection.immutable.VectorMap
 
 class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
   import trees._
@@ -78,7 +77,7 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
 
       override def transform(expr: Expr, env: Env): Expr = expr match {
         case LetClass(classes, rest) =>
-          val freshIds = classes.map(lc => lc.id -> lc.id.freshen).toVectorMap
+          val freshIds = classes.map(lc => lc.id -> lc.id.freshen).toOrderedMap
           val newClasses = for (LocalClassDef(id, tparams, parents, fields, methods, typeMembers, flags) <- classes) yield {
             val newId = freshIds(id)
             val newTypeParams = tparams.map(tpd => transform(tpd.freshen, env))
@@ -91,9 +90,9 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
                 val freshVd = transform(vd.freshen, env)
                 (currentParams :+ freshVd, currentEnv.updated(vd.id, freshVd.id))
             }
-            val typesEnv = typeMembers.map(ltd => ltd.id -> ltd.id.freshen).toVectorMap
+            val typesEnv = typeMembers.map(ltd => ltd.id -> ltd.id.freshen).toOrderedMap
             val newTypeMembers = typeMembers.map(transform(_, env ++ freshIds, typesEnv))
-            val methodsEnv = methods.map(lmd => lmd.id -> lmd.id.freshen).toVectorMap
+            val methodsEnv = methods.map(lmd => lmd.id -> lmd.id.freshen).toOrderedMap
             val newMethods = methods.map(transform(_, fieldsEnv ++ freshIds ++ typesEnv, methodsEnv))
             val newFlags = flags.map(transform(_, env))
 
@@ -107,7 +106,7 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new InnerClassesFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new InnerClassesFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
 }

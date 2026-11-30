@@ -5,11 +5,11 @@ trait DefinitionIdFinder extends transformers.DefinitionTraverser {
   val s: trees.Symbols
 
   private lazy val idsMap = {
-    s.functions.orderedKeySet.map(id => id -> id) ++
+    s.functions.keySet.map(id => id -> id) ++
     s.sorts.values.flatMap { s =>
       s.constructors.map(c => c.id -> s.id) ++ Seq(s.id -> s.id)
     }
-  }.toVectorMap
+  }.toOrderedMap
 
   def initEnv = ()
   type Env = Unit

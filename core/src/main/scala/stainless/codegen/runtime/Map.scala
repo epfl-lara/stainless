@@ -2,12 +2,13 @@
 
 package stainless.codegen.runtime
 
-import scala.collection.mutable.LinkedHashMap
+import stainless.MutableOrderedMap
+
 
 import scala.collection.mutable.{Map => MutableMap}
 
 final class Map(private val underlying: MutableMap[AnyRef, AnyRef], val default: AnyRef) {
-  def this(default: AnyRef) = this(LinkedHashMap.empty, default)
+  def this(default: AnyRef) = this(MutableOrderedMap.empty, default)
 
   // Uses mutation! Useful at building time.
   def insert(key: AnyRef, value: AnyRef): Unit = underlying += key -> value

@@ -41,7 +41,7 @@ class SelfTypes(override val s: Trees)(override val t: s.type)
 
     val selfTypes: Map[Identifier, ClassType] = symbols.classes.values.flatMap { cd =>
       cd.flags.collectFirst { case SelfType(tpe) => cd.id -> tpe }
-    }.toVectorMap
+    }.toOrderedMap
 
     if (selfTypes.isEmpty) return (symbols, ExtractionSummary.NoSummary)
 

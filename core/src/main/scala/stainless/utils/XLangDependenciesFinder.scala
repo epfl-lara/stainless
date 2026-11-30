@@ -3,7 +3,6 @@
 package stainless
 package utils
 
-import scala.collection.mutable.LinkedHashMap
 
 import extraction.xlang.trees as xt
 import inox.utils.{NoPosition, Position}
@@ -25,7 +24,7 @@ import scala.collection.mutable.Map as MutableMap
 class XLangDependenciesFinder {
   import XLangDependenciesFinder.*
 
-  private val deps: MutableMap[Identifier, DependencyInfo] = LinkedHashMap.empty
+  private val deps: MutableMap[Identifier, DependencyInfo] = MutableOrderedMap.empty
 
   private abstract class TreeTraverser extends xt.ConcreteOOSelfTreeTraverser {
     def traverse(lcd: xt.LocalClassDef): Unit
@@ -137,7 +136,7 @@ class XLangDependenciesFinder {
     deps -= fd.id
     deps --= fd.params.map(_.id)
 
-    deps.toVectorMap
+    deps.toOrderedMap
   }
 
   def apply(cd: xt.ClassDef): Map[Identifier, DependencyInfo] = {
@@ -145,7 +144,7 @@ class XLangDependenciesFinder {
     deps -= cd.id
     deps --= cd.fields.map(_.id)
 
-    deps.toVectorMap
+    deps.toOrderedMap
   }
 
   def apply(td: xt.TypeDef): Map[Identifier, DependencyInfo] = {
@@ -154,7 +153,7 @@ class XLangDependenciesFinder {
     td.flags foreach finder.traverse
     deps -= td.id
 
-    deps.toVectorMap
+    deps.toOrderedMap
   }
 }
 object XLangDependenciesFinder {

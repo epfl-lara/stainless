@@ -1,7 +1,6 @@
 package stainless
 package equivchk
 
-import scala.collection.immutable.VectorMap
 
 import inox.Context
 import io.circe.Json
@@ -41,7 +40,7 @@ object optN extends inox.IntOptionDef("equivchk-n", EquivalenceChecker.defaultN,
 object optInitScore extends inox.IntOptionDef("equivchk-init-score", EquivalenceChecker.defaultInitScore, "<int>")
 object optInitWeights extends inox.OptionDef[Map[String, Int]] {
   val name = "equivchk-init-weights"
-  val default = VectorMap.empty
+  val default = OrderedMap.empty
   val parser = s => {
     def tryParsePair(s: String): Option[(String, Int)] = {
       val ix = s.lastIndexOf(':')
@@ -60,7 +59,7 @@ object optInitWeights extends inox.OptionDef[Map[String, Int]] {
         case None => None
       }
     }
-    go(0, VectorMap.empty)
+    go(0, OrderedMap.empty)
   }
   val usageRhs = "fn1:w1,fn2:w2,..."
 }
@@ -265,7 +264,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     analysis.vrs.collect {
       case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _, _)) =>
         vc -> model
-    }.toVectorMap
+    }.toOrderedMap
   }
 
   private def unknowns(analysis: VerificationAnalysis) = {

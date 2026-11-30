@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.concurrent.duration._
 import scala.collection.mutable.{PriorityQueue, Map => MutableMap, LinkedHashSet => MutableSet}
@@ -101,8 +100,8 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
   private val problems = new PriorityQueue[(Problem, Int)]
   private var running: Boolean = false
 
-  private val clearedMap: MutableMap[FunDef, (String, Option[Expr], InductiveLemmas)] = LinkedHashMap.empty
-  private val brokenMap: MutableMap[FunDef, (String, NonTerminating)] = LinkedHashMap.empty
+  private val clearedMap: MutableMap[FunDef, (String, Option[Expr], InductiveLemmas)] = MutableOrderedMap.empty
+  private val brokenMap: MutableOrderedMap[FunDef, (String, NonTerminating)] = MutableOrderedMap.empty
 
   private val unsolved: MutableSet[Problem] = MutableSet.empty
   private val dependencies: MutableSet[Problem] = MutableSet.empty
@@ -145,7 +144,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
     reporter.debug(sb.toString)
   }
 
-  private val terminationCache: MutableMap[FunDef, TerminationGuarantee] = LinkedHashMap.empty
+  private val terminationCache: MutableMap[FunDef, TerminationGuarantee] = MutableOrderedMap.empty
 
   def terminates(fd: FunDef): TerminationGuarantee = terminationCache.get(fd) match {
     case Some(guarantee) =>
@@ -154,8 +153,8 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
       val callees = transitiveCallees(fd)
       val guarantee: TerminationGuarantee = if (brokenMap contains fd) {
         brokenMap(fd)._2
-      } else if ((callees intersect brokenMap.orderedKeySet).nonEmpty) {
-        CallsNonTerminating(callees intersect brokenMap.orderedKeySet)
+      } else if ((callees intersect brokenMap.keySet).nonEmpty) {
+        CallsNonTerminating(callees intersect brokenMap.keySet)
       } else if (isProblem(fd)) {
         NoGuarantee
       } else if (clearedMap contains fd) {
@@ -197,7 +196,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
         if (funDefs(fd1) && funDefs(fd2)) Some(fd1 -> fd2) else None
     }
 
-    val callGraph = pairs.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
+    val callGraph = pairs.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
     val allComponents = inox.utils.SCC.scc(callGraph)
 
     val notWellFormed = (for (fd <- funDefs; reason <- dtChecker `check` fd) yield {

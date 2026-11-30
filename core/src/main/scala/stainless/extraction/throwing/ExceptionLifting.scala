@@ -104,7 +104,7 @@ class ExceptionLifting(override val s: Trees, override val t: imperative.Trees)
   }
 
   // The sorts are created once per exception class so that their identifiers stay stable.
-  private val liftedSortsCache = mutable.LinkedHashMap[Identifier, LiftedSorts]()
+  private val liftedSortsCache = MutableOrderedMap[Identifier, LiftedSorts]()
   private def liftedSortsFor(exceptionClass: Identifier): LiftedSorts = liftedSortsCache.synchronized {
     liftedSortsCache.getOrElseUpdate(exceptionClass, new LiftedSorts(exceptionClass))
   }

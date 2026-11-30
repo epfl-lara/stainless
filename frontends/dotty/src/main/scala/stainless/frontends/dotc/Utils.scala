@@ -1,7 +1,6 @@
 package stainless
 package frontends.dotc
 
-import scala.collection.immutable.VectorMap
 
 import dotty.tools.dotc
 import dotc._
@@ -37,7 +36,7 @@ object Utils {
   }
 
   object ExportedSymbolsMapping {
-    def empty: ExportedSymbolsMapping = ExportedSymbolsMapping(VectorMap.empty)
+    def empty: ExportedSymbolsMapping = ExportedSymbolsMapping(OrderedMap.empty)
   }
 
   def exportedSymbolsMapping(ctx: inox.Context, start: Int, units: List[CompilationUnit])(using dottyCtx: DottyContext): ExportedSymbolsMapping = {

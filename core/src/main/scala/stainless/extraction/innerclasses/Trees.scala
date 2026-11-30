@@ -90,7 +90,7 @@ trait Trees extends methods.Trees with Definitions with Types { self =>
         case lct: LocalClassType =>
           method.tpe match {
             case FunctionType(from, to) =>
-              val tpMap = (tparams zip tps).toVectorMap
+              val tpMap = (tparams zip tps).toOrderedMap
               val realFrom = from.map(typeOps.instantiateType(_, tpMap))
               val realTo = typeOps.instantiateType(to, tpMap)
               checkParamTypes(args.map(_.getType), realFrom, realTo)

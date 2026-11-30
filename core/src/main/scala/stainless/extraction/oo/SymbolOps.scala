@@ -4,7 +4,6 @@ package stainless
 package extraction
 package oo
 
-import scala.collection.immutable.VectorMap
 
 trait SymbolOps extends TypeOps with innerfuns.SymbolOps { self =>
   import trees._
@@ -13,8 +12,8 @@ trait SymbolOps extends TypeOps with innerfuns.SymbolOps { self =>
   /** Converts the pattern applied to an input to a map between identifiers and expressions */
   override def mapForPattern(in: Expr, pattern: Pattern): Map[ValDef, Expr] = {
     def bindIn(vd: Option[ValDef], tpe: Type): Map[ValDef,Expr] = vd match {
-      case None => VectorMap()
-      case Some(vd) => VectorMap(vd -> AsInstanceOf(in, tpe).copiedFrom(in))
+      case None => OrderedMap()
+      case Some(vd) => OrderedMap(vd -> AsInstanceOf(in, tpe).copiedFrom(in))
     }
 
     pattern match {
@@ -25,7 +24,7 @@ trait SymbolOps extends TypeOps with innerfuns.SymbolOps { self =>
         val subMaps = pairs.map { p =>
           mapForPattern(ClassSelector(AsInstanceOf(in, ct), p._1.id), p._2)
         }
-        val together = subMaps.flatten.toVectorMap
+        val together = subMaps.flatten.toOrderedMap
         bindIn(b, ct) ++ together
 
       case InstanceOfPattern(b, ct) =>
@@ -51,7 +50,7 @@ trait SymbolOps extends TypeOps with innerfuns.SymbolOps { self =>
       // so the predicate applies to `in` cast to that type, once the underlying pattern matched
       case RefinementPattern(underlying, Lambda(Seq(vd), pred)) =>
         val cin = asInstOf(in, vd.getType)
-        apply(in, underlying) `merge` bind(Some(vd), cin) `withCond` exprOps.replaceFromSymbols(VectorMap(vd -> cin), pred)
+        apply(in, underlying) `merge` bind(Some(vd), cin) `withCond` exprOps.replaceFromSymbols(OrderedMap(vd -> cin), pred)
 
       case _ => super.apply(in, pattern)
     }

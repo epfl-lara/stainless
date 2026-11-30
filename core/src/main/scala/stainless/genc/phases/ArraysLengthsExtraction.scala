@@ -70,7 +70,7 @@ object ArraysLengthsExtraction {
     if (duplicate.nonEmpty)
       ctx.reporter.fatalError(s"Cannot specify two lengths for array ${duplicate.head._1.asString} in a class invariant")
 
-    arrayLengths.toVectorMap
+    arrayLengths.toOrderedMap
   }
 
 }

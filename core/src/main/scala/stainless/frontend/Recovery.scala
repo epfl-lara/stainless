@@ -95,13 +95,13 @@ object Recovery {
       val missingDeps = findMissingDeps(defn, symbols)
       if (missingDeps.isEmpty) None
       else Some(defn.id -> missingDeps)
-    }.toVectorMap
+    }.toOrderedMap
 
     if (missings.isEmpty) {
       symbols
     } else {
       val recovery = new Recovery(symbols)
-      val recovered = recovery.recover(missings.view.mapValues(_.orderedKeySet).toVectorMap) match {
+      val recovered = recovery.recover(missings.view.mapValues(_.keySet).toOrderedMap) match {
         case RecoveryResult.Success(recovered) =>
           recovered
 
@@ -128,7 +128,7 @@ object Recovery {
   private def reportMissingDependencies(errs: Seq[(xt.Definition, Set[Identifier])], missings: Map[Identifier, Map[Identifier, DependencyInfo]])(using ctx: inox.Context): Unit = {
     for (((definition, unknowns), ix) <- errs.sortBy(_._1.id.fullName).zipWithIndex) {
       val info = missings(definition.id)
-      assert(unknowns.subsetOf(info.orderedKeySet))
+      assert(unknowns.subsetOf(info.keySet))
       ctx.reporter.error(definition.getPos, s"${definition.id.name} depends on missing dependencies:")
       val missingInfo = info.filter(p => unknowns(p._1)).toSeq.sortBy(_._1.fullName)
       for ((unknId, info) <- missingInfo) {
@@ -263,7 +263,7 @@ object RecoverExternTypes extends RecoveryStrategy {
     val missingTypes = externTypes flatMap (_.collect(missing))
     val subst: Map[xt.Type, xt.Type] = missingTypes.map {
       case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-    }.toVectorMap
+    }.toOrderedMap
 
     val returnType = xt.typeOps.replace(subst, fd.returnType)
 
@@ -281,7 +281,7 @@ object RecoverExternTypes extends RecoveryStrategy {
      val missingExternTypes = externTypes flatMap (_.collect(missing))
      val subst: Map[xt.Type, xt.Type] = missingExternTypes.map {
        case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-     }.toVectorMap
+     }.toOrderedMap
 
     val recovered = cd.copy(
       fields = cd.fields.map(vd => vd.copy(tpe = xt.typeOps.replace(subst, vd.tpe)))
@@ -300,7 +300,7 @@ object RecoverExternTypes extends RecoveryStrategy {
      val missingExternTypes = ExternType(td).collect(missing)
      val subst: Map[xt.Type, xt.Type] = missingExternTypes.map {
        case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-     }.toVectorMap
+     }.toOrderedMap
 
     val recovered = td.copy(rhs = xt.typeOps.replace(subst, td.rhs))
     Right(recovered)

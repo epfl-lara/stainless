@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   val s: Trees
@@ -427,13 +426,13 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** Points each object to the targets it has in either map. */
     def union(other: HeapReferences): HeapReferences =
-      (references.orderedKeySet ++ other.references.orderedKeySet).foldLeft(this) { (result, source) =>
+      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
         result.updated(source, apply(source).union(other(source)))
       }
 
     /** Points each object to what it has in this map when `condition` holds, and in `elze` otherwise. */
     def conditional(condition: Expr, elze: HeapReferences): HeapReferences =
-      (references.orderedKeySet ++ elze.references.orderedKeySet).foldLeft(this) { (result, source) =>
+      (references.keySet ++ elze.references.keySet).foldLeft(this) { (result, source) =>
         result.updated(source, HeapReference.conditional(condition, apply(source), elze(source)))
       }
 
@@ -453,7 +452,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
   object HeapReferences {
     /** No references at all. */
-    val empty: HeapReferences = HeapReferences(VectorMap.empty, VectorMap.empty)
+    val empty: HeapReferences = HeapReferences(OrderedMap.empty, OrderedMap.empty)
   }
 
   /** A conjunction of choices, each a condition with the value it must have. */

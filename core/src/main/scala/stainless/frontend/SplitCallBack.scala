@@ -145,8 +145,8 @@ class SplitCallBack(components: Seq[Component])(using override val context: inox
     // components are computed once, since computing the dependencies of every dependency of every function
     // is quadratic in the size of the program.
     val components: Map[Identifier, Set[Identifier]] =
-      syms.dependencyGraph.stronglyConnectedComponents.N.flatMap(scc => scc.map(_ -> scc)).toVectorMap
-    val ids = syms.functions.orderedKeySet
+      syms.dependencyGraph.stronglyConnectedComponents.N.flatMap(scc => scc.map(_ -> scc)).toOrderedMap
+    val ids = syms.functions.keySet
       .filterNot(id => syms.getFunction(id).flags.exists(f => ignoreFlags contains f.name))
       .flatMap(id => components.getOrElse(id, OrderedSet(id)).filter(syms.lookupFunction(_).nonEmpty) + id)
       .toOrderedSet

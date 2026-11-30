@@ -5,7 +5,6 @@ package genc
 package ir
 
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
@@ -56,7 +55,7 @@ final class Referentiator(val ctx: inox.Context) extends Transformer(LIR, RIR) {
     }
   }
 
-  val Ø = Env(VectorMap.empty, OrderedSet.empty, false)
+  val Ø = Env(OrderedMap.empty, OrderedSet.empty, false)
 
   // Registry of ValDef declared using Decl and which are references.
   private val knownDeclRef = LinkedHashSet[to.ValDef]()
@@ -108,7 +107,7 @@ final class Referentiator(val ctx: inox.Context) extends Transformer(LIR, RIR) {
     }
 
     // Build the new environment: from CIR to RIR
-    val newEnv = env.withParams(((fd.ctx ++ fd.params) zip (ctx ++ params)).toVectorMap)
+    val newEnv = env.withParams(((fd.ctx ++ fd.params) zip (ctx ++ params)).toOrderedMap)
 
     // Handle recursive functions
     val newer = to.FunDef(id, returnType, ctx, params, null, fd.isExported, fd.isPure)

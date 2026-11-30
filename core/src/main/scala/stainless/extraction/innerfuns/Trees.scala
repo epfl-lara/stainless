@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerfuns
 
-import scala.collection.immutable.VectorMap
 import inox.utils.{NoPosition, Position}
 
 trait Trees extends inlining.Trees with Definitions { self =>
@@ -25,7 +24,7 @@ trait Trees extends inlining.Trees with Definitions { self =>
     args: Seq[Expr]
   ) extends Expr with CachingTyped {
     protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = {
-      val tpMap = (tparams zip tps).toVectorMap
+      val tpMap = (tparams zip tps).toOrderedMap
       val realFrom = tpe.from.map(tpe => typeOps.instantiateType(tpe.getType, tpMap))
       val realTo = typeOps.instantiateType(tpe.to.getTpe(stripRefinements), tpMap)
       checkParamTypes(args.map(_.getType), realFrom, realTo)
@@ -205,7 +204,7 @@ class ExprOps(override val trees: Trees) extends extraction.ExprOps(trees) {
 
       override def transform(expr: Expr, env: Env): Expr = expr match {
         case LetRec(lfds, rest) =>
-          val freshIds = lfds.map(lfd => lfd.id -> lfd.id.freshen).toVectorMap
+          val freshIds = lfds.map(lfd => lfd.id -> lfd.id.freshen).toOrderedMap
           val newLfds = for (LocalFunDef(id, tparams, params, returnType, fullBody, flags) <- lfds) yield {
             val newId = freshIds(id)
             val newTypeParams = tparams.map(tpd => transform(tpd.freshen, env))
@@ -230,7 +229,7 @@ class ExprOps(override val trees: Trees) extends extraction.ExprOps(trees) {
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new InnerFunsFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new InnerFunsFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
 }

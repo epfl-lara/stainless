@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import scala.collection.mutable.{Set => MutableSet, Map => MutableMap}
@@ -21,7 +20,7 @@ trait Strengthener { self: OrderingRelation =>
   import CallGraphOrderings.{given, _}
   import exprOps._
 
-  private val strengthenedPost: MutableMap[Identifier, Option[Lambda]] = LinkedHashMap.empty
+  private val strengthenedPost: MutableMap[Identifier, Option[Lambda]] = MutableOrderedMap.empty
 
   def getPostconditions: MutableMap[Identifier, Lambda] =
     strengthenedPost.collect{ case (k,Some(v)) => k -> v }
@@ -123,7 +122,7 @@ trait Strengthener { self: OrderingRelation =>
 
   protected def strengthened(fd: FunDef): Boolean = strengthenedApp(fd)
 
-  private val appConstraint: MutableMap[(Identifier, Identifier), SizeConstraint] = LinkedHashMap.empty
+  private val appConstraint: MutableMap[(Identifier, Identifier), SizeConstraint] = MutableOrderedMap.empty
 
   def applicationConstraint(fid: Identifier, id: Identifier, largs: Seq[ValDef], args: Seq[Expr]): Expr =
     appConstraint.get(fid -> id) match {
@@ -152,7 +151,7 @@ trait Strengthener { self: OrderingRelation =>
         v -> ((soft, hard))
       }
 
-      val formulaMap = allFormulas.orderedGroupBy(_._1).view.mapValues(_.map(_._2).unzip).toVectorMap
+      val formulaMap = allFormulas.orderedGroupBy(_._1).view.mapValues(_.map(_._2).unzip).toOrderedMap
 
       // Further definitions may be added by `checker.terminates(fd)`,
       // we therefore must create a fresh solver for each iteration.
@@ -183,7 +182,7 @@ trait Strengthener { self: OrderingRelation =>
       val var2invocations: Seq[(Variable, ((Identifier, Identifier), Path, Seq[Expr]))] =
         for ((path, args, mapping) <- invocations; (v, p) <- mapping) yield v -> (p, path, args)
       val invocationMap: Map[Variable, Seq[((Identifier, Identifier), Path, Seq[Expr])]] =
-        var2invocations.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
+        var2invocations.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
 
       def constraint(
           v: Variable,
@@ -215,12 +214,12 @@ trait Strengthener { self: OrderingRelation =>
           }
       }
 
-      val outers = invocationMap.view.mapValues(_.filter(_._1._1 != fd)).toVectorMap
+      val outers = invocationMap.view.mapValues(_.filter(_._1._1 != fd)).toOrderedMap
       for (v <- fdHOArgs) {
         appConstraint(fd.id -> v.id) = constraint(v, outers.getOrElse(v, Seq.empty))
       }
 
-      val selfs = invocationMap.view.mapValues(_.filter(_._1._1 == fd)).toVectorMap
+      val selfs = invocationMap.view.mapValues(_.filter(_._1._1 == fd)).toOrderedMap
       for (v <- fdHOArgs) {
         appConstraint(fd.id -> v.id) = constraint(v, selfs.getOrElse(v, Seq.empty))
       }

@@ -541,7 +541,7 @@ trait RefTransform
           val newSpec = spec.transform(expr =>
             funRefTransformer.transform(expr, specEnv(heapVdOpt0)))
           (spec.kind, newSpec)
-      } .toVectorMap
+      } .toOrderedMap
 
       // Transform reads spec in a way that doesn't depend on the final `readsVdOpt`
       val newIndependentReadsExpr = specced.specs.collectFirst {

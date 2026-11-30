@@ -4,13 +4,12 @@ package stainless
 package extraction
 package innerfuns
 
-import scala.collection.immutable.VectorMap
 
 trait GhostTraverser extends transformers.GhostTraverser {
   val trees: Trees
   import trees._
 
-  private var localFuns = VectorMap.empty[Identifier, LocalFunDef]
+  private var localFuns = OrderedMap.empty[Identifier, LocalFunDef]
 
   private def withLocalFuns[A](fds: Seq[LocalFunDef])(a: => A): A = {
     val prev = localFuns

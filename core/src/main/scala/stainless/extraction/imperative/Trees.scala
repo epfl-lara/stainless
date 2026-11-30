@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import inox.utils.Position
 import inox.transformers.Transformer
@@ -732,7 +731,7 @@ class ExprOps(override val trees: Trees) extends oo.ExprOps(trees) { self =>
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new ImperativeFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new ImperativeFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
 }

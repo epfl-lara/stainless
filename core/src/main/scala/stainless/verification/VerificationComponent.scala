@@ -3,7 +3,6 @@
 package stainless
 package verification
 
-import scala.collection.immutable.VectorMap
 
 import io.circe._
 
@@ -91,7 +90,7 @@ class VerificationRun private(override val component: VerificationComponent.type
         override val program: p.type = p
         override val context = VerificationRun.this.context
         override val sources = functions0.toOrderedSet
-        override val results = VectorMap.empty
+        override val results = OrderedMap.empty
         override val extractionSummary = exSummary
       })
     } else {
@@ -135,13 +134,13 @@ class VerificationRun private(override val component: VerificationComponent.type
         val opaqueEncoder = inox.transformers.ProgramEncoder(vcGenEncoder.targetProgram)(OpaqueChooseInjector(vcGenEncoder.targetProgram))
         val res: Future[Map[VC[p.trees.type], VCResult[p.Model]]] =
           if (context.options.findOptionOrDefault(optAdmitVCs)) {
-            Future(vcs.map(vc => vc -> VCResult(VCStatus.Admitted, None, None, None)).toVectorMap)
+            Future(vcs.map(vc => vc -> VCResult(VCStatus.Admitted, None, None, None)).toOrderedMap)
           } else {
             VerificationChecker.verify(opaqueEncoder.targetProgram, context)(vcs).map(_.view.mapValues {
               case VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), s, t, smtid, resources) =>
                 VCResult(VCStatus.Invalid(VCStatus.CounterExample(model.encode(opaqueEncoder.reverse.andThen(vcGenEncoder.reverse)))), s, t, smtid, resources)
               case res => res.asInstanceOf[VCResult[p.Model]]
-            }.toVectorMap)
+            }.toOrderedMap)
           }
 
         res.map(r => new VerificationAnalysis {

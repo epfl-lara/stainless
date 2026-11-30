@@ -4,7 +4,6 @@ package stainless
 package extraction
 package inlining
 
-import scala.collection.immutable.VectorMap
 
 object DebugSectionFunctionSpecialization extends inox.DebugSection("fun-specialization")
 
@@ -150,8 +149,8 @@ class FunctionSpecialization(override val s: Trees)(override val t: s.type)
         val tpairs = origFd.tparams zip fi.tps
         val vpairs = origFd.params zip fi.args
 
-        val tsubst = tpairs.map { case (tparam, targ) => tparam.tp.id -> targ } .toVectorMap
-        val vsubst = vpairs.map { case (param, arg) => param.id -> arg } .toVectorMap
+        val tsubst = tpairs.map { case (tparam, targ) => tparam.tp.id -> targ } .toOrderedMap
+        val vsubst = vpairs.map { case (param, arg) => param.id -> arg } .toOrderedMap
 
         var tparamsOuter = fd.tparams
         var paramsOuter = fd.params
@@ -159,7 +158,7 @@ class FunctionSpecialization(override val s: Trees)(override val t: s.type)
         var tspecialized = OrderedSet.empty[Identifier] // specialized type parameters
         var vspecialized = OrderedSet.empty[Identifier] // specialized value parameters
         var newPinnedInArgs = OrderedSet.empty[Identifier] // new parameters referred to in spec. args
-        var newToOrig = VectorMap.empty[Identifier, Identifier] // mapping of new to original parameters
+        var newToOrig = OrderedMap.empty[Identifier, Identifier] // mapping of new to original parameters
 
         // Match tparams and params one-by-one.
         // FIXME: Rule out any complex expressions as `targs` and `vargs`?
@@ -225,7 +224,7 @@ class FunctionSpecialization(override val s: Trees)(override val t: s.type)
             Postcondition(Lambda(Seq(res1), cond1)),
             pc2 @ Postcondition(lam2 @ Lambda(Seq(res2), cond2))
           ) =>
-            val cond = and(cond1, exprOps.replaceFromSymbols(VectorMap(res2 -> res1.toVariable), cond2))
+            val cond = and(cond1, exprOps.replaceFromSymbols(OrderedMap(res2 -> res1.toVariable), cond2))
             Postcondition(Lambda(Seq(res1), cond.copiedFrom(cond2)).copiedFrom(lam2))
               .setPos(pc2.getPos)
           case (Postcondition(l1 @ Lambda(_, _)), Postcondition(l2 @ Lambda(_, _))) =>

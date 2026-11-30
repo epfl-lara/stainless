@@ -62,7 +62,7 @@ class CodeGenEvaluator(override val program: Program,
       val tparams = params.toSeq.map(getType(_).asInstanceOf[TypeParameter])
       val static = tps.toSeq.map(getType)
       val newTypes = newTps.toSeq.map(getType)
-      val tpMap = (tparams zip newTypes).toVectorMap
+      val tpMap = (tparams zip newTypes).toOrderedMap
       static.map(tpe => registerType(typeOps.instantiateType(tpe, tpMap))).toArray
     }
 
@@ -72,7 +72,7 @@ class CodeGenEvaluator(override val program: Program,
       val vars = typeOps.variablesOf(tpe)
       val subst = (vars.toSeq.sortBy(_.id) zip closures.toSeq).map {
         case (v, ref) => v -> jvmToValue(ref, v.getType)
-      }.toVectorMap
+      }.toOrderedMap
 
       val newType = typeOps.replaceFromSymbols(subst, tpe)
       registerType(newType)
@@ -82,7 +82,7 @@ class CodeGenEvaluator(override val program: Program,
       val (params, tparams, choose) = getChoose(id)
 
       val newTypes = tps.toSeq.map(getType)
-      val tpMap = (tparams zip newTypes).toVectorMap
+      val tpMap = (tparams zip newTypes).toOrderedMap
 
       val tpChoose = typeOps.instantiateType(choose, tpMap)
 
@@ -92,13 +92,13 @@ class CodeGenEvaluator(override val program: Program,
 
       val inputsMap = (realParams zip inputs.toSeq).map {
         case (vd, ref) => vd.toVariable -> jvmToValue(ref, vd.getType)
-      }.toVectorMap
+      }.toOrderedMap
 
       // The chooses are lifted into functions of their scope (see `inlining.ChooseEncoder`), which
       // the model gives as uninterpreted functions of their parameters (see `InoxEncoder`)
       val res = model.interpretations.get(choose.res.id -> newTypes) match {
         case Some(Lambda(lparams, body)) if lparams.size == realParams.size =>
-          val vars = (lparams zip realParams).map { case (lvd, vd) => lvd -> inputsMap(vd.toVariable) }.toVectorMap
+          val vars = (lparams zip realParams).map { case (lvd, vd) => lvd -> inputsMap(vd.toVariable) }.toOrderedMap
           val subModel = inox.Model(model.program)(vars, model.interpretations)
 
           eval(body, subModel) match {
@@ -128,7 +128,7 @@ class CodeGenEvaluator(override val program: Program,
       val (tparams, uc) = getUninterpreted(id)
 
       val newTypes = tps.toSeq.map(getType)
-      val tpMap = (tparams zip newTypes).toVectorMap
+      val tpMap = (tparams zip newTypes).toOrderedMap
       val tpCall = typeOps.instantiateType(uc, tpMap).asInstanceOf[UninterpretedCall]
 
       val args = (tpCall.args zip inputs.toSeq).map {
@@ -137,7 +137,7 @@ class CodeGenEvaluator(override val program: Program,
 
       val res = model.interpretations.get(tpCall.id -> tpCall.tps) match {
         case Some(Lambda(params, body)) if params.size == args.size =>
-          val subModel = inox.Model(model.program)((params zip args).toVectorMap, model.interpretations)
+          val subModel = inox.Model(model.program)((params zip args).toOrderedMap, model.interpretations)
 
           eval(body, subModel) match {
             case EvaluationResults.Successful(result) =>
@@ -160,14 +160,14 @@ class CodeGenEvaluator(override val program: Program,
       val (tparams, forall) = getForall(id)
 
       val newTypes = tps.toSeq.map(getType)
-      val tpMap = (tparams zip newTypes).toVectorMap
+      val tpMap = (tparams zip newTypes).toOrderedMap
 
       val tpForall = typeOps.instantiateType(forall, tpMap)
       val vars = exprOps.variablesOf(tpForall).toSeq.sortBy(_.id.uniqueName)
 
       val inputsMap = (vars zip inputs.toSeq).map {
         case (v, ref) => v -> jvmToValue(ref, v.getType)
-      }.toVectorMap
+      }.toOrderedMap
 
       val groundForall = exprOps.replaceFromSymbols(inputsMap, tpForall)
 
@@ -260,7 +260,7 @@ object CodeGenEvaluator {
 /** Semantics that keep the programs that [[CodeGenEvaluator]] compiled for their program, by the
   * options of the context, so that its evaluators share them. */
 trait CodeGenCache { self: inox.Semantics =>
-  private val compiledPrograms = scala.collection.mutable.LinkedHashMap[inox.Options, CodeGenEvaluator.Compiled]()
+  private val compiledPrograms = MutableOrderedMap[inox.Options, CodeGenEvaluator.Compiled]()
 
   private[evaluators] def compiled(options: inox.Options)(compile: => CodeGenEvaluator.Compiled): CodeGenEvaluator.Compiled =
     synchronized(compiledPrograms.getOrElseUpdate(options, compile))

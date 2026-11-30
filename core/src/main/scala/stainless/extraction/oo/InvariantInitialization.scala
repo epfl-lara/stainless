@@ -21,7 +21,7 @@ class InvariantInitialization(override val s: Trees, override val t: Trees)
         sort.constructors.map { constructor =>
           constructor -> symbols.paramInits(constructor.id)
         }
-      }.toVectorMap
+      }.toOrderedMap
     }
   }
 

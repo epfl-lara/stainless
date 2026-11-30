@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
@@ -41,7 +40,7 @@ class ChainProcessor(override val checker: ProcessingPipeline)
     reporter.debug("- Running ChainBuilder")
     val chainsMap = problem.funSet.map { funDef =>
       funDef -> getChains(funDef)
-    }.toVectorMap
+    }.toOrderedMap
 
     val loopPoints = chainsMap.foldLeft(OrderedSet.empty[FunDef]) {
       case (set, (fd, (fds, chains))) => set ++ fds
@@ -119,14 +118,14 @@ class ChainProcessor(override val checker: ProcessingPipeline)
   /*
    * Measure annotation for the chain processor
    */
-  private val measureCache: MutableMap[FunDef, Expr] = LinkedHashMap.empty
+  private val measureCache: MutableMap[FunDef, Expr] = MutableOrderedMap.empty
 
   def annotateChains(cs: Seq[Chain], base: FunDef, recons: Expr => Expr): Unit = {
     /* Stores for a function f an index i the measure expressions
      holding for those values leaving the chains in i steps.
      If i = -1 then the value loops. */
     val annotationMap: MutableMap[(FunDef, Int), Seq[(Expr, Expr)]] =
-      LinkedHashMap.empty[(FunDef, Int), Seq[(Expr, Expr)]].withDefaultValue(Seq())
+      MutableOrderedMap.empty[(FunDef, Int), Seq[(Expr, Expr)]].withDefaultValue(Seq())
 
     /* Gives the index of f in chain c. */
     def domIndex(rs: Seq[Relation], f: FunDef, i: Int): Int = rs match {
@@ -190,7 +189,7 @@ class ChainProcessor(override val checker: ProcessingPipeline)
       val indexedByFun =
         annotationMap.orderedGroupBy(_._1._1)
           .view.mapValues(_.map { case (k, v) => k._2 -> v })
-          .toVectorMap
+          .toOrderedMap
 
       for ((k, v) <- indexedByFun.toSeq) yield {
         val orderedMeasures: List[(Int, Seq[(Expr, Expr)])] = v.toList.sortBy(_._1)

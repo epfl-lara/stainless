@@ -60,7 +60,7 @@ trait SameAsLowering extends ExtractionPipeline {
     lazy val localFlags: Map[Identifier, Seq[Flag]] = exprOps.collect[(Identifier, Seq[Flag])] {
       case LetRec(lfds, _) => lfds.map(lfd => lfd.id -> lfd.flags).toOrderedSet
       case _ => OrderedSet.empty
-    }(fd.fullBody).toVectorMap
+    }(fd.fullBody).toOrderedMap
 
     exprOps.preTraversal {
       case sa @ SameAs(call) =>

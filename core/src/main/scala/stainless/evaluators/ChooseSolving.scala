@@ -3,8 +3,6 @@
 package stainless
 package evaluators
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import inox.solvers._
 
@@ -22,14 +20,14 @@ trait ChooseSolving extends inox.evaluators.SolvingEvaluator { self =>
   import program.trees._
   import program.symbols.{given, _}
 
-  private val chooseCache: MutableMap[Choose, Expr] = LinkedHashMap.empty
+  private val chooseCache: MutableMap[Choose, Expr] = MutableOrderedMap.empty
 
   private def hasRefinement(tpe: Type): Boolean =
     typeOps.exists { case _: RefinementType => true case _ => false } (tpe)
 
   /** A value that satisfies the predicate of `choose`, whose free variables are bound to values,
     * under the interpretations of the model. */
-  def onChooseInvocation(choose: Choose, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = VectorMap.empty): Expr = {
+  def onChooseInvocation(choose: Choose, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = OrderedMap.empty): Expr = {
     val Choose(res, pred) = choose
     if (!evalQuantifiers) {
       throw new RuntimeException(s"Evaluation of 'choose' expressions disabled @ ${choose.getPos}")
@@ -63,7 +61,7 @@ trait ChooseSolving extends inox.evaluators.SolvingEvaluator { self =>
 
         satRes match {
           case SatWithModel(model) =>
-            if ((model.interpretations.orderedKeySet -- interpretations.orderedKeySet).nonEmpty && checkModels) {
+            if ((model.interpretations.keySet -- interpretations.keySet).nonEmpty && checkModels) {
               throw new RuntimeException("Cannot guarantee model for dependent choose " + choose.asString)
             }
             model.vars.get(res)

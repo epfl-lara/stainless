@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerfuns
 
-import scala.collection.immutable.VectorMap
 
 class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
                      (using override val context: inox.Context)
@@ -56,7 +55,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
     // Keep captured variables ordered by their lexical definition in `fd`.
     // This is important because types of later vars may depend on earlier ones.
     lazy val definitionOrder: Map[Identifier, Int] = {
-      val order = scala.collection.mutable.LinkedHashMap.empty[Identifier, Int]
+      val order = MutableOrderedMap.empty[Identifier, Int]
       def record(vd: ValDef): Unit = {
         if (!order.contains(vd.id)) order += (vd.id -> order.size)
       }
@@ -68,14 +67,14 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
         case _ =>
       }(fd.fullBody)
 
-      order.toVectorMap
+      order.toOrderedMap
     }
 
     def closeFd(inner: LocalFunDef, outer: FunDef, free: Seq[RefinementVar[ValDef]]): FunSubst = {
       val LocalFunDef(id, tparams, params, returnType, fullBody, flags) = inner
 
       val tpFresh = outer.tparams map { _.freshen }
-      val tparamsMap = outer.typeArgs.zip(tpFresh map {_.tp}).toVectorMap
+      val tparamsMap = outer.typeArgs.zip(tpFresh map {_.tp}).toOrderedMap
 
       val inst = new typeOps.TypeInstantiator(tparamsMap)
 
@@ -83,7 +82,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       // instead of a parameter. The types of the parameters after it refer to its definition, while
       // the definitions of later bindings refer to the binding itself.
       val (paramSubst, _, freshVals, bindings) = (free ++ params.map((_, (tpe: Type, tparamsMap: Map[s.TypeParameter, s.Type]) => tpe, None)))
-        .foldLeft((VectorMap[ValDef, Expr](), VectorMap[ValDef, Expr](), Seq[(ValDef, ValDef)](), Seq[(ValDef, Expr)]())) {
+        .foldLeft((OrderedMap[ValDef, Expr](), OrderedMap[ValDef, Expr](), Seq[(ValDef, ValDef)](), Seq[(ValDef, Expr)]())) {
           case ((paramSubst, bindingSubst, vals, bindings), (vdOld, refine, definition)) =>
             val vd = vdOld.copy(tpe = typeOps.instantiateType(vdOld.tpe, tparamsMap))
             val refined = refine(vd.tpe, tparamsMap)
@@ -101,7 +100,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
             }
         }
 
-      val freeMap = freshVals.toVectorMap
+      val freeMap = freshVals.toOrderedMap
       val boundVals = bindings.map(_._1).toOrderedSet
       val freshParams = freshVals.map(_._2).filterNot(boundVals)
 
@@ -163,7 +162,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
         }
       }
 
-      val nestedWithPaths: Map[LocalFunDef, Path] = (for((fds, path) <- nestedWithPathsFull; fd <- fds) yield (fd, path)).toVectorMap
+      val nestedWithPaths: Map[LocalFunDef, Path] = (for((fds, path) <- nestedWithPathsFull; fd <- fds) yield (fd, path)).toOrderedMap
       val nestedFuns = nestedWithPaths.keys.toSeq
       val nestedFunsIds = nestedFuns.map(_.id).toOrderedSet
       // Collect all functions defined within lambdas
@@ -184,7 +183,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
           // because these cannot be called without calling the lambdas.
           val pcCalls = exprOps.innerFunctionCalls(nestedWithPaths(f).fullClause) intersect nfDefOutsideLam
           f.id -> (calls ++ pcCalls)
-        }.toVectorMap
+        }.toOrderedMap
       )
 
       val outerParams = fd.params
@@ -246,10 +245,10 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
             }
 
             (fd.id, fdsFreeVars ++ picked ++ pickedFromParams)
-          }.toVectorMap
+          }.toOrderedMap
         }
 
-        val init = nestedFuns.map(fd => (fd.id, fd.freeVariables)).toVectorMap
+        val init = nestedFuns.map(fd => (fd.id, fd.freeVariables)).toOrderedMap
         val fix = inox.utils.fixpoint(step)(init)
         fix.map {
           case (fid, allVars) =>
@@ -290,7 +289,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       // Closed functions along with a map (old var -> new var).
       val closed = nestedFuns.map { inner =>
         inner.id -> closeFd(inner, fd, transFree(inner.id).map { case (v, refine, definition) => (v.toVal, refine, definition) })
-      }.toVectorMap
+      }.toOrderedMap
 
       class ClosingTransformer(override val s: self.s.type,
                                override val t: ast.Trees,
@@ -312,7 +311,7 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
             val tReverse = calleeTMap map { _.swap }
             val tOrigExtraOrdered = newCallee.tparams.map(_.tp).drop(tparams.size).map(tReverse)
             val tFinalExtra: Seq[TypeParameter] = tOrigExtraOrdered.map(tp => callerTMap(tp))
-            val tparamsMap = (newCallee.tparams.map(_.tp).drop(tparams.size) zip tFinalExtra).toVectorMap
+            val tparamsMap = (newCallee.tparams.map(_.tp).drop(tparams.size) zip tFinalExtra).toOrderedMap
 
             val mapReverse = calleeMap map { _.swap }
             val extraArgs = newCallee.params.dropRight(args.size).map { vd =>
@@ -333,11 +332,11 @@ class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
       // A dummy substitution for fd, saying we should not change parameters
       val dummySubst = FunSubst(
         fd,
-        VectorMap.empty.withDefault(id => id),
-        VectorMap.empty.withDefault(id => id)
+        OrderedMap.empty.withDefault(id => id),
+        OrderedMap.empty.withDefault(id => id)
       )
 
-      val closingSubst = FunSubst(fd, VectorMap.empty.withDefault(id => id), VectorMap.empty.withDefault(id => id))
+      val closingSubst = FunSubst(fd, OrderedMap.empty.withDefault(id => id), OrderedMap.empty.withDefault(id => id))
       class Closing(override val t: self.t.type) extends ClosingTransformer(self.s, t, closingSubst) { closingSelf =>
         override def transform(e: closingSelf.s.Expr): closingSelf.t.Expr = e match {
           case closingSelf.s.LetRec(_, bd) => transform(bd)

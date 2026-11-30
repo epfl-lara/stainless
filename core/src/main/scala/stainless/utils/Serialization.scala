@@ -3,7 +3,6 @@
 package stainless
 package utils
 
-import scala.collection.immutable.VectorMap
 
 import inox.utils._
 
@@ -29,7 +28,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
     * NEXT ID: see `XLangSerializer`
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
-    super.classSerializers ++ VectorMap(
+    super.classSerializers ++ OrderedMap(
       stainlessClassSerializer[NoTree]             (120),
       stainlessClassSerializer[Choose]             (16),
       stainlessClassSerializer[Error]              (121),
@@ -117,7 +116,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
     * NEXT ID: 278
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
-    super.classSerializers ++ VectorMap(
+    super.classSerializers ++ OrderedMap(
       // Termination trees
       stainlessClassSerializer[Decreases](180),
 

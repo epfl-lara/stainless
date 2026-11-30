@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import scala.annotation.tailrec
 
@@ -171,7 +170,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       val captured = points.values
         .flatMap(point => capturedBy(point.e))
         .toOrderedSet
-      val liveOut = propagate(points.keys.toList, VectorMap.empty)
+      val liveOut = propagate(points.keys.toList, OrderedMap.empty)
 
       copy(points = points.map { case (id, point) => id -> point.copy(live = liveOut.getOrElse(id, OrderedSet.empty) ++ definedBy(point.e) ++ captured) })
     }
@@ -350,7 +349,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
       val entrypoint = ExpressionID(entryLiteral)
       val exitpoint = ExpressionID(exitLiteral)
 
-      val initialGraph = HeapApproximationGraph(params, entrypoint, exitpoint, VectorMap.empty, VectorMap.empty, VectorMap.empty)
+      val initialGraph = HeapApproximationGraph(params, entrypoint, exitpoint, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty)
         .withProgramPoint(baseScope, exitLiteral)
 
       val (bodyEntrypoint, graph) = buildRec(initialGraph, baseScope + 1, OrderedSet(exitpoint), e)

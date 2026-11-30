@@ -3,8 +3,6 @@
 package stainless
 package codegen
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import cafebabe._
 import cafebabe.AbstractByteCodes._
@@ -75,7 +73,7 @@ trait CodeGeneration { self: CompilationUnit =>
     override def toString = "Locals("+vars + ", " + args + ", " + fields + ", " + params + ", " + tparams + ")"
   }
 
-  object NoLocals extends Locals(VectorMap.empty, VectorMap.empty, VectorMap.empty, Seq.empty, Seq.empty)
+  object NoLocals extends Locals(OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, Seq.empty, Seq.empty)
 
   case class ContractsCtx(locallyIgnored: Boolean)
 
@@ -125,8 +123,8 @@ trait CodeGeneration { self: CompilationUnit =>
   def defConsToJVMName(cons: ADTConstructor): String = defToJVMName(cons.id)
   def defFnToJVMName(fd: FunDef): String = defToJVMName(fd.id)
 
-  private val sortClassFiles : MutableMap[ADTSort, ClassFile] = LinkedHashMap.empty
-  private val classToSort    : MutableMap[String, ADTSort]    = LinkedHashMap.empty
+  private val sortClassFiles : MutableMap[ADTSort, ClassFile] = MutableOrderedMap.empty
+  private val classToSort    : MutableMap[String, ADTSort]    = MutableOrderedMap.empty
 
   def getClassSort(sort: ADTSort): ClassFile = synchronized(sortClassFiles.getOrElse(sort, {
     val cf = new ClassFile(defSortToJVMName(sort), None)
@@ -135,8 +133,8 @@ trait CodeGeneration { self: CompilationUnit =>
     cf
   }))
 
-  private val consClassFiles : MutableMap[ADTConstructor, ClassFile] = LinkedHashMap.empty
-  private val classToCons    : MutableMap[String, ADTConstructor]    = LinkedHashMap.empty
+  private val consClassFiles : MutableMap[ADTConstructor, ClassFile] = MutableOrderedMap.empty
+  private val classToCons    : MutableMap[String, ADTConstructor]    = MutableOrderedMap.empty
 
   def getClassCons(cons: ADTConstructor): ClassFile = synchronized(consClassFiles.getOrElse(cons, {
     val cf = new ClassFile(defConsToJVMName(cons), Some(defSortToJVMName(cons.getSort)))
@@ -317,7 +315,7 @@ trait CodeGeneration { self: CompilationUnit =>
       }
 
       Seq(monitor) ++ tpsOpt ++ params
-    }.toVectorMap
+    }.toOrderedMap
 
     val body = if (!globallyIgnoreContracts) {
       funDef.fullBody
@@ -370,7 +368,7 @@ trait CodeGeneration { self: CompilationUnit =>
     assert(normalizeStructure(l)._1 == l)
 
     var tpParams = typeParams.toList
-    var tpSubst: Map[TypeParameter, TypeParameter] = VectorMap.empty
+    var tpSubst: Map[TypeParameter, TypeParameter] = OrderedMap.empty
     def subst(tp: TypeParameter): TypeParameter = tpSubst.getOrElse(tp, {
       val fresh = tpParams match {
         case x :: xs =>
@@ -455,8 +453,8 @@ trait CodeGeneration { self: CompilationUnit =>
           cch.freeze
         }
 
-        val argMapping = lambda.params.zipWithIndex.map { case (v, i) => v.id -> i }.toVectorMap
-        val closureMapping = closures.map { case (id, jvmt) => id -> (afName, id.uniqueName, jvmt) }.toVectorMap
+        val argMapping = lambda.params.zipWithIndex.map { case (v, i) => v.id -> i }.toOrderedMap
+        val closureMapping = closures.map { case (id, jvmt) => id -> (afName, id.uniqueName, jvmt) }.toOrderedMap
         val newLocals = NoLocals.withArgs(argMapping).withFields(closureMapping)
           .withParameters(params ++ l.params).withTypeParameters(tps)
 
@@ -1393,17 +1391,17 @@ trait CodeGeneration { self: CompilationUnit =>
     val freshVars = vars.map(_.freshen)
 
     val (l: Lambda, deps) = normalizeStructure(matchToIfThenElse(
-      replaceFromSymbols((vars zip freshVars).toVectorMap, lambda),
+      replaceFromSymbols((vars zip freshVars).toOrderedMap, lambda),
       assumeExhaustive = false
     )): @unchecked
 
     val (afName, closures, tparams, consSig) = compileLambda(l, locals.params)
-    val closureTypes = variablesOf(l).map(v => v.id -> v.getType).toVectorMap
+    val closureTypes = variablesOf(l).map(v => v.id -> v.getType).toOrderedMap
 
-    val freshLocals = locals.substitute((vars zip freshVars).map(p => p._1.id -> p._2.id).toVectorMap)
+    val freshLocals = locals.substitute((vars zip freshVars).map(p => p._1.id -> p._2.id).toOrderedMap)
 
-    val depsMap = deps.map(p => p._1.id -> p._2).toVectorMap
-    var depsSlot = VectorMap.empty[Identifier, Int]
+    val depsMap = deps.map(p => p._1.id -> p._2).toOrderedMap
+    var depsSlot = OrderedMap.empty[Identifier, Int]
     def mkExprWithDeps(e: Expr): Unit = {
       val vars = variablesOf(e).map(_.id).filter(depsMap contains _)
       val depLocals = vars.foldLeft(freshLocals)((locals, id) => depsSlot.get(id) match {
@@ -2064,7 +2062,7 @@ trait CodeGeneration { self: CompilationUnit =>
       val constrParams = Seq(monitorID -> s"L$MonitorClass;")
 
       val newLocs = NoLocals.withVars {
-        constrParams.map(_._1).zipWithIndex.toVectorMap.view.mapValues(_ + 1).toVectorMap
+        constrParams.map(_._1).zipWithIndex.toOrderedMap.view.mapValues(_ + 1).toOrderedMap
       }
 
       val cch = cf.addConstructor(constrParams.map(_._2)*).codeHandler
@@ -2140,7 +2138,7 @@ trait CodeGeneration { self: CompilationUnit =>
 
     val newLocs = NoLocals.withFields(constructorArgs.map {
       case (id, jvmt) => (id, (cName, id.name, jvmt))
-    }.toVectorMap)
+    }.toOrderedMap)
 
     locally {
       // definition of the constructor

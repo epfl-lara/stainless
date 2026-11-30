@@ -4,7 +4,6 @@ package stainless
 package extraction
 package xlang
 
-import scala.collection.mutable.LinkedHashMap
 
 import stainless.ast.SymbolIdentifier
 import scala.collection.mutable.{Map => MutableMap}
@@ -60,8 +59,8 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
   override def invalidate(id: Identifier): Unit = ()
 
   // Identifiers are stable across runs
-  private val plainIds = LinkedHashMap[Identifier, Identifier]()
-  private val plainAccessorIds = LinkedHashMap[Identifier, SymbolIdentifier]()
+  private val plainIds = MutableOrderedMap[Identifier, Identifier]()
+  private val plainAccessorIds = MutableOrderedMap[Identifier, SymbolIdentifier]()
 
   override def extract(symbols: s.Symbols): (t.Symbols, ExtractionSummary) = {
     given s.Symbols = symbols
@@ -84,7 +83,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
         case LetClass(lcds, _) => lcds.toOrderedSet
         case _ => OrderedSet.empty
       } (fd.fullBody)
-    }.map(lcd => lcd.id -> lcd).toVectorMap
+    }.map(lcd => lcd.id -> lcd).toOrderedMap
 
     val localExtended: Set[Identifier] = localClasses.values.toSeq
       .flatMap(_.parents.collect { case ct: ClassType => ct.id case lct: LocalClassType => lct.id })
@@ -109,7 +108,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
     // The extended class that declares each field
     val fieldOwner: Map[Identifier, Identifier] = extended.toSeq.flatMap { id =>
       symbols.getClass(id).fields.map(_.id -> id)
-    }.toVectorMap
+    }.toOrderedMap
 
     // The accessors of the fields of the extended classes
     val accessors: Map[Identifier, FunDef] = extended.toSeq.flatMap { id =>
@@ -117,7 +116,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
       cd.methods.map(symbols.getFunction).flatMap { fd =>
         fd.flags.collectFirst { case IsAccessor(Some(fid)) if fieldOwner.get(fid) == Some(id) && fd.params.isEmpty => fid -> fd }
       }
-    }.toVectorMap
+    }.toOrderedMap
 
     for ((fid, cid) <- fieldOwner if !accessors.contains(fid))
       context.reporter.internalError(s"No accessor for field ${fid.asString} of ${cid.asString}")
@@ -125,13 +124,13 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
     // The same for local classes
     val localFieldOwner: Map[Identifier, Identifier] = localExtended.toSeq.flatMap { id =>
       localClasses(id).fields.map(_.id -> id)
-    }.toVectorMap
+    }.toOrderedMap
 
     val localAccessors: Map[Identifier, LocalMethodDef] = localExtended.toSeq.flatMap { id =>
       localClasses(id).methods.flatMap { fd =>
         fd.flags.collectFirst { case IsAccessor(Some(fid)) if localFieldOwner.get(fid) == Some(id) && fd.params.isEmpty => fid -> fd }
       }
-    }.toVectorMap
+    }.toOrderedMap
 
     for ((fid, cid) <- localFieldOwner if !localAccessors.contains(fid))
       context.reporter.internalError(s"No accessor for field ${fid.asString} of ${cid.asString}")
@@ -154,7 +153,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
     // The type parameters of the new local subclasses
     val localPlainTparams: Map[Identifier, Seq[TypeParameterDef]] = localExtended.toSeq.map { id =>
       id -> exprOps.freshenTypeParams(localClasses(id).typeArgs).map(tp => TypeParameterDef(tp).copiedFrom(tp))
-    }.toVectorMap
+    }.toOrderedMap
 
     def localPlainType(lct: LocalClassType): LocalClassType =
       LocalClassType(plainId(lct.id), localPlainTparams(lct.id), lct.tps, Seq(lct)).copiedFrom(lct)
@@ -171,7 +170,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
       ).copiedFrom(lcd)
 
       val tparams = localPlainTparams(lcd.id)
-      val instantiator = new typeOps.TypeInstantiator((lcd.typeArgs zip tparams.map(_.tp)).toVectorMap)
+      val instantiator = new typeOps.TypeInstantiator((lcd.typeArgs zip tparams.map(_.tp)).toOrderedMap)
       val lct = LocalClassType(lcd.id, lcd.tparams, tparams.map(_.tp), lcd.parents).copiedFrom(lcd)
       val plainLct = localPlainType(lct)
       val pid = plainLct.id
@@ -292,7 +291,7 @@ class ConcreteParents(override val s: Trees)(override val t: s.type)
     val (plainClasses, plainAccessors) = extended.toSeq.map { id =>
       val cd = symbols.getClass(id)
       val tps = exprOps.freshenTypeParams(cd.typeArgs)
-      val instantiator = new typeOps.TypeInstantiator((cd.typeArgs zip tps).toVectorMap)
+      val instantiator = new typeOps.TypeInstantiator((cd.typeArgs zip tps).toOrderedMap)
       val pid = plainId(id)
       val pct = ClassType(pid, tps).copiedFrom(cd)
 

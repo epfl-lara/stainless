@@ -143,7 +143,7 @@ trait TreeSanitizer { self =>
     private val successors: Map[Identifier, Set[Identifier]] = symbols.classes.values.map { cd =>
       cd.id -> (cd.fields.flatMap(vd => classTypes(vd.tpe)).map(_.id) ++
         cd.parents.map(_.id) ++ cd.children.map(_.id)).toOrderedSet
-    }.toVectorMap
+    }.toOrderedMap
 
     private def reaches(from: Identifier, to: Identifier): Boolean = {
       val seen = scala.collection.mutable.LinkedHashSet(from)
@@ -469,7 +469,7 @@ trait TreeSanitizer { self =>
         .map(symbols.getFunction)
         .filter(fd => fd.isAbstract && fd.isGetter)
         .map(fd => symbolOf(fd) -> fd)
-        .toVectorMap
+        .toOrderedMap
 
       val abstractFieldSymbols = abstractFields.keys.toOrderedSet
 
@@ -478,7 +478,7 @@ trait TreeSanitizer { self =>
           val methods = desc.methods
             .map(symbols.getFunction)
             .map(fd => symbolOf(fd) -> fd)
-            .toVectorMap
+            .toOrderedMap
 
           val methodSymbols = methods.keys.toOrderedSet
 

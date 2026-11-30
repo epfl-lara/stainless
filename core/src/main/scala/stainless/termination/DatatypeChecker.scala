@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
@@ -35,7 +34,7 @@ class DatatypeChecker(val checker: TerminationChecker) {
     }
   }
 
-  private val dependencyCache: MutableMap[Identifier, MutableSet[Identifier]] = LinkedHashMap.empty
+  private val dependencyCache: MutableMap[Identifier, MutableSet[Identifier]] = MutableOrderedMap.empty
   private def dependencies(id: Identifier): Set[Identifier] = dependencyCache.get(id) match {
     case Some(ids) => ids.toOrderedSet
     case None =>

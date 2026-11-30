@@ -56,7 +56,7 @@ class TerminationRun private(override val component: TerminationComponent.type,
 
     Future.successful(new TerminationAnalysis {
       override val program: p.type = p
-      override val results: Map[p.trees.FunDef, TerminationReport.Status] = res.toVectorMap
+      override val results: Map[p.trees.FunDef, TerminationReport.Status] = res.toOrderedMap
       override val sources = functions.toOrderedSet
       override val extractionSummary = exSummary
     })

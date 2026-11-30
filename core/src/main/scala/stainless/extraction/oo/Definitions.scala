@@ -4,7 +4,6 @@ package stainless
 package extraction
 package oo
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.reflect._
 import scala.collection.mutable.{Map => MutableMap}
@@ -78,7 +77,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     @inline def id: Identifier = cd.id
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = inox.utils.Lazy((cd.typeArgs zip tps).filter(p => p._1 != p._2).toVectorMap)
+    private val _tpSubst = inox.utils.Lazy((cd.typeArgs zip tps).filter(p => p._1 != p._2).toOrderedMap)
 
     @inline def parents: Seq[TypedClassDef] = _parents.get
     private val _parents = inox.utils.Lazy(cd.parents.flatMap {
@@ -95,7 +94,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
       val pct = cd.parents.find(_.id == id).get
       symbols.unify(pct, ClassType(id, tps), cd.typeArgs ++ tps.flatMap(typeOps.typeParamsOf)).map { tpSubst =>
         val bound = tpSubst.map(_._1).toOrderedSet
-        val fullSubst = tpSubst.toVectorMap ++ cd.typeArgs.filterNot(bound).map(tp => tp -> tp.bounds)
+        val fullSubst = tpSubst.toOrderedMap ++ cd.typeArgs.filterNot(bound).map(tp => tp -> tp.bounds)
         typeOps.instantiateType(ClassType(cd.id, cd.typeArgs), fullSubst).asInstanceOf[ClassType].tcd
       }
     })
@@ -164,7 +163,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
 
     def bounds(using Symbols): TypeBounds = {
       val tpSubst = td.tparams.map(_.tp) zip tps
-      typeOps.instantiateType(td.bounds, tpSubst.toVectorMap) match {
+      typeOps.instantiateType(td.bounds, tpSubst.toOrderedMap) match {
         case tb: TypeBounds => tb
         case _ => sys.error("cannot happen")
       }
@@ -176,7 +175,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def resolve(using Symbols): Type = {
       require(!isAbstract)
       val tpSubst = td.tparams.map(_.tp) zip tps
-      typeOps.instantiateType(td.rhs, tpSubst.toVectorMap)
+      typeOps.instantiateType(td.rhs, tpSubst.toOrderedMap)
     }
   }
 
@@ -224,7 +223,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     override def dependencies(from: Identifier): Set[Identifier] =
       dependenciesCache.getOrElseUpdate(from, super.dependencies(from))
 
-    private val typedClassCache: MutableMap[(Identifier, Seq[Type]), Option[TypedClassDef]] = LinkedHashMap.empty
+    private val typedClassCache: MutableMap[(Identifier, Seq[Type]), Option[TypedClassDef]] = MutableOrderedMap.empty
     def lookupClass(id: Identifier): Option[ClassDef] = classes.get(id)
     def lookupClass(id: Identifier, tps: Seq[Type]): Option[TypedClassDef] = {
       typedClassCache.getOrElse(id -> tps, {
@@ -239,7 +238,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def getClass(id: Identifier, tps: Seq[Type]): TypedClassDef =
       lookupClass(id, tps).getOrElse(throw ClassLookupException(id))
 
-    private val appliedTypeDefCache: MutableMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]] = LinkedHashMap.empty
+    private val appliedTypeDefCache: MutableMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]] = MutableOrderedMap.empty
 
     def lookupTypeDef(id: Identifier): Option[TypeDef] = typeDefs.get(id)
     def lookupTypeDef(id: Identifier, tps: Seq[Type]): Option[AppliedTypeDef] = {

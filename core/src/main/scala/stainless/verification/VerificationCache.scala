@@ -281,7 +281,7 @@ object VerificationCache {
    */
   private object CacheLoader {
 
-    private val db = scala.collection.mutable.LinkedHashMap[File, Cache]()
+    private val db = MutableOrderedMap[File, Cache]()
 
     /** The run (its context) that last emptied each cache: a cache is emptied once per run, as
       * several checkers of a run load it, and a process can do several runs (`--watch`, tests).

@@ -49,7 +49,7 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
         checkNotOverridable(fd)
         fd.id -> (fd, ref)
       }
-    }.toVectorMap
+    }.toOrderedMap
 
     if (obsPureMethods.isEmpty) (symbols, ExtractionSummary.NoSummary)
     else {
@@ -133,13 +133,13 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
       case _ => cd.typeArgs
     }
     val tpMap: Map[TypeParameter, Type] =
-      ((cd.typeArgs zip classTps) ++ (m.typeArgs zip tps)).toVectorMap
+      ((cd.typeArgs zip classTps) ++ (m.typeArgs zip tps)).toOrderedMap
 
     val recvVd = ValDef.fresh("recv", recv.getType).copiedFrom(call)
     val paramVds = m.params.zip(args).map { case (p, a) =>
       ValDef.fresh(p.id.name, typeOps.instantiateType(p.tpe, tpMap)).copiedFrom(a)
     }
-    val subst: Map[Identifier, Expr] = m.params.map(_.id).zip(paramVds.map(_.toVariable)).toVectorMap
+    val subst: Map[Identifier, Expr] = m.params.map(_.id).zip(paramVds.map(_.toVariable)).toOrderedMap
 
     def instantiate(e: Expr): Expr = typeOps.instantiateType(exprOps.postMap {
       case _: This => Some(recvVd.toVariable)

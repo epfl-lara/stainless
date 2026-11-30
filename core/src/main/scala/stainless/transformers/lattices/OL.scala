@@ -12,7 +12,7 @@ trait OL extends Core {
   import scala.collection.mutable
 
   private val leqCacheThreshold = 50000
-  private val leqCache = mutable.LinkedHashMap.empty[(Code, Code), Boolean]
+  private val leqCache = MutableOrderedMap.empty[(Code, Code), Boolean]
 
   override final def impliedImpl(rhs: Code)(using env: Env, ctxs: Ctxs): Boolean = {
     val lhsConj = conjunct(ctxs.allConds)

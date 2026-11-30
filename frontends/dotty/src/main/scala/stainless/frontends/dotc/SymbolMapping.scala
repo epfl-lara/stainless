@@ -13,20 +13,20 @@ import dotty.tools.dotc.core.Contexts._
 import dotty.tools.io.AbstractFile
 import stainless.ast.SymbolIdentifier
 
-import scala.collection.mutable.{ Map => MutableMap, LinkedHashMap }
+import scala.collection.mutable.{Map => MutableMap}
 
 class SymbolMapping {
   import SymbolMapping._
   import FetchingMode._
 
   /** Mapping for class invariants: class' id -> inv's id. */
-  private val invs = LinkedHashMap[SymbolIdentifier, SymbolIdentifier]()
+  private val invs = MutableOrderedMap[SymbolIdentifier, SymbolIdentifier]()
   private val invSymbol = stainless.ast.Symbol("inv")
 
   /** Mapping from [[Symbol]] and the stainless identifier. */
-  private val s2s = LinkedHashMap[Symbol, SymbolIdentifier]()
-  private val s2sAccessor = LinkedHashMap[Symbol, SymbolIdentifier]()
-  private val s2sEnumType = LinkedHashMap[Symbol, SymbolIdentifier]()
+  private val s2s = MutableOrderedMap[Symbol, SymbolIdentifier]()
+  private val s2sAccessor = MutableOrderedMap[Symbol, SymbolIdentifier]()
+  private val s2sEnumType = MutableOrderedMap[Symbol, SymbolIdentifier]()
 
   /** Returns a mapping from used Tasty root trees to their associated file.
     *
@@ -40,18 +40,18 @@ class SymbolMapping {
     *
     * We key by tree so that each unique tree is extracted exactly once.
     *
-    * This a [[LinkedHashMap]] to keep elements in insertion order (there is no
+    * This a [[MutableOrderedMap]] to keep elements in insertion order (there is no
     * efficient immutable equivalent in the Scala standard library).
     *
     * Side-effect: calling this method clears the internal list of used Tasty
     * units.
     */
-  def popUsedTastyUnits(): LinkedHashMap[tpd.Tree, AbstractFile] =
+  def popUsedTastyUnits(): MutableOrderedMap[tpd.Tree, AbstractFile] =
     val res = usedTastyUnits
-    usedTastyUnits = LinkedHashMap[tpd.Tree, AbstractFile]()
+    usedTastyUnits = MutableOrderedMap[tpd.Tree, AbstractFile]()
     res
 
-  private var usedTastyUnits = LinkedHashMap[tpd.Tree, AbstractFile]()
+  private var usedTastyUnits = MutableOrderedMap[tpd.Tree, AbstractFile]()
 
   private def maybeRegisterTastyUnit(sym: Symbol)(using Context): Unit = {
     if (sym.tastyInfo.isDefined) {

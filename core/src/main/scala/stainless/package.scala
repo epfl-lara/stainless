@@ -65,10 +65,9 @@ package object stainless {
   type Identifier = inox.Identifier
   val FreshIdentifier = inox.FreshIdentifier
 
-  /** The sets that iterate in insertion order and the operations that build them and ordered maps,
-    * which Stainless uses instead of hash sets and maps (see [[inox.utils.OrderedSet]]). */
-  type OrderedSet[A] = inox.OrderedSet[A]
-  val OrderedSet = inox.OrderedSet
+  /** The sets and maps that iterate in insertion order, and the operations that build them, which
+    * Stainless uses instead of hash sets and maps (see [[inox.utils.OrderedSet]]). */
+  export inox.utils.{OrderedSet, OrderedMap, MutableOrderedMap}
   export inox.utils.OrderedCollections.*
 
   extension (id: Identifier) {

@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import scala.util.{Failure, Success, Try}
 
@@ -95,7 +94,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
     ensureNoCapturedAssignments(fd.fullBody)
 
-    val rewritten = rewriteFunction(Outer(fd), VectorMap.empty, OrderedSet.empty)
+    val rewritten = rewriteFunction(Outer(fd), OrderedMap.empty, OrderedSet.empty)
 
     (Some(rewritten.toFun), FunctionSummary.Transformed(fd.id))
   }
@@ -274,11 +273,11 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
       }
 
       val widenings = fd.params.flatMap(widenBinder)
-      val widenedParams = widenings.map { case (newVd, _) => newVd.id -> newVd }.toVectorMap
+      val widenedParams = widenings.map { case (newVd, _) => newVd.id -> newVd }.toOrderedMap
       val newParams = fd.params.map(vd => widenedParams.getOrElse(vd.id, vd))
       val newFd = fd.copy(params = newParams, returnType = transformer.transform(getReturnType(fd)))
-      val widenedVarIds = outerWidenedVarIds ++ widenedParams.orderedKeySet
-      val paramSubstitution: Map[Variable, Expr] = widenings.map(_._2).toVectorMap
+      val widenedVarIds = outerWidenedVarIds ++ widenedParams.keySet
+      val paramSubstitution: Map[Variable, Expr] = widenings.map(_._2).toOrderedMap
       val widenedFullBody = desugarSwaps(exprOps.replaceFromSymbols(paramSubstitution, fd.fullBody))
 
       val aliasedParams = getAliasedParams(fd)
@@ -301,10 +300,10 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
       val newSpecs = specs.map {
         case exprOps.Postcondition(post @ Lambda(Seq(res), postBody)) =>
           val newRes = ValDef(res.id.freshen, newFd.returnType).copiedFrom(res)
-          val oldSubstitution: Map[Expr, Expr] = aliasedParams.map(vd => Old(vd.toVariable) -> vd.toVariable).toVectorMap
+          val oldSubstitution: Map[Expr, Expr] = aliasedParams.map(vd => Old(vd.toVariable) -> vd.toVariable).toOrderedMap
           val copySelections: Map[Expr, Expr] = aliasedParams.zipWithIndex
             .map { case (vd, i) => vd.toVariable -> TupleSelect(newRes.toVariable, i + 1).copiedFrom(vd) }
-            .toVectorMap
+            .toOrderedMap
           val resultSelection: (Expr, Expr) = res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)
           val rewrittenPost = rewriteBody(postBody, Seq.empty, locals, widenedVarIds)
           val newPostBody = exprOps.replaceSingle(oldSubstitution ++ copySelections + resultSelection, rewrittenPost)
@@ -325,7 +324,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
         val widenedBinders = binders.map(binder => widenBinder(binder.toVal))
         val newBinders = binders.zip(widenedBinders).map { case (binder, widened) => widened.fold(binder)(_._1.toVariable) }
-        val binderSubstitution: Map[Variable, Expr] = widenedBinders.flatten.map(_._2).toVectorMap
+        val binderSubstitution: Map[Variable, Expr] = widenedBinders.flatten.map(_._2).toOrderedMap
 
         val widenedSubPatterns = subPatterns.map(widenPatternBinders)
         val substitution = widenedSubPatterns.foldLeft(binderSubstitution)(_ ++ _._2)
@@ -346,7 +345,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
             rebuild(vd, transform(value), transform(body))
 
           case Some((newVd, substitution)) =>
-            val substitutedBody = exprOps.replaceFromSymbols(VectorMap(substitution), body)
+            val substitutedBody = exprOps.replaceFromSymbols(OrderedMap(substitution), body)
 
             rebuild(newVd, transform(value), rewriteBody(substitutedBody, returnedCopies, locals, widenedVarIds + vd.id))
         }
@@ -358,7 +357,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
             return MatchCase(matchCase.pattern, matchCase.optGuard.map(transform), transform(matchCase.rhs)).copiedFrom(matchCase)
           }
 
-          val newWidenedIds = widenedVarIds ++ substitution.orderedKeySet.map(_.id)
+          val newWidenedIds = widenedVarIds ++ substitution.keySet.map(_.id)
           val substitutedGuard = matchCase.optGuard.map(guard => exprOps.replaceFromSymbols(substitution, guard))
           val substitutedRhs = exprOps.replaceFromSymbols(substitution, matchCase.rhs)
 
@@ -414,7 +413,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
             withBoundArguments(fi.args, fi.args.map(transform)) { (targets, boundArgs) =>
               val call = FunctionInvocation(fi.id, fi.tps, boundArgs).copiedFrom(fi)
-              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toVectorMap, instantiatedType)
+              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toOrderedMap, instantiatedType)
               val rewrittenCall = rewriteCallEffects(callee.params, targets, call, resultType, effects(callee), selectResult = false)
 
               FunctionInvocation(unfoldId, Seq(resultType), Seq(rewrittenCall)).copiedFrom(fi)
@@ -426,7 +425,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
             withBoundArguments(fi.args, fi.args.map(transform)) { (targets, boundArgs) =>
               val call = FunctionInvocation(fi.id, fi.tps, boundArgs).copiedFrom(fi)
-              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toVectorMap, instantiatedType)
+              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toOrderedMap, instantiatedType)
 
               rewriteCallEffects(callee.params, targets, call, resultType, effects(callee), selectResult = true)
             }
@@ -434,11 +433,11 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
           case application @ ApplyLetRec(id, tparams, tpe, tps, args) =>
             val callee = Inner(locals(id))
             val calleeType = FunctionType(callee.params.map(_.getType), getReturnType(callee)).copiedFrom(tpe)
-            val instantiatedType = typeOps.instantiateType(getReturnType(callee), tparams.zip(tps).toVectorMap)
+            val instantiatedType = typeOps.instantiateType(getReturnType(callee), tparams.zip(tps).toOrderedMap)
 
             withBoundArguments(args, args.map(transform)) { (targets, boundArgs) =>
               val call = ApplyLetRec(id, tparams, calleeType, tps, boundArgs).copiedFrom(application)
-              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toVectorMap, instantiatedType)
+              val resultType = typeOps.replaceFromSymbols(callee.params.zip(boundArgs).toOrderedMap, instantiatedType)
 
               rewriteCallEffects(callee.params, targets, call, resultType, effects(callee), selectResult = true)
             }
@@ -728,7 +727,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
       val substitution: Map[Variable, Expr] = aliasedParams
         .zip(copies)
         .map { case (param, copy) => param.toVariable -> copy.toVariable }
-        .toVectorMap
+        .toOrderedMap
 
       (copies, substitution)
     }

@@ -4,13 +4,12 @@ package stainless
 package codegen
 package runtime
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.collection.mutable.{Map => MutableMap}
 
 final class BigArray(private val underlying: MutableMap[Int, AnyRef], val size: Int, val default: AnyRef) {
-  def this(size: Int) = this(LinkedHashMap.empty, size, null)
-  def this(size: Int, default: AnyRef) = this(LinkedHashMap.empty, size, default)
+  def this(size: Int) = this(MutableOrderedMap.empty, size, null)
+  def this(size: Int, default: AnyRef) = this(MutableOrderedMap.empty, size, default)
 
   // Uses mutation! Useful at building time.
   def insert(index: Int, value: AnyRef): Unit = {

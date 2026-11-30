@@ -3,8 +3,6 @@
 package stainless
 package frontends.dotc
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import dotty.tools.dotc.*
 import ast.tpd
@@ -28,7 +26,6 @@ import extraction.xlang.trees as xt
 import Utils.*
 
 import scala.collection.mutable.Map as MutableMap
-import scala.collection.immutable.ListMap
 import scala.language.implicitConversions
 
 class CodeExtraction(inoxCtx: inox.Context,
@@ -84,12 +81,12 @@ class CodeExtraction(inoxCtx: inox.Context,
     )
 
   private case class DefContext(
-    tparams: ListMap[Symbol, xt.TypeParameter] = ListMap(),
-    vars: Map[Symbol, () => xt.Expr] = VectorMap(),
-    mutableVars: Map[Symbol, () => xt.Variable] = VectorMap(),
-    localFuns: Map[Symbol, (Identifier, Seq[xt.TypeParameterDef], xt.FunctionType)] = VectorMap(),
-    localClasses: Map[Identifier, xt.LocalClassDef] = VectorMap(),
-    depParams: Map[TermName, xt.ValDef] = VectorMap(),
+    tparams: OrderedMap[Symbol, xt.TypeParameter] = OrderedMap(),
+    vars: Map[Symbol, () => xt.Expr] = OrderedMap(),
+    mutableVars: Map[Symbol, () => xt.Variable] = OrderedMap(),
+    localFuns: Map[Symbol, (Identifier, Seq[xt.TypeParameterDef], xt.FunctionType)] = OrderedMap(),
+    localClasses: Map[Identifier, xt.LocalClassDef] = OrderedMap(),
+    depParams: Map[TermName, xt.ValDef] = OrderedMap(),
     isExtern: Boolean = false,
     resolveTypes: Boolean = false,
     wrappingArithmetic: Boolean = false,
@@ -242,7 +239,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     //
     // So we need to add these annotations by ourselves.
 
-    val extraFlags = classDefs.map(td => td.symbol.name.toTermName -> annotationsOf(td.symbol)).toVectorMap.withDefaultValue(Seq.empty)
+    val extraFlags = classDefs.map(td => td.symbol.name.toTermName -> annotationsOf(td.symbol)).toOrderedMap.withDefaultValue(Seq.empty)
     val ignoredClasses = extraFlags.filter(_._2.contains(xt.Ignore)).map(_._1).toOrderedSet
 
     var imports   : Seq[xt.Import]    = Seq.empty
@@ -676,7 +673,7 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val fieldsMap = filteredVds.zip(fields).map {
       case (vd, field) => (vd.symbol, field.tpe)
-    }.toVectorMap
+    }.toOrderedMap
 
     val hasExternFields = fields.exists(_.flags.contains(xt.Extern))
 
@@ -831,7 +828,7 @@ class CodeExtraction(inoxCtx: inox.Context,
   }
 
   // The overrides of the accessors of concrete parents' fields, see `extractParentArguments`
-  private val parentArgumentIds = LinkedHashMap[(Symbol, Symbol), SymbolIdentifier]()
+  private val parentArgumentIds = MutableOrderedMap[(Symbol, Symbol), SymbolIdentifier]()
 
   /** The arguments that the class `sym` passes to the constructor of a concrete parent class `C`, as
     * overrides of the accessors of the fields of `C`: `class D(y: BigInt) extends C(y * 2)` gets the
@@ -862,7 +859,7 @@ class CodeExtraction(inoxCtx: inox.Context,
         val sel = () => classSelector(classType, thiss, getIdentifier(acc))
         Seq(vd.symbol -> sel, acc -> sel)
       }
-    }.toVectorMap
+    }.toOrderedMap
     val argCtx = dctx.copy(vars = dctx.vars ++ paramVars)
 
     template.parents.filter(isValidParent(_, inLibrary)).flatMap { parent =>
@@ -1072,7 +1069,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val extparams = typeParamSymbols(tparams)
     val ntparams = typeParams.getOrElse(extractTypeParams(extparams))
 
-    val tctx = dctx.copy(tparams = dctx.tparams ++ (extparams zip ntparams).toVectorMap)
+    val tctx = dctx.copy(tparams = dctx.tparams ++ (extparams zip ntparams).toOrderedMap)
 
     val filteredVParams = vparams.filter(param => !isIgnoredParameterType(param.tpe))
     // vparams should never be used again, only filteredVParams
@@ -1100,7 +1097,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     assert(filteredVParams.length == newParams.length)
     val paramsMap = (filteredVParams zip newParams).map { case (param, vd) =>
       param.symbol -> (if (isByName(param)) () => xt.Application(vd.toVariable, Seq()).setPos(vd.toVariable) else () => vd.toVariable)
-    }.toVectorMap
+    }.toOrderedMap
 
     val fctx = nctx
       .withNewVars(paramsMap)
@@ -1561,7 +1558,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     }
     val proxies: Map[Symbol, TermRef] = bindings.collect {
       case vd: tpd.ValDef => proxiedRef(vd).map(vd.symbol -> _)
-    }.flatten.toVectorMap
+    }.flatten.toOrderedMap
 
     if (proxies.isEmpty) (bindings, expansion)
     else {
@@ -1609,7 +1606,7 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val (vds, vctx) = es.collect {
       case v @ ValDef(name, tpt, _) => (v.symbol, name, tpt)
-    }.foldLeft((VectorMap.empty[Symbol, xt.ValDef], fctx)) { case ((vds, dctx), (sym, name, tpt)) =>
+    }.foldLeft((OrderedMap.empty[Symbol, xt.ValDef], fctx)) { case ((vds, dctx), (sym, name, tpt)) =>
       if (sym `is` Mutable) {
         val vd = xt.VarDef(FreshIdentifier(name.toString), extractType(tpt)(using dctx), annotationsOf(sym, ignoreOwner = true)).setPos(sym.sourcePos)
         (vds + (sym -> vd), dctx.withNewMutableVar((sym, () => vd.toVariable)))
@@ -1622,7 +1619,7 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val (lcds, cctx) = es.collect {
       case cd @ ExClassDef() => cd
-    }.foldLeft((VectorMap.empty[Symbol, xt.LocalClassDef], vctx)) { case ((lcds, dctx), cd) =>
+    }.foldLeft((OrderedMap.empty[Symbol, xt.LocalClassDef], vctx)) { case ((lcds, dctx), cd) =>
       val (xcd, methods, typeDefs, memberClasses) = extractClass(cd)(using dctx)
       if (memberClasses.nonEmpty)
         outOfSubsetError(cd, "Stainless does not support classes nested in local classes")
@@ -2242,7 +2239,7 @@ class CodeExtraction(inoxCtx: inox.Context,
         mkZeroForPrimitive(at.base) match {
           case Some(zero) =>
             val recArg = extractTree(args.head)
-            xt.LargeArray(VectorMap.empty, zero, recArg, at.base)
+            xt.LargeArray(OrderedMap.empty, zero, recArg, at.base)
           case None =>
             outOfSubsetError(tr, s"Cannot use array constructor for non-primitive type ${at.base}\nHint: you may use `Array.fill` instead")
         }
@@ -2291,7 +2288,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     case ExArrayFill(baseType, length, defaultValue) =>
       val lengthRec = extractTree(length)
       val defaultValueRec = extractTree(defaultValue)
-      xt.LargeArray(VectorMap.empty, extractTree(defaultValue), extractTree(length), extractType(baseType))
+      xt.LargeArray(OrderedMap.empty, extractTree(defaultValue), extractTree(length), extractType(baseType))
 
     case ExArrayUpdate(array, index, newValue) =>
       xt.ArrayUpdate(extractTree(array), extractTree(index), extractTree(newValue))
@@ -3082,7 +3079,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val tparams = extractTypeParams(tparamsSyms)
 
     assert(tparamsSyms.size == tparams.size)
-    val tpCtx = dctx.copy(tparams = dctx.tparams ++ (tparamsSyms zip tparams).toVectorMap)
+    val tpCtx = dctx.copy(tparams = dctx.tparams ++ (tparamsSyms zip tparams).toOrderedMap)
     val parents = tr.parents.filter(isValidParentType(_)).map(extractType(_)(using tpCtx, pos))
 
     xt.LocalClassType(cid, tparams.map(xt.TypeParameterDef(_)), tps, parents)
@@ -3092,7 +3089,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     extractType(t.tpe)(using dctx, t.sourcePos)
   }
 
-  private val etCache = LinkedHashMap[(Type, DefContext), xt.Type]()
+  private val etCache = MutableOrderedMap[(Type, DefContext), xt.Type]()
 
   object StrictBVType {
     def unapply(tpe: xt.Type): Option[(Boolean, Int)] = tpe match {

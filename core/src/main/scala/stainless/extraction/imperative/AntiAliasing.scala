@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import inox.FatalError
 
@@ -122,7 +121,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
     }
 
     object Environment {
-      def empty: Environment = (OrderedSet.empty, VectorMap.empty, VectorMap.empty)
+      def empty: Environment = (OrderedSet.empty, OrderedMap.empty, OrderedMap.empty)
     }
 
     /* Create a new FunDef for a given FunDef in the program.
@@ -143,7 +142,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
       } else {
         val (specs, body) = exprOps.deconstructSpecs(fd.fullBody)
         val freshLocals: Seq[ValDef] = aliasedParams.map(v => v.freshen)
-        val freshSubst = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toVectorMap
+        val freshSubst = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toOrderedMap
 
         val newBody = body.map { body =>
           val freshBody = exprOps.replaceFromSymbols(freshSubst, body)
@@ -162,10 +161,10 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           case exprOps.Postcondition(post @ Lambda(Seq(res), postBody)) =>
             val newRes = ValDef(res.id.freshen, newFd.returnType).copiedFrom(res)
             val newBody = exprOps.replaceSingle(
-              aliasedParams.map(vd => (Old(vd.toVariable), vd.toVariable): (Expr, Expr)).toVectorMap ++
+              aliasedParams.map(vd => (Old(vd.toVariable), vd.toVariable): (Expr, Expr)).toOrderedMap ++
               aliasedParams.zipWithIndex.map { case (vd, i) =>
                 (vd.toVariable, TupleSelect(newRes.toVariable, i+1).copiedFrom(vd)): (Expr, Expr)
-              }.toVectorMap + (res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)),
+              }.toOrderedMap + (res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)),
               makeSideEffectsExplicit(postBody, fd, env, Seq.empty)
             )
 
@@ -904,7 +903,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               Lambda(params, transform(body, env)).copiedFrom(l)
             } else {
               val freshLocals = aliasedParams.map(v => v.freshen)
-              val rewritingMap = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toVectorMap
+              val rewritingMap = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toOrderedMap
               val freshBody = exprOps.replaceFromSymbols(rewritingMap, body)
 
               // ft.to is widened, so no need to `replaceFromSymbols` with `rewritingMap`
@@ -930,7 +929,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               ).copiedFrom(fi)
               // The return type may depend on the parameters, which are bound to the arguments
               val nfiType = typeOps.replaceFromSymbols(
-                (fd.params zip nfi.args).toVectorMap,
+                (fd.params zip nfi.args).toOrderedMap,
                 fi.tfd.instantiate(analysis.getReturnType(fd)))
               val isOpaqueOrExtern = symbols.getFunction(fi.id).flags.exists(f => f == Extern || f == Opaque)
               val res = mapApplication(fd.params, fi.args, nfi, nfiType, effects(fd), isOpaqueOrExtern, selectResult, env)
@@ -967,7 +966,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               args.map(transform(_, env))
             ).copiedFrom(alr)
 
-            val resultType = typeOps.instantiateType(analysis.getReturnType(fd), (tparams zip tps).toVectorMap)
+            val resultType = typeOps.instantiateType(analysis.getReturnType(fd), (tparams zip tps).toOrderedMap)
             val isExternOrOpaque = env.locals(id).flags.exists(f => f == Extern || f == Opaque)
             mapApplication(fd.params, args, nfi, resultType, effects(fd), isExternOrOpaque, selectResult = true, env)
 
@@ -1065,7 +1064,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             case MatchExpr(_, cases) => cases.flatMap(mc => go(mc.rhs, vars)).toOrderedSet
             case _ => varsOfExprDealiasedWithLocalBdgs(e, vars)
           }
-          go(expr, VectorMap.empty)
+          go(expr, OrderedMap.empty)
         }
 
         def assertReferentiallyTransparent(expr: Expr): Unit = {
@@ -1453,12 +1452,12 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               // Since this transformation is only performed for target computation, we can avoid introducing
               // bindings for variables of immutable types, as these are not affected by mutation.
               val patternBindings: Map[ValDef, Expr] = mapForPattern(normScrut, pattern)
-              val mutVds = patternBindings.orderedKeySet.filter(vd => isMutableType(vd.tpe))
+              val mutVds = patternBindings.keySet.filter(vd => isMutableType(vd.tpe))
               val (normGuard, normRhs) = {
                 if (mutVds.nonEmpty) {
                   def bindAndNormalize(e: Expr): Expr = {
                     val freshVds = mutVds.map(origVd => origVd -> origVd.freshen)
-                    val substMap = freshVds.map { case (origVd, freshVd) => origVd -> freshVd.toVariable }.toVectorMap
+                    val substMap = freshVds.map { case (origVd, freshVd) => origVd -> freshVd.toVariable }.toOrderedMap
                     val substed = replaceFromSymbols(substMap, e)
                     val norm = normalize(substed)
                     freshVds.foldRight(norm) {

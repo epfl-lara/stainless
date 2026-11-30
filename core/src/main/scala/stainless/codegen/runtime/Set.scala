@@ -3,7 +3,7 @@
 package stainless.codegen.runtime
 
 import scala.collection.mutable.LinkedHashSet
-import stainless.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce, orderedKeySet}
+import stainless.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce}
 
 import scala.collection.mutable.{Set => MutableSet}
 

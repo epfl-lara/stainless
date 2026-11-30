@@ -3,9 +3,7 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet, ListBuffer}
 
@@ -70,9 +68,9 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
     }
 
     def join(other: AbsEnv): AbsEnv =
-      AbsEnv((store.orderedKeySet ++ other.store.orderedKeySet).map { k =>
+      AbsEnv((store.keySet ++ other.store.keySet).map { k =>
         k -> (store.getOrElse(k, OrderedSet.empty) ++ other.store.getOrElse(k, OrderedSet.empty))
-      }.toVectorMap)
+      }.toOrderedMap)
 
     // this is a disjoint union, where only the new keys that
     // are found are added to the map (this likely to be efficient)
@@ -89,14 +87,14 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
     }
   }
 
-  private val emptyEnv = AbsEnv(VectorMap())
+  private val emptyEnv = AbsEnv(OrderedMap())
 
   /** A helper function for combining multiple abstract values */
   private def flatten(envs: Seq[AbsEnv]): AbsEnv = envs.foldLeft(emptyEnv)(_ `join` _)
 
   case class Summary(in: AbsEnv, out: AbsEnv, ret: Set[AbsValue])
 
-  private val cache: MutableMap[Identifier, Analysis] = LinkedHashMap.empty
+  private val cache: MutableMap[Identifier, Analysis] = MutableOrderedMap.empty
   def analyze(id: Identifier): Analysis =
     cache.getOrElseUpdate(id, timers.termination.cfa.run {
       new Analysis(id)
@@ -108,7 +106,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
     private val seen: MutableSet[Function] = LinkedHashSet.empty
 
     // summary of each function
-    private val tabulation: MutableMap[Function, Summary] = LinkedHashMap.empty
+    private val tabulation: MutableMap[Function, Summary] = MutableOrderedMap.empty
 
     // initialize summaries to identity function from bot to empty
     // for the current function, initialize it to External
@@ -119,11 +117,11 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
             fun match {
               case n: NamedFunction =>
                 if (id == n.fd.id)
-                  AbsEnv(n.fd.fd.params.map(vd => vd.toVariable -> OrderedSet[AbsValue](External)).toVectorMap)
-                else AbsEnv(n.fd.params.map(vd => vd.toVariable -> OrderedSet[AbsValue]()).toVectorMap)
+                  AbsEnv(n.fd.fd.params.map(vd => vd.toVariable -> OrderedSet[AbsValue](External)).toOrderedMap)
+                else AbsEnv(n.fd.params.map(vd => vd.toVariable -> OrderedSet[AbsValue]()).toOrderedMap)
 
               case l: LambdaFunction =>
-                AbsEnv(l.lambda.params.map(vd => vd.toVariable -> OrderedSet[AbsValue]()).toVectorMap)
+                AbsEnv(l.lambda.params.map(vd => vd.toVariable -> OrderedSet[AbsValue]()).toOrderedMap)
             },
             emptyEnv,
             OrderedSet()
@@ -132,7 +130,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
       )
 
     // a mapping from ADTs to argvars (used to represent arguments of each ADT creation by a fresh variable)
-    private val objectsMap: MutableMap[Expr, AbsObj] = LinkedHashMap.empty
+    private val objectsMap: MutableMap[Expr, AbsObj] = MutableOrderedMap.empty
     private def getOrCreateObject(objExpr: Expr): AbsObj =
       objectsMap.getOrElseUpdate(objExpr, objExpr match {
         case adt: ADT  => ConsObject(adt, freshVars(adt.args.size))
@@ -171,11 +169,11 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
     // Repeat this until a fix point is reached
 
     // initialize callers to empty sets
-    private val callers: MutableMap[Function, MutableSet[Function]] = LinkedHashMap.empty
+    private val callers: MutableMap[Function, MutableSet[Function]] = MutableOrderedMap.empty
     private def getCallers(fun: Function): MutableSet[Function] =
       callers.getOrElseUpdate(fun, LinkedHashSet.empty)
 
-    private val creator: MutableMap[Lambda, Function] = LinkedHashMap.empty
+    private val creator: MutableMap[Lambda, Function] = MutableOrderedMap.empty
     private def createdBy(lambda: Function, fun: Function): Boolean = lambda match {
       case f: LambdaFunction =>
         creator.get(f.lambda) match {
@@ -223,7 +221,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
             }
 
             // create a new store with mapping for arguments and escaping variables
-            val argstore = in.store.view.filterKeys(escapingVars).toVectorMap ++
+            val argstore = in.store.view.filterKeys(escapingVars).toOrderedMap ++
               (lam.params.map(_.toVariable) zip absargsFilt) ++
               escenv.store ++
               argescenv.store
@@ -257,12 +255,12 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
         val capvars = variablesOf(lam)
         escapingVars ++= capvars // make all captured variables as escaping
         val currSummary = getTabulation(lam)
-        val capenv = AbsEnv(in.store.view.filterKeys(capvars).toVectorMap)
+        val capenv = AbsEnv(in.store.view.filterKeys(capvars).toOrderedMap)
         if (!currSummary.in.greaterEquals(capenv)) {
           val join = currSummary.in.join(capenv)
           tabulation.update(lam, Summary(join, currSummary.out, currSummary.ret))
         }
-        (OrderedSet(Closure(lam)), AbsEnv(in.store.view.filterKeys(capvars).toVectorMap))
+        (OrderedSet(Closure(lam)), AbsEnv(in.store.view.filterKeys(capvars).toOrderedMap))
 
       case fi @ FunctionInvocation(_, _, args) =>
         val fd = fi.tfd.fd
@@ -274,7 +272,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
         val absargs = absres.map(_._1)
         val argesc = flatten(absres.map(_._2))
         val newenv = in ++ argesc
-        val argstore = newenv.store.view.filterKeys(escapingVars).toVectorMap ++
+        val argstore = newenv.store.view.filterKeys(escapingVars).toOrderedMap ++
           (fd.params.map(_.toVariable) zip absargs)
         val argenv = AbsEnv(argstore)
 
@@ -300,7 +298,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
         // make all argument variables escaping as they represent addresses that could be live across functions
         escapingVars ++= obj.argvars
         // construct an escaping environment
-        val esc = (obj.argvars zip absargs).toVectorMap ++ argesc.store
+        val esc = (obj.argvars zip absargs).toOrderedMap ++ argesc.store
         (OrderedSet(obj), AbsEnv(esc))
 
       case sel @ ADTSelector(adtExpr, selector) =>
@@ -328,7 +326,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
         // make all argument variables escaping as they represent addresses that could be live across functions
         escapingVars ++= obj.argvars
         // construct an escaping environment
-        val esc = (obj.argvars zip absargs).toVectorMap ++ argesc.store
+        val esc = (obj.argvars zip absargs).toOrderedMap ++ argesc.store
         (OrderedSet(obj), AbsEnv(esc))
 
       case TupleSelect(tp, index) =>
@@ -447,7 +445,7 @@ class CICFA(val program: Program { val trees: Trees }, val context: inox.Context
           // Register escaping lambda arguments as potentially containing external functions
           for (lambda <- escaping) {
             val currSummary = getTabulation(lambda)
-            val newEnv = AbsEnv(lambda.params.map(vd => vd.toVariable -> OrderedSet(External: AbsValue)).toVectorMap)
+            val newEnv = AbsEnv(lambda.params.map(vd => vd.toVariable -> OrderedSet(External: AbsValue)).toOrderedMap)
             tabulation.update(lambda, Summary(currSummary.in.join(newEnv), currSummary.out, currSummary.ret))
           }
 

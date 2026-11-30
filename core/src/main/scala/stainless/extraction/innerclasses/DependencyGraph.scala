@@ -4,7 +4,6 @@ package stainless
 package extraction
 package innerclasses
 
-import scala.collection.immutable.VectorMap
 
 import inox.utils.Graphs._
 
@@ -62,7 +61,7 @@ trait DependencyGraph extends methods.DependencyGraph {
   }
 
   private def laws(cd: LocalClassDef): Set[Identifier] = {
-    cd.globalAncestors.map(_.cd).reverse.foldLeft(VectorMap[Symbol, Identifier]()) {
+    cd.globalAncestors.map(_.cd).reverse.foldLeft(OrderedMap[Symbol, Identifier]()) {
       case (laws, cd) =>
         val methods = cd.methods
         val newLaws = methods

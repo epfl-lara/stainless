@@ -67,12 +67,12 @@ class ValueClasses(override val s: Trees, override val t: Trees)
       cd.flags.collectFirst {
         case HasADTInvariant(id) => symbols.getFunction(id)
       }
-    }.toVectorMap
+    }.toOrderedMap
 
     val invToClass = invariants.flatMap {
       case (id, Some(inv)) => Some(inv.id -> valueClasses(id))
       case _ => None
-    }.toVectorMap
+    }.toOrderedMap
 
     val valueClassConversions = symbols.functions.filter { case (id, fd) =>
       fd.isSynthetic && !fd.isMethod && (fd.returnType match {

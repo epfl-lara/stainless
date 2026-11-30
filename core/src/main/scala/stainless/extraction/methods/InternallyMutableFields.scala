@@ -29,7 +29,7 @@ trait InternallyMutableFields extends ExtractionPipeline {
     // Internally mutable field identifier -> identifier of the class declaring it
     val imFields: Map[Identifier, Identifier] = symbols.classes.values.flatMap { cd =>
       cd.fields.collect { case vd if vd.flags.contains(IsInternallyMutable) => vd.id -> cd.id }
-    }.toVectorMap
+    }.toOrderedMap
 
     if (imFields.nonEmpty) {
       given s.Symbols = symbols

@@ -402,7 +402,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
       defn.ScalaPredefModule.info.decl(Names.termName("require")).alternatives.toOrderedSet
         ++ getModuleIfDefinedOrNone("stainless.lang.StaticChecks").map(_.info.decl(Names.termName("require")).alternatives.toOrderedSet).getOrElse(OrderedSet.empty)
 
-    private val stainlessReplacement = mutable.LinkedHashMap(
+    private val stainlessReplacement = MutableOrderedMap(
       defn.ListClass -> "stainless.collection.List",
       defn.NilModule.moduleClass -> "stainless.collection.Nil",
       defn.OptionClass -> "stainless.lang.Option",

@@ -4,7 +4,6 @@ package stainless
 package extraction
 package oo
 
-import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.Map as MutableMap
 
@@ -34,7 +33,7 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
         val memberSubst = memberTypeSubst(expr)
         field.map(vd => typeOps.instantiateType(fieldType(expr, ct, vd), memberSubst)).orElse((s.lookupFunction(selector), s.lookupClass(ct.id, ct.tps)) match {
           case (Some(fd), Some(tcd)) =>
-            Some(typeOps.instantiateType(fd.returnType, memberSubst ++ (tcd.cd.tparams.map(_.tp) zip tcd.tps).toVectorMap))
+            Some(typeOps.instantiateType(fd.returnType, memberSubst ++ (tcd.cd.tparams.map(_.tp) zip tcd.tps).toOrderedMap))
           case _ =>
             None
         }).map(_.getTpe(stripRefinements)).getOrElse(Untyped)
@@ -49,7 +48,7 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
   protected def fieldType(expr: Expr, ct: ClassType, vd: ValDef)(using s: Symbols): Type = {
     val fields = ct.lookupClass.toSeq.flatMap(_.fields).takeWhile(_.id != vd.id)
     if (fields.isEmpty) vd.tpe
-    else typeOps.replaceFromSymbols(fields.map(f => f -> (ClassSelector(expr, f.id).copiedFrom(expr): Expr)).toVectorMap, vd.tpe)
+    else typeOps.replaceFromSymbols(fields.map(f => f -> (ClassSelector(expr, f.id).copiedFrom(expr): Expr)).toOrderedMap, vd.tpe)
   }
 
   /** $encodingof `expr.isInstanceOf[tpe]` */
@@ -185,7 +184,7 @@ trait Trees extends innerfuns.Trees with Definitions { self =>
     * In xlang, the members of a member class may mention the type parameters of its enclosing class, which
     * are instantiated by the outer instance (see [[xlang.MemberClasses]]).
     */
-  protected def memberTypeSubst(e: Expr)(using Symbols): Map[TypeParameter, Type] = VectorMap.empty
+  protected def memberTypeSubst(e: Expr)(using Symbols): Map[TypeParameter, Type] = OrderedMap.empty
 
   protected def getClassType(tpe: Typed, tpes: Typed*)(using Symbols): Type =
     widenTypeParameter(tpe.getType) match {
@@ -405,7 +404,7 @@ class ExprOps(override val trees: Trees) extends innerfuns.ExprOps(trees) {
   }
 
   override def freshenTypeParams(tps: Seq[TypeParameter]): Seq[TypeParameter] = {
-    val tpMap = tps.foldLeft(VectorMap[TypeParameter, TypeParameter]()) { case (tpMap, tp) =>
+    val tpMap = tps.foldLeft(OrderedMap[TypeParameter, TypeParameter]()) { case (tpMap, tp) =>
       val freshener = new TypeFreshener(tpMap)
       val freshTp = freshener.transform(tp.freshen).asInstanceOf[TypeParameter]
       tpMap + (tp -> freshTp)
@@ -447,7 +446,7 @@ class ExprOps(override val trees: Trees) extends innerfuns.ExprOps(trees) {
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new OOFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new OOFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 }
 

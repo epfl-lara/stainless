@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 trait AssignmentRewrites extends HeapApproximationAnalyses {
   import s._
@@ -261,13 +260,13 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
   /** The refreshes to run after each mutation, write back and call of `analysis`, keyed by the expression they follow. */
   def resolveRefreshes(analysis: HeapApproximationAnalysis)(using symbols: Symbols): Map[ExpressionID, Seq[Refresh]] = {
     def resolveDeclarations(functionAnalysis: HeapApproximationAnalysis): Map[Identifier, ValDef] = {
-      val params = functionAnalysis.graph.params.map(vd => vd.id -> vd).toVectorMap
+      val params = functionAnalysis.graph.params.map(vd => vd.id -> vd).toOrderedMap
       val locals = functionAnalysis.graph.points.values
         .collect {
           case ProgramPoint(_, Let(vd, _, _), _) => vd.id -> vd
           case ProgramPoint(_, LetVar(vd, _, _), _) => vd.id -> vd
         }
-        .toVectorMap
+        .toOrderedMap
 
       params ++ locals
     }
@@ -292,7 +291,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           case ProgramPoint(_, Let(vd, call @ (_: FunctionInvocation | _: ApplyLetRec | _: Application), _), _) =>
             vd.id -> functionAnalysis.graph.points(ExpressionID(call))
         }
-        .toVectorMap
+        .toOrderedMap
 
     def functionRefreshes(functionAnalysis: HeapApproximationAnalysis, capturedMutations: Map[Identifier, Set[Identifier]]): Seq[(ExpressionID, Seq[Refresh])] = {
       val declarations = resolveDeclarations(functionAnalysis)
@@ -467,14 +466,14 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
     val capturedMutations: Map[Identifier, Set[Identifier]] = analysis.functionAnalyses
       .collect { case function: LocalFunctionAnalysis => function.definition.fd.id -> function.resolveCapturedMutations }
-      .toVectorMap
+      .toOrderedMap
       .withDefaultValue(OrderedSet.empty)
 
     analysis.analyses
       .flatMap { functionAnalysis =>
         functionRefreshes(functionAnalysis, capturedMutations)
       }
-      .toVectorMap
+      .toOrderedMap
   }
 
   /** The assertions that the indices of each update and call of `analysis` differ from those of the slots other variables hold. */
@@ -539,7 +538,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       functionAnalysis.graph.points.values.toSeq.flatMap(point => assertionsAt(point).map(point.id -> _))
     }
 
-    analysis.analyses.flatMap(assertionsOf).toVectorMap
+    analysis.analyses.flatMap(assertionsOf).toOrderedMap
   }
 
   /** Rejects a lambda, other than a postcondition, that captures a variable assigned in `body` or promoted to a `var`.
@@ -595,7 +594,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           subExpressions.map(_ -> bound)
       }
 
-      children.foldLeft(VectorMap(ExpressionID(e) -> bound)) { case (boundAt, (child, childBound)) =>
+      children.foldLeft(OrderedMap(ExpressionID(e) -> bound)) { case (boundAt, (child, childBound)) =>
         boundAt ++ visit(child, childBound)
       }
     }

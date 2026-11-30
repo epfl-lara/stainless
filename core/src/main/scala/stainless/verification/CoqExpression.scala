@@ -1,7 +1,6 @@
 package stainless
 package verification
 
-import scala.collection.immutable.VectorMap
 
 import CoqExpression._
 
@@ -499,7 +498,7 @@ object CoqExpression {
 
   def validCoqIdentifier(s: String) = s `matches` """[A-Z|a-z|_][\w_]*"""
 
-  val coqKeywords = VectorMap(
+  val coqKeywords = OrderedMap(
     "forall" -> "_forall",
     "exists" -> "_exists",
     "exists2" -> "_exists2"

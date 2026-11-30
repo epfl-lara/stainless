@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import scala.annotation.tailrec
 import scala.collection.immutable.Queue
@@ -168,8 +167,8 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
 
     heapAt: Map[ExpressionID, HeapPointApproximation],
 
-    definitions: Map[Identifier, FunctionDefinition] = VectorMap.empty,
-    functions: Map[ExpressionID, FunctionAnalysis] = VectorMap.empty
+    definitions: Map[Identifier, FunctionDefinition] = OrderedMap.empty,
+    functions: Map[ExpressionID, FunctionAnalysis] = OrderedMap.empty
   ) {
     /** The heap leaving `point`, without the results it read, empty when the point has not been reached yet. */
     def resolveHeapAt(point: ExpressionID): HeapPointApproximation =
@@ -328,7 +327,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     private lazy val maxChanges: Int = context.options.findOptionOrDefault(optHeapMaxChanges)
 
     /** The points left to refine, with how often each one changed, to stop loops that do not converge. */
-    private case class HeapWorklist(pending: Queue[ExpressionID], changes: Map[ExpressionID, Int] = VectorMap.empty) {
+    private case class HeapWorklist(pending: Queue[ExpressionID], changes: Map[ExpressionID, Int] = OrderedMap.empty) {
       /** Whether no point is left to refine. */
       def isEmpty: Boolean = pending.isEmpty
 
@@ -359,21 +358,21 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     def refineDefinition(tfd: TypedFunDef)(using symbols: Symbols): HeapApproximationAnalysis = {
       val definition = GlobalFunctionDefinition(tfd)
 
-      refineFunction(HeapApproximationAnalysis(definition.graph, VectorMap.empty), definition)
+      refineFunction(HeapApproximationAnalysis(definition.graph, OrderedMap.empty), definition)
     }
 
     /** Analyzes a specification, such as a postcondition, as a lambda over the variables it reads. */
     def refineSpecification(lambda: Lambda)(using symbols: Symbols): HeapApproximationAnalysis = {
       val definition = LambdaFunctionDefinition(lambda)
 
-      refineFunction(HeapApproximationAnalysis(definition.graph, VectorMap.empty), definition)
+      refineFunction(HeapApproximationAnalysis(definition.graph, OrderedMap.empty), definition)
     }
 
     /** Analyzes the body of `definition` from its parameters, knowing the functions of `enclosing`. */
     private def refineFunction(enclosing: HeapApproximationAnalysis, definition: FunctionDefinition)(using symbols: Symbols): HeapApproximationAnalysis = {
       val graph = definition.graph
       val entryHeap = HeapPointApproximation.initial(graph.scopeAt(graph.entrypoint), graph.params)
-      val analysis = refineBody(enclosing.copy(graph = graph, heapAt = VectorMap(graph.entrypoint -> entryHeap), functions = VectorMap.empty))
+      val analysis = refineBody(enclosing.copy(graph = graph, heapAt = OrderedMap(graph.entrypoint -> entryHeap), functions = OrderedMap.empty))
 
       if (definition.isOpaque) {
         analysis.ensureOpaque(definition)
@@ -523,7 +522,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       val resultHeap = mergedHeap
-        .withoutResults(graph.points.orderedKeySet)
+        .withoutResults(graph.points.keySet)
         .withExpressionResult(point.e, HeapReference.union(returned))
 
       val finalHeap = resultHeap
@@ -623,7 +622,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val mergedHeap = HeapPointApproximation.merge(point.scope, Seq(entryHeap, relocatedHeap))
       val outsideHeap = HeapPointApproximation.merge(point.scope, entryHeaps :+ relocatedHeap)
 
-      val finalHeap = mergedHeap.references.references.orderedKeySet
+      val finalHeap = mergedHeap.references.references.keySet
         .foldLeft(mergedHeap) { (heap, holder) =>
           if (relocatedHeap.references.get(holder).isEmpty || !relocatedHeap.isFresh(holder)) {
             heap
@@ -843,14 +842,14 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         .foldLeft(scopedHeap) { case (heap, (vd, argument)) => heap.withReassignVariable(vd.id, argument) }
         .withRestriction(graph.params.map(_.id).toOrderedSet)
 
-      val entryAnalysis = analysis.copy(graph = graph, heapAt = VectorMap(graph.entrypoint -> initialHeap))
+      val entryAnalysis = analysis.copy(graph = graph, heapAt = OrderedMap(graph.entrypoint -> initialHeap))
       val resultAnalysis = refineBody(entryAnalysis)
       val resultHeap = resultAnalysis.resolveHeapAt(graph.exitpoint) match {
         case heap if !heap.isEmpty => heap
         case _ => initialHeap
       }
 
-      val bindings = definition.params.zip(args).toVectorMap
+      val bindings = definition.params.zip(args).toOrderedMap
       val unstable = bindings.collect { case (vd, arg) if !isStable(arg) => vd.id }.toOrderedSet
       val translatedResultHeap = resultHeap
         .withoutConditionOn(unstable)
@@ -932,7 +931,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val (original, registered) = heap.withValue(ExpressionID(e), e.getType)
       val contents = values
         .map(owner => owner -> heap.dereference(heap.references(HeapSlot(owner, accessor))).withOriginal(original))
-        .toVectorMap[HeapObject, HeapReference]
+        .toOrderedMap[HeapObject, HeapReference]
 
       val owners = heap.dereference(ExactHeapReference(location))
       val observed = owners match {

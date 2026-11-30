@@ -2,12 +2,13 @@
 
 package stainless.utils
 
-import scala.collection.immutable.VectorMap
+import stainless.OrderedMap
+
 
 class UniqueCounter[K] {
 
   private var globalId = -1
-  private var nameIds = VectorMap[K, Int]().withDefaultValue(-1)
+  private var nameIds = OrderedMap[K, Int]().withDefaultValue(-1)
 
   def next(key: K): Int = synchronized {
     nameIds += key -> (1+nameIds(key))

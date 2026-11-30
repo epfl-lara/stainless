@@ -3,7 +3,6 @@
 package stainless
 package ast
 
-import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -390,11 +389,11 @@ class ExprOps(override val trees: Trees) extends inox.ast.ExprOps(trees) { self 
   /** Freshen the type parameters and parameters of the given [[FunDef]]. */
   def freshenSignature(fd: FunDef): FunDef = {
     val typeArgs = freshenTypeParams(fd.typeArgs)
-    val tpSubst = (fd.typeArgs zip typeArgs).toVectorMap
+    val tpSubst = (fd.typeArgs zip typeArgs).toOrderedMap
 
     val (paramSubst, params) = fd.params
       .map(vd => vd.copy(tpe = typeOps.instantiateType(vd.tpe, tpSubst)))
-      .foldLeft((VectorMap[ValDef, Expr](), Seq[ValDef]())) { case ((paramSubst, params), vd) =>
+      .foldLeft((OrderedMap[ValDef, Expr](), Seq[ValDef]())) { case ((paramSubst, params), vd) =>
         val ntpe = typeOps.replaceFromSymbols(paramSubst, vd.tpe)
         val nvd = ValDef(vd.id.freshen, ntpe, vd.flags).copiedFrom(vd)
         (paramSubst + (vd -> nvd.toVariable), params :+ nvd)
@@ -528,7 +527,7 @@ class ExprOps(override val trees: Trees) extends inox.ast.ExprOps(trees) { self 
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new StainlessFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new StainlessFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
 }

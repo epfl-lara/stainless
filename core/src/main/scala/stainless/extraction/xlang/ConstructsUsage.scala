@@ -2,7 +2,6 @@ package stainless
 package extraction
 package xlang
 
-import scala.collection.immutable.VectorMap
 
 // This phases collect all constructs for which we should warn about
 // These are then displayed in the final extraction summary report
@@ -50,10 +49,10 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
     private val isLib = syms.lookupClass(outermostId).map(_.flags)
       .getOrElse(syms.functions(outermostId).flags)
       .contains(Library)
-    private var freeFnsUsage = VectorMap.empty[UsedConstruct, Set[FreeFunction]]
-    private var classesUsage = VectorMap.empty[UsedConstruct, Set[Identifier]]
-    private var methodsOrInnerUsage = VectorMap.empty[(UsedConstruct, Identifier), Set[MethodOrInner]]
-    private var fieldsUsage = VectorMap.empty[(UsedConstruct, Identifier), Set[Identifier]]
+    private var freeFnsUsage = OrderedMap.empty[UsedConstruct, Set[FreeFunction]]
+    private var classesUsage = OrderedMap.empty[UsedConstruct, Set[Identifier]]
+    private var methodsOrInnerUsage = OrderedMap.empty[(UsedConstruct, Identifier), Set[MethodOrInner]]
+    private var fieldsUsage = OrderedMap.empty[(UsedConstruct, Identifier), Set[Identifier]]
 
     enum Env {
       case OuterFreeFun // Outermost function i.e. `outermostId`
@@ -107,8 +106,8 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
         val freeFns = freeFnsUsage.getOrElse(c, OrderedSet.empty)
         // All classes ids for which there is at least one field, method or definition itself that uses `c`
         val allClassesIds = classesUsage.getOrElse(c, OrderedSet.empty) ++
-          methodsOrInnerUsage.orderedKeySet.filter(_._1 == c).map(_._2) ++
-          fieldsUsage.orderedKeySet.filter(_._1 == c).map(_._2)
+          methodsOrInnerUsage.keySet.filter(_._1 == c).map(_._2) ++
+          fieldsUsage.keySet.filter(_._1 == c).map(_._2)
         if (freeFns.isEmpty && allClassesIds.isEmpty) SummaryData()
         else {
           val classes = allClassesIds.map { clsId =>
@@ -117,7 +116,7 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
             val fields = fieldsUsage.getOrElse((c, clsId), OrderedSet.empty)
             Class(clsId, clsDeclAffected, methods, fields)
           }
-          val usage = VectorMap(c -> ConstructsOccurrences(freeFns, classes))
+          val usage = OrderedMap(c -> ConstructsOccurrences(freeFns, classes))
           if (isLib) SummaryData(libUsage = usage)
           else SummaryData(userUsage = usage)
         }
@@ -262,8 +261,8 @@ object ConstructsUsage extends ExtractionPipelineCreator {
     def isAffected: Boolean = freeFns.nonEmpty || classes.exists(_.isAffected)
 
     def ++(other: ConstructsOccurrences): ConstructsOccurrences = {
-      val thisClasses = classes.map(c => c.id -> c).toVectorMap
-      val otherClasses = other.classes.map(c => c.id -> c).toVectorMap
+      val thisClasses = classes.map(c => c.id -> c).toOrderedMap
+      val otherClasses = other.classes.map(c => c.id -> c).toOrderedMap
       val combinedClasses = merge(thisClasses, otherClasses) { (c1, c2) =>
         assert(c1.id == c2.id)
         Class(c1.id, c1.clsDeclAffected || c2.clsDeclAffected, c1.methods ++ c2.methods, c1.fields ++ c2.fields)
@@ -291,8 +290,8 @@ object ConstructsUsage extends ExtractionPipelineCreator {
     case Inner(id: Identifier, outerMethod: Identifier)
   }
 
-  case class SummaryData(userUsage: Map[UsedConstruct, ConstructsOccurrences] = VectorMap.empty,
-                         libUsage: Map[UsedConstruct, ConstructsOccurrences] = VectorMap.empty) {
+  case class SummaryData(userUsage: Map[UsedConstruct, ConstructsOccurrences] = OrderedMap.empty,
+                         libUsage: Map[UsedConstruct, ConstructsOccurrences] = OrderedMap.empty) {
     // If an occurrence is not affected, then it should not be present in the map
     assert(userUsage.values.forall(_.isAffected))
     assert(libUsage.values.forall(_.isAffected))
@@ -304,7 +303,7 @@ object ConstructsUsage extends ExtractionPipelineCreator {
   }
 
   private def merge[K, V](m1: Map[K, V], m2: Map[K, V])(f: (V, V) => V): Map[K, V] = {
-    (m1.orderedKeySet ++ m2.orderedKeySet).foldLeft(VectorMap.empty[K, V]) {
+    (m1.keySet ++ m2.keySet).foldLeft(OrderedMap.empty[K, V]) {
       case (acc, k) => acc + (k -> ((m1.get(k), m2.get(k)) match {
         case (Some(v1), Some(v2)) => f(v1, v2)
         case (Some(v1), None) => v1

@@ -4,7 +4,6 @@ package stainless
 package genc
 package ir
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import IRs.{ NIR, LIR }
@@ -21,11 +20,11 @@ final class ClassLifter(val ctx: inox.Context) extends Transformer(NIR, LIR) {
   private val lift = true
 
   // We use a global database to ease the recursion. This works because ValDef's are unique.
-  private val valDB = LinkedHashMap[ValDef, (to.ValDef, to.ClassType)]() // known runtime class type for values
-  private val arrayDB = LinkedHashMap[ValDef, (to.ValDef, to.ClassType)]() // idem but for array elements
+  private val valDB = MutableOrderedMap[ValDef, (to.ValDef, to.ClassType)]() // known runtime class type for values
+  private val arrayDB = MutableOrderedMap[ValDef, (to.ValDef, to.ClassType)]() // idem but for array elements
 
-  private val fieldValDB = LinkedHashMap[(to.ClassDef, Id), to.ClassType]() // idem for class field type
-  private val fieldArrayDB = LinkedHashMap[(to.ClassDef, Id), to.ClassType]() // idem for the elements of class fields that are arrays
+  private val fieldValDB = MutableOrderedMap[(to.ClassDef, Id), to.ClassType]() // idem for class field type
+  private val fieldArrayDB = MutableOrderedMap[(to.ClassDef, Id), to.ClassType]() // idem for the elements of class fields that are arrays
 
   private def isKnownValField(cd: to.ClassDef, fieldId: to.Id): Boolean = fieldValDB contains (cd -> fieldId)
   private def isKnownArrayField(cd: to.ClassDef, fieldId: to.Id): Boolean = fieldArrayDB contains (cd -> fieldId)

@@ -74,7 +74,7 @@ trait BVOrdering extends OrderingRelation { self: StructuralSize =>
   /* Note: We swap the arguments to the [[lexicographicallySmaller]] call since
    * [[bvSize]] maps into negative values! (avoids -Integer.MIN_VALUE overflow) */
   def groupedBySize(as: Seq[Expr]): Map[Int, Seq[Expr]] =
-    as.collect { case IsTyped(e, BVType(_, i)) => i -> e }.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
+    as.collect { case IsTyped(e, BVType(_, i)) => i -> e }.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
 
   private def compare(args1: Seq[Expr], args2: Seq[Expr], strict: Boolean): Expr = {
     val bv1 = groupedBySize(args1)
@@ -108,7 +108,7 @@ trait BVOrdering extends OrderingRelation { self: StructuralSize =>
   // no correct measure will be inferred.
   def measure(args: Seq[Expr]): Expr = {
     val bv = groupedBySize(args)
-    val maxLength = bv.orderedKeySet.reduceLeft(_ max _)
+    val maxLength = bv.keySet.reduceLeft(_ max _)
 
     val measures = bv.view.mapValues { s =>
       self.fullSize(tupleWrap(s))

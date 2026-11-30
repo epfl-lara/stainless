@@ -3,7 +3,6 @@
 package stainless
 package testgen
 
-import scala.collection.immutable.VectorMap
 
 import stainless.extraction.xlang
 import xlang.{trees => xt}
@@ -136,20 +135,20 @@ object ScalaTestGen {
           (iden, idens) match {
             case (Some(iden), None) =>
               // Single identifier import (possibly with a prefix path) such as `import Foo` or `import aa.bb.Foo`
-              Some(Imports(VectorMap(Path(prefixPath) -> OrderedSet(iden))) -> ix)
+              Some(Imports(OrderedMap(Path(prefixPath) -> OrderedSet(iden))) -> ix)
             case (None, Some(idensStr)) if prefixPath.nonEmpty =>
               // Multiple identifier imports with a prefix path such as `import aa.bb.{Foo, Qux, cc}`
               val idens = idensStr.split(",").map(_.trim).toOrderedSet
-              Some(Imports(VectorMap(Path(prefixPath) -> idens)) -> ix)
+              Some(Imports(OrderedMap(Path(prefixPath) -> idens)) -> ix)
             case _ => None // Should not happen, if it does, silently ignore
           }
         }
       }.unzip
-    val imports = importss.foldLeft(Imports(VectorMap.empty))(_ ++ _)
+    val imports = importss.foldLeft(Imports(OrderedMap.empty))(_ ++ _)
     (imports, ixs.toOrderedSet)
   }
 
-  private val baseImports = Imports(VectorMap(
+  private val baseImports = Imports(OrderedMap(
     Path(Seq("stainless")) -> OrderedSet("_"),
     Path(Seq("stainless", "lang")) -> OrderedSet("_"),
     Path(Seq("stainless", "collection")) -> OrderedSet("_"),
@@ -161,7 +160,7 @@ object ScalaTestGen {
 
   private case class Imports(imports: Map[Path, Set[String]]) {
     def ++(other: Imports): Imports = {
-      Imports((imports.orderedKeySet ++ other.imports.orderedKeySet).foldLeft(VectorMap.empty) {
+      Imports((imports.keySet ++ other.imports.keySet).foldLeft(OrderedMap.empty) {
         case (acc, path) =>
           val idens0 = imports.getOrElse(path, OrderedSet.empty) ++ other.imports.getOrElse(path, OrderedSet.empty)
           val idens = if (idens0.contains("_")) OrderedSet("_") else idens0
@@ -189,12 +188,12 @@ object ScalaTestGen {
   }
 
   private class ImportsCollector extends xt.ConcreteOOSelfTreeTraverser {
-    var imports: Imports = Imports(VectorMap.empty)
+    var imports: Imports = Imports(OrderedMap.empty)
 
     override def traverse(id: Identifier): Unit = id match {
       case sid: SymbolIdentifier =>
         assert(sid.symbol.path.nonEmpty)
-        imports ++= Imports(VectorMap(Path(sid.symbol.path.init) -> OrderedSet(sid.symbol.path.last)))
+        imports ++= Imports(OrderedMap(Path(sid.symbol.path.init) -> OrderedSet(sid.symbol.path.last)))
       case _ => ()
     }
   }

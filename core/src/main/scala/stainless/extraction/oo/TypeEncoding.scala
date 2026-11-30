@@ -4,7 +4,6 @@ package stainless
 package extraction
 package oo
 
-import scala.collection.immutable.VectorMap
 
 class TypeEncoding(override val s: Trees, override val t: Trees)
                   (using override val context: inox.Context)
@@ -327,10 +326,10 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     val free = tpes.flatMap(s.typeOps.variablesOf).toOrderedSet
     val fvs = vars.filter(free).toSeq
 
-    val tpSubst: Map[s.TypeParameter, s.Type] = tps.zipWithIndex.map { case (tp, i) => tp -> canonTypeParam(i) }.toVectorMap
+    val tpSubst: Map[s.TypeParameter, s.Type] = tps.zipWithIndex.map { case (tp, i) => tp -> canonTypeParam(i) }.toOrderedMap
     val varSubst: Map[s.Variable, s.Variable] = fvs.zipWithIndex.map { case (v, i) =>
       v -> s.Variable(canonVar(i), s.typeOps.instantiateType(v.tpe, tpSubst), Seq())
-    }.toVectorMap
+    }.toOrderedMap
     (tpes.map(tpe => s.typeOps.replaceFromSymbols(varSubst, s.typeOps.instantiateType(tpe, tpSubst))),
       tps.toSeq, fvs, fvs.map(varSubst))
   }
@@ -368,7 +367,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     val scope = context.emptyScope.testing((0 until nTps).map(canonTypeParam) zip tpVds.map(_.toVariable))
     // The variables keep their identifiers, so that the test refers to the binders of the case
     val varVds = vars.map(v => t.ValDef(v.id, stripRefinements(scope.transform(v.tpe))))
-    val varMap = varVds.map(vd => vd.id -> vd.toVariable).toVectorMap
+    val varMap = varVds.map(vd => vd.id -> vd.toVariable).toOrderedMap
     val test = t.exprOps.postMap {
       case v: t.Variable if varMap.contains(v.id) => Some(varMap(v.id))
       case _ => None
@@ -398,12 +397,12 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     // `Any` always has a code, so that `Type` has a constructor
     val anyID = anyCode(using context.emptyScope) match { case t.ADT(id, _, _) => id case _ => sys.error("unreachable") }
     var todo = OrderedSet(anyID) ++ funs.flatMap(fd => codesIn(_.traverse(fd))) ++ sorts.flatMap(sort => codesIn(_.traverse(sort)))
-    var definitions = VectorMap.empty[Identifier, (t.ADTConstructor, t.MatchCase)]
+    var definitions = OrderedMap.empty[Identifier, (t.ADTConstructor, t.MatchCase)]
     while (todo.nonEmpty) {
       val id = todo.head
       val definition = codeDefinition(id)
       definitions += id -> definition
-      todo = todo.tail ++ (codesIn(_.traverse(definition._2.rhs)) -- definitions.orderedKeySet)
+      todo = todo.tail ++ (codesIn(_.traverse(definition._2.rhs)) -- definitions.keySet)
     }
 
     // By name and type rather than by identifier, since the codes are created in the order in which
@@ -548,7 +547,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       case (t.Lambda(params, body), s.FunctionType(from1, to1), s.FunctionType(from2, to2)) =>
         val newParams = (params zip from2) map { case (vd, tpe) => vd.copy(tpe = scope.transform(tpe)).copiedFrom(vd) }
         val unifiedParams = newParams zip (from1 zip from2) map { case (vd, (tp1, tp2)) => convert(vd.toVariable, tp2, tp1) }
-        val newBody = convert(t.exprOps.replaceFromSymbols((params.map(_.toVariable) zip unifiedParams).toVectorMap, body), to1, to2)
+        val newBody = convert(t.exprOps.replaceFromSymbols((params.map(_.toVariable) zip unifiedParams).toOrderedMap, body), to1, to2)
         t.Lambda(newParams, newBody)
 
       case (_, s.FunctionType(from1, to1), s.FunctionType(from2, to2)) =>
@@ -941,10 +940,10 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       }
       if (inSortFields.get && t.exprOps.exists { case _: t.ADTSelector => true case _ => false }(fd.fullBody)) call
       else e match {
-        case v: t.Variable => t.exprOps.replaceFromSymbols(VectorMap(fd.params.head -> v), fd.fullBody).copiedFrom(e)
+        case v: t.Variable => t.exprOps.replaceFromSymbols(OrderedMap(fd.params.head -> v), fd.fullBody).copiedFrom(e)
         case _ =>
           val vd = fd.params.head.freshen
-          t.Let(vd, e, t.exprOps.replaceFromSymbols(VectorMap(fd.params.head -> vd.toVariable), fd.fullBody)).copiedFrom(e)
+          t.Let(vd, e, t.exprOps.replaceFromSymbols(OrderedMap(fd.params.head -> vd.toVariable), fd.fullBody)).copiedFrom(e)
       }
     }
   }
@@ -1208,7 +1207,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
     // The variables keep their identifiers, so that the body refers to the parameters
     val varVds = vars.map(v => t.ValDef(v.id, stripRefinements(scope.transform(v.tpe))))
-    val varMap = varVds.map(vd => vd.id -> vd.toVariable).toVectorMap
+    val varMap = varVds.map(vd => vd.id -> vd.toVariable).toOrderedMap
     def withParams(e: t.Expr): t.Expr = t.exprOps.postMap {
       case v: t.Variable if varMap.contains(v.id) => Some(varMap(v.id))
       case _ => None
@@ -1275,12 +1274,12 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     }
 
     var todo = funs.flatMap(callsIn).toOrderedSet -- known
-    var definitions = VectorMap.empty[Identifier, t.FunDef]
+    var definitions = OrderedMap.empty[Identifier, t.FunDef]
     while (todo.nonEmpty) {
       val id = todo.head
       val fd = sortFunDefinition(id)
       definitions += id -> fd
-      todo = todo.tail ++ (callsIn(fd) -- definitions.orderedKeySet -- known)
+      todo = todo.tail ++ (callsIn(fd) -- definitions.keySet -- known)
     }
     definitions.values.toSeq.sortBy(_.id.globalId)
   }
@@ -1317,7 +1316,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
   }
 
   protected object ExprMapping {
-    def empty: ExprMapping = new ExprMapping(VectorMap.empty)
+    def empty: ExprMapping = new ExprMapping(OrderedMap.empty)
   }
 
   protected class Scope private(
@@ -1466,7 +1465,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
         val FunInfo(fun, tparams) = functions(id)
         val tpSubst = (fun.tparams.map(_.tp) zip tps).zipWithIndex.map {
           case ((tp, tpe), i) => tp -> (if (tparams(i)) tp else tpe)
-        }.toVectorMap
+        }.toOrderedMap
 
         convert(t.FunctionInvocation(id,
           tps.zipWithIndex.collect { case (tp, i) if !tparams(i) => transform(tp) },
@@ -1481,7 +1480,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
         val FunInfo(fun, ctparams) = functions(id)
         val tpSubst = (fun.tparams.map(_.tp) zip tps).zipWithIndex.map {
           case ((tp, tpe), i) => tp -> (if (ctparams(i)) tp else tpe)
-        }.toVectorMap
+        }.toOrderedMap
 
         val nparams = tparams.zipWithIndex.collect { case (tp, i) if ctparams(i) => code.copiedFrom(tp) }
 
@@ -1647,7 +1646,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
         val FunInfo(fun, tparams) = functions(id)
         val tpSubst = (fun.tparams.map(_.tp) zip tps).zipWithIndex.map {
           case ((tp, tpe), i) => tp -> (if (tparams(i)) tp else tpe)
-        }.toVectorMap
+        }.toOrderedMap
 
         t.UnapplyPattern(
           ob map transform,
@@ -1855,7 +1854,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
       val infos = inox.utils.fixpoint { (infos: Map[Identifier, FunInfo]) =>
         infos.map { case (id, info) => id -> computeInfo(info.fun)(infos) }
-      } (functions.map(fun => fun.id -> FunInfo(fun, OrderedSet.empty)).toVectorMap)
+      } (functions.map(fun => fun.id -> FunInfo(fun, OrderedSet.empty)).toOrderedMap)
 
       new Scope(infos, OrderedSet.empty, ExprMapping.empty, ExprMapping.empty, OrderedSet.empty)
     }
@@ -1949,7 +1948,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       val markers = classes.flatMap(cd => allRoots(cd).filterNot(classRoots(cd).contains)).toOrderedSet
 
       // The roots that a class shares are in the same hierarchy
-      val parent = scala.collection.mutable.LinkedHashMap.empty[Identifier, Identifier]
+      val parent = MutableOrderedMap.empty[Identifier, Identifier]
       def find(id: Identifier): Identifier = parent.get(id) match {
         case Some(p) if p != id => val r = find(p); parent(id) = r; r
         case _ => id
@@ -1974,7 +1973,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
           val rep = rs.minBy(_.globalId)
           members.map(_.id -> rep)
         } else Seq.empty
-      }.toVectorMap
+      }.toOrderedMap
     }
 
     /** The representative root of the hierarchy of class `id`, when the hierarchy has its own sort. */
@@ -2162,7 +2161,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
     def functions: Seq[t.FunDef] =
       symbols.classes.keys.toSeq.flatMap(id => Seq(classInstance(id)(using this), classUnapply(id)(using this))) ++
-      symbols.sorts.orderedKeySet.flatMap(id => Seq(sortInstance(id)(using this), sortConvert(id)(using this))) ++
+      symbols.sorts.keySet.flatMap(id => Seq(sortInstance(id)(using this), sortConvert(id)(using this))) ++
       OptionSort.functions ++ hierarchyInvariants ++ hierarchyKnown ++ Seq(unapplyAny(using this), box, unbox)
 
     private def box: t.FunDef = {
@@ -2272,7 +2271,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     // newSymbols.ensureWellFormed
 
     val dependencies: Set[Identifier] = {
-      val deps = (symbols.functions.orderedKeySet ++ symbols.sorts.orderedKeySet).flatMap(id => newSymbols.dependencies(id) + id)
+      val deps = (symbols.functions.keySet ++ symbols.sorts.keySet).flatMap(id => newSymbols.dependencies(id) + id)
       // The invariants of the sorts of hierarchies (see `TransformerContext.hierarchyInvariants`)
       deps ++ newSymbols.sorts.values.filter(sort => deps(sort.id))
         .flatMap(_.flags.collect { case t.HasADTInvariant(id) if !deps(id) => id })

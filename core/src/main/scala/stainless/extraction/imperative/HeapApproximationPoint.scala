@@ -4,7 +4,6 @@ package stainless
 package extraction
 package imperative
 
-import scala.collection.immutable.VectorMap
 
 import scala.annotation.tailrec
 import scala.reflect.ClassTag
@@ -26,7 +25,7 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** The registered variables. */
     def variables: Set[HeapVariable] =
-      objects.orderedKeySet.collect { case variable: HeapVariable => variable }
+      objects.keySet.collect { case variable: HeapVariable => variable }
 
     /** The values `holder` resolves to, all of kind `T`. */
     def resolveValues[T <: HeapValue](holder: HeapObject)(using tag: ClassTag[T]): Set[T] =
@@ -260,7 +259,7 @@ trait HeapApproximationPoints extends HeapApproximations {
     }
 
     /** The objects nothing keeps alive anymore, variables out of scope included. */
-    private lazy val deadObjects: Set[HeapObject] = objects.orderedKeySet -- liveObjects
+    private lazy val deadObjects: Set[HeapObject] = objects.keySet -- liveObjects
 
     /** The heap in canonical form: collections that no longer share their elements get back a single element set, and values only reachable through one holder that does not tell them apart become one value. */
     private def normalize: HeapPointApproximation = {
@@ -273,7 +272,7 @@ trait HeapApproximationPoints extends HeapApproximations {
           .partition(slot => own(slot.accessor))
 
         val renaming: Map[HeapObject, HeapObject] =
-          moved.map(slot => (slot: HeapObject) -> (head.resolveSlot(slot.accessor): HeapObject)).toVectorMap ++
+          moved.map(slot => (slot: HeapObject) -> (head.resolveSlot(slot.accessor): HeapObject)).toOrderedMap ++
           others.map(elements => (elements: HeapObject) -> (head.elements: HeapObject))
 
         heap
@@ -281,7 +280,7 @@ trait HeapApproximationPoints extends HeapApproximations {
           .renamed(renaming)
       }
 
-      val unshared = objects.orderedKeySet
+      val unshared = objects.keySet
         .collect { case head: HeapCollection => head }
         .filter { head =>
           val elements = references(head).toSet
@@ -330,12 +329,12 @@ trait HeapApproximationPoints extends HeapApproximations {
 
         val kept = values.minBy(value => (!value.isOriginal, value.site.expr.getPos.line, value.site.expr.getPos.col, value.site.toString))
 
-        heap.renamed((values - kept).map(value => (value: HeapObject) -> (kept: HeapObject)).toVectorMap)
+        heap.renamed((values - kept).map(value => (value: HeapObject) -> (kept: HeapObject)).toOrderedMap)
       }
 
       val normalized = unshared.foldLeft(this)(normalizeCollection)
 
-      normalized.references.references.orderedKeySet.foldLeft(normalized)(mergeTargets)
+      normalized.references.references.keySet.foldLeft(normalized)(mergeTargets)
     }
 
     /** The heap at `scope`, without what nothing keeps alive; elements whose index goes out of scope are dropped when nothing else sees them. */
@@ -378,7 +377,7 @@ trait HeapApproximationPoints extends HeapApproximations {
           return heap
         }
 
-        val dangling = heap.objects.orderedKeySet.collect {
+        val dangling = heap.objects.keySet.collect {
           case slot: HeapElement if slot.indexDependsOn(outOfScope) => slot
         }
 
@@ -404,7 +403,7 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Replaces objects as given by `substitution`, merging those that become equal. */
     def renamed(substitution: Map[HeapObject, HeapObject]): HeapPointApproximation = {
-      val newObjects = objects.foldLeft(VectorMap.empty[HeapObject, HeapScopedObject]) { case (objects, (heapObject, scoped)) =>
+      val newObjects = objects.foldLeft(OrderedMap.empty[HeapObject, HeapScopedObject]) { case (objects, (heapObject, scoped)) =>
         val key = heapObject.substitute(substitution)
 
         objects.updatedWith(key) {
@@ -433,19 +432,19 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Moves `heapObject` under `registry`. */
     def withRelocate(registry: ExpressionRegistry, heapObject: HeapObject): HeapPointApproximation =
-      renamed(VectorMap(heapObject -> heapObject.relocate(registry)))
+      renamed(OrderedMap(heapObject -> heapObject.relocate(registry)))
 
     /** Translates indices and conditions through `substitution`, from a callee's parameters to the arguments of its call. */
     def withSubstitution(substitution: Map[ValDef, Expr]): HeapPointApproximation = {
-      val parameters = substitution.orderedKeySet.map(_.id)
-      val indexed = objects.orderedKeySet.collect {
+      val parameters = substitution.keySet.map(_.id)
+      val indexed = objects.keySet.collect {
         case slot: HeapElement if slot.indexDependsOn(parameters) => slot
       }
 
       val reindexed = indexed.foldLeft(this) { (heap, slot) =>
         val reindexedSlot = slot.owner.resolveSlot(ElementAccessor(exprOps.replaceFromSymbols(substitution, slot.index)))
 
-        heap.renamed(VectorMap((slot: HeapObject) -> (reindexedSlot: HeapObject)))
+        heap.renamed(OrderedMap((slot: HeapObject) -> (reindexedSlot: HeapObject)))
       }
 
       reindexed.copy(references = reindexed.references.map(_.withSubstitution(substitution)))
@@ -457,7 +456,7 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** The values, locations and immutable values that did not exist in `before`. */
     def created(before: HeapPointApproximation): Set[HeapObject] =
-      objects.orderedKeySet.collect {
+      objects.keySet.collect {
         case value: HeapValue if !before.isAlive(value) => value
         case location: HeapLocation if !before.isAlive(location) => location
         case immutable: HeapImmutable if !before.isAlive(immutable) => immutable
@@ -465,7 +464,7 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Imports the slots `other` assigned and the originals it named, translating its unread originals into what this heap holds. */
     def withOverride(other: HeapPointApproximation): HeapPointApproximation = {
-      val assigned = other.references.references.orderedKeySet.collect {
+      val assigned = other.references.references.keySet.collect {
         case slot: HeapSlot => slot
         case original: HeapOriginal => original
       }
@@ -629,7 +628,7 @@ trait HeapApproximationPoints extends HeapApproximations {
       heaps.reduceOption(_.merge(_)).getOrElse(empty(scope))
 
     /** The heap with nothing registered, at `scope`. */
-    def empty(scope: Int): HeapPointApproximation = HeapPointApproximation(scope, VectorMap.empty, HeapReferences.empty, VectorMap.empty)
+    def empty(scope: Int): HeapPointApproximation = HeapPointApproximation(scope, OrderedMap.empty, HeapReferences.empty, OrderedMap.empty)
 
     /** The heap at the entry of a function: each mutable parameter points to its own original value. */
     def initial(scope: Int, params: Seq[ValDef])(using symbols: Symbols): HeapPointApproximation = {

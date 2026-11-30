@@ -109,7 +109,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   private def rewriteToALabelledLoop(fd: FunDef): FunDef = fd.body match {
     case FunBodyAST(body) =>
       val newParams = fd.params.map(p => ValDef(freshId(p.id), p.typ, isVar = true))
-      val newParamMap = fd.params.zip(newParams).toVectorMap
+      val newParamMap = fd.params.zip(newParams).toOrderedMap
       val labelName = freshId("label")
       val bodyWithNewParams = replaceBindings(newParamMap, body)
       // No terminating `return` is added on the base-case path: a Unit-returning function
@@ -167,7 +167,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
           fd -> fdRewrittenToLoop
         else
           fd -> fdWithTailRecUnitInReturn
-      }.toVectorMap
+      }.toOrderedMap
       val newProg = Prog(prog.decls, newFdsMap.values.toSeq, prog.classes)
       replaceWithNewFuns(newProg, newFdsMap)
     }

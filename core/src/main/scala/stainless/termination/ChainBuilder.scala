@@ -3,7 +3,6 @@
 package stainless
 package termination
 
-import scala.collection.mutable.LinkedHashMap
 
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -22,7 +21,7 @@ trait ChainBuilder extends RelationBuilder { self: Strengthener & OrderingRelati
     }
 
     private lazy val identifier: Map[(Relation, Relation), Int] = {
-      (relations zip (relations.tail :+ relations.head)).view.orderedGroupBy(p => p).view.mapValues(_.size).toVectorMap
+      (relations zip (relations.tail :+ relations.head)).view.orderedGroupBy(p => p).view.mapValues(_.size).toOrderedMap
     }
 
     override def equals(obj: Any): Boolean = obj match {
@@ -52,8 +51,8 @@ trait ChainBuilder extends RelationBuilder { self: Strengthener & OrderingRelati
         .map(p => p._1.call.tfd.fd -> ((p._2 + 1) % relations.size))
         .orderedGroupBy(_._1)
         .view.mapValues(_.map(_._2))
-        .toVectorMap
-      val tmap = that.relations.zipWithIndex.map(p => p._1.fd -> p._2).orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
+        .toOrderedMap
+      val tmap = that.relations.zipWithIndex.map(p => p._1.fd -> p._2).orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
       val keys = map.keys.toOrderedSet & tmap.keys.toOrderedSet
 
       for {
@@ -73,7 +72,7 @@ trait ChainBuilder extends RelationBuilder { self: Strengthener & OrderingRelati
     funDef -> (transitiveCallees(funDef) + funDef).map(funDefRelationSignature)
   }
 
-  private val chainCache: MutableMap[FunDef, (Set[FunDef], Set[Chain], ChainSignature)] = LinkedHashMap.empty
+  private val chainCache: MutableMap[FunDef, (Set[FunDef], Set[Chain], ChainSignature)] = MutableOrderedMap.empty
 
   def getChains(funDef: FunDef): (Set[FunDef], Set[Chain]) = chainCache.get(funDef) match {
     case Some((subloop, chains, signature)) if signature == funDefChainSignature(funDef) => subloop -> chains

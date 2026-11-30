@@ -4,8 +4,6 @@ package stainless
 package extraction
 package xlang
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import stainless.ast.{Symbol, SymbolIdentifier}
 import scala.collection.mutable.{Map => MutableMap}
@@ -83,11 +81,11 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
   override def invalidate(id: Identifier): Unit = ()
 
   // The binder is the same for all types `p.C`, so that types with the same path are equal
-  private val binders = LinkedHashMap[Identifier, Identifier]()
-  private val outerFields = LinkedHashMap[Identifier, Identifier]()
-  private val outerAccessors = LinkedHashMap[Identifier, Identifier]()
-  private val outerAccessorSymbols = LinkedHashMap[Identifier, Symbol]()
-  private val outerRefAccessors = LinkedHashMap[Identifier, Identifier]()
+  private val binders = MutableOrderedMap[Identifier, Identifier]()
+  private val outerFields = MutableOrderedMap[Identifier, Identifier]()
+  private val outerAccessors = MutableOrderedMap[Identifier, Identifier]()
+  private val outerAccessorSymbols = MutableOrderedMap[Identifier, Symbol]()
+  private val outerRefAccessors = MutableOrderedMap[Identifier, Identifier]()
   private lazy val invSymbol = Symbol("inv")
 
   private def fullName(id: Identifier): String = id match {
@@ -202,7 +200,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
         else classes.indexWhere(c => derivesFrom(c, tct.id) || derivesFrom(thisType(c).id, tct.id))
       def path(e: Expr): Expr = {
         // The selections of previous fields are kept as is
-        val kept = LinkedHashMap[Variable, Expr]()
+        val kept = MutableOrderedMap[Variable, Expr]()
         val e1 = exprOps.preMap {
           case cs @ ClassSelector(This(tct), fid) if tct.id == cd.id && previous(fid) =>
             val v = Variable.fresh("field", cs.getType).copiedFrom(cs)
@@ -221,7 +219,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
             Some(res)
           case _ => None
         } (e1)
-        exprOps.replace(kept.toVectorMap.map { case (v, cs) => (v: Expr) -> cs }, e2)
+        exprOps.replace(kept.toOrderedMap.map { case (v, cs) => (v: Expr) -> cs }, e2)
       }
       val res = typeOps.postMap {
         case PathType(p, pct) if mentionsThis(p) => Some(PathType(path(p), pct).copiedFrom(vd))
@@ -243,12 +241,12 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
           case _ => None
         }
       }
-    }.filter(_._2.nonEmpty).toVectorMap
+    }.filter(_._2.nonEmpty).toOrderedMap
 
     def freshenRefinements(tpe: Type): Type = typeOps.postMap {
       case rt @ RefinementType(vd, pred) =>
         val nvd = vd.freshen
-        Some(RefinementType(nvd, exprOps.replaceFromSymbols(VectorMap(vd -> nvd.toVariable), pred)).copiedFrom(rt))
+        Some(RefinementType(nvd, exprOps.replaceFromSymbols(OrderedMap(vd -> nvd.toVariable), pred)).copiedFrom(rt))
       case _ => None
     } (tpe)
 
@@ -281,7 +279,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
       /** The type arguments of the classes enclosing `cls` and its ancestors, as seen within `cls`. */
       private lazy val contextSubst: Map[TypeParameter, Type] = cls match {
         case Some(id) => ancestorsTypeSubst(ClassType(id, symbols.getClass(id).typeArgs), enclosingTypeSubst(id))
-        case None => VectorMap.empty
+        case None => OrderedMap.empty
       }
 
       /** The class type `ct`, with the type arguments of its enclosing classes, given by the outer instance `path`
@@ -294,7 +292,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
 
       /** The type of the outer instance of an instance of the (lifted) class type `ct`, a member class. */
       private def outerTypeOf(ct: ClassType): Type =
-        typeOps.instantiateType(transform(outerType(ct.id)), (liftedTypeParams(ct.id).map(_.tp) zip ct.tps).toVectorMap)
+        typeOps.instantiateType(transform(outerType(ct.id)), (liftedTypeParams(ct.id).map(_.tp) zip ct.tps).toOrderedMap)
 
       override def transform(tpe: Type): Type = tpe match {
         case PathType(path, ct) =>
@@ -399,7 +397,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
     val (invariants, newInvariants) = {
       val existing = symbols.functions.values.filter(_.flags contains IsInvariant).flatMap { fd =>
         ownerClass(fd.flags).filter(fieldInvariants.contains).map(_ -> fd)
-      }.toVectorMap
+      }.toOrderedMap
       // Invariants override each other, and share the same symbol
       val sym = symbols.functions.values.find(_.flags contains IsInvariant).map(_.id).collect {
         case sid: SymbolIdentifier => sid.symbol

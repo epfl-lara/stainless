@@ -3,7 +3,6 @@
 package stainless
 package verification
 
-import scala.collection.immutable.VectorMap
 import trees._
 
 import TypeCheckerContext._
@@ -113,22 +112,22 @@ object TypeCheckerUtils {
       val newParams = params1.zip(params2).map { case (vd1, vd2) =>
         ValDef.fresh(vd1.id.name, ite(b, vd1.tpe, vd2.tpe))
       }
-      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toVectorMap)
-      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toVectorMap)
+      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toOrderedMap)
+      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toOrderedMap)
       SigmaType(newParams, ite(b, subst1.transform(to1), subst2.transform(to2)))
 
     case (SigmaType(params1, to1), TupleType(params2)) if params1.size + 1 == params2.size =>
       val newParams = params1.zip(params2.dropRight(1)).map { case (vd1, tpe2) =>
         ValDef.fresh(vd1.id.name, ite(b, vd1.tpe, tpe2))
       }
-      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toVectorMap)
+      val subst1 = Substituter(params1.map(_.id).zip(newParams.map(_.id)).toOrderedMap)
       SigmaType(newParams, ite(b, subst1.transform(to1), params2.last))
 
     case (TupleType(params1), SigmaType(params2, to2)) if params1.size == params2.size + 1 =>
       val newParams = params1.dropRight(1).zip(params2).map { case (tpe1, vd2) =>
         ValDef.fresh(vd2.id.name, ite(b, tpe1, vd2.tpe))
       }
-      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toVectorMap)
+      val subst2 = Substituter(params2.map(_.id).zip(newParams.map(_.id)).toOrderedMap)
       SigmaType(newParams, ite(b, params1.last, subst2.transform(to2)))
 
     case _ =>
@@ -140,7 +139,7 @@ object TypeCheckerUtils {
   // }
 
   def freshLets(vds: Seq[ValDef], es: Seq[Expr], expr: Expr)(using opts: PrinterOptions, ctx: inox.Context): Expr = {
-    vds.zip(es).foldRight(expr, new Substituter(VectorMap())) {
+    vds.zip(es).foldRight(expr, new Substituter(OrderedMap())) {
       case ((vd, e), (acc, freshener)) =>
         val substVd = freshener.transform(vd)
         val freshVd = substVd.freshen

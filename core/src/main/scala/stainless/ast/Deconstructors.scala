@@ -188,7 +188,7 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
     case s.LargeArray(elems, default, size, base) =>
       val (keys, values) = elems.toSeq.unzip
       (Seq(), Seq(), values :+ default :+ size, Seq(base), Seq(), {
-        case (_, _, es :+ nd :+ ns, tps, _) => t.LargeArray((keys zip es).toVectorMap, nd, ns, tps.head)
+        case (_, _, es :+ nd :+ ns, tps, _) => t.LargeArray((keys zip es).toOrderedMap, nd, ns, tps.head)
         case (_, _, _, _, _) => throw new MatchError("Unexpected pattern")
       })
 
