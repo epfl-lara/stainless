@@ -28,6 +28,9 @@ case class ListMap[K, B](toList: List[(K, B)]) {
     require(toList.size < Integer.MAX_VALUE)
     TupleListOpsGenK.intSize(toList)
   }
+  def sizeBigInt: BigInt = {
+    toList.size
+  }.ensuring(res => res == BigInt(size))
 
   def tail: ListMap[K, B] = {
     require(!isEmpty)
