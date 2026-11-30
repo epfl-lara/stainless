@@ -225,7 +225,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     override def dependencies(from: Identifier): Set[Identifier] =
       dependenciesCache.getOrElseUpdate(from, super.dependencies(from))
 
-    private val typedClassCache: MutableMap[(Identifier, Seq[Type]), Option[TypedClassDef]] = MutableOrderedMap.empty
+    private val typedClassCache = new scala.collection.concurrent.TrieMap[(Identifier, Seq[Type]), Option[TypedClassDef]]  // scalafix:ok NoHashCollections; lookups only (thread safe)
     def lookupClass(id: Identifier): Option[ClassDef] = classes.get(id)
     def lookupClass(id: Identifier, tps: Seq[Type]): Option[TypedClassDef] = {
       typedClassCache.getOrElse(id -> tps, {
@@ -240,7 +240,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def getClass(id: Identifier, tps: Seq[Type]): TypedClassDef =
       lookupClass(id, tps).getOrElse(throw ClassLookupException(id))
 
-    private val appliedTypeDefCache: MutableMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]] = MutableOrderedMap.empty
+    private val appliedTypeDefCache = new scala.collection.concurrent.TrieMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]]  // scalafix:ok NoHashCollections; lookups only (thread safe)
 
     def lookupTypeDef(id: Identifier): Option[TypeDef] = typeDefs.get(id)
     def lookupTypeDef(id: Identifier, tps: Seq[Type]): Option[AppliedTypeDef] = {

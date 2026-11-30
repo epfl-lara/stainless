@@ -22,7 +22,7 @@ trait ChooseSolving extends inox.evaluators.SolvingEvaluator { self =>
   import program.trees._
   import program.symbols.{given, _}
 
-  private val chooseCache: MutableMap[Choose, Expr] = MutableOrderedMap.empty
+  private val chooseCache = new scala.collection.concurrent.TrieMap[Choose, Expr]  // scalafix:ok NoHashCollections; lookups only (thread safe)
 
   private def hasRefinement(tpe: Type): Boolean =
     typeOps.exists { case _: RefinementType => true case _ => false } (tpe)

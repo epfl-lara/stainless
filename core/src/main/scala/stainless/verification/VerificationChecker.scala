@@ -90,7 +90,8 @@ trait VerificationChecker { self =>
   protected def createFactory(opts: Options): TimeoutSolverFactory
 
   protected val factoryCache: mutable.Map[Options, TimeoutSolverFactory] = MutableOrderedMap()
-  protected def getFactory(opts: inox.Options = options): TimeoutSolverFactory = {
+  // the VCs are checked in parallel, and a LinkedHashMap that two threads update at once breaks
+  protected def getFactory(opts: inox.Options = options): TimeoutSolverFactory = factoryCache.synchronized {
     factoryCache.getOrElse(opts, {
       val res = opts.findOption(inox.optTimeout) match {
         case Some(to) => createFactory(opts).withTimeout(to)
@@ -117,8 +118,10 @@ trait VerificationChecker { self =>
     try {
       checkVCs(vcs, stopWhen)
     } finally {
-      factoryCache.values.foreach(_.shutdown())
-      factoryCache.clear()
+      factoryCache.synchronized {
+        factoryCache.values.foreach(_.shutdown())
+        factoryCache.clear()
+      }
     }
   }
 
