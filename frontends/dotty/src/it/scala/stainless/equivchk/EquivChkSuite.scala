@@ -41,12 +41,12 @@ class EquivChkSuite extends ComponentTestSuite {
   for (Benchmark(benchmarkDir, runs, programSymbols) <- benchmarkData) {
     for (Run(num, conf) <- runs) {
       val testName = s"$benchmarkDir${num.map(n => s" (variant $n)").getOrElse("")}"
+      // The name of the benchmark in the budget of the suite, in its calibration and in slow-tests.json
+      val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
       if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num } ||
-          (conf.slow && ComponentTestSuite.skipSlowTests)) {
+          ComponentTestSuite.skippedAsSlow("EquivChkSuite", name)) {
         test(testName, _ => Ignore)(())
       } else {
-        // The name of the benchmark in the budget of the suite and in its calibration
-        val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
         test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, testName, ctx0.options) { extra =>
           // The options of the benchmark's configuration override the step of a calibration run, which
           // overrides the budget. They are added in turn, as the first of two values of an option wins.
@@ -129,9 +129,7 @@ object EquivChkSuite extends ConfigurableTests {
                       timeout: Option[Duration],
                       z3Rlimit: Option[Int],
                       unrollBound: Option[Int],
-                      results: Results,
-                      // Left out of the pull request builds (see ComponentTestSuite.skipSlowTests)
-                      slow: Boolean = false)
+                      results: Results)
 
   override def parseTestConf(f: File): TestConf = {
     val json = JsonUtils.parseFile(f)
@@ -146,11 +144,10 @@ object EquivChkSuite extends ConfigurableTests {
     val timeout = jsonObj("timeout").map(_.asNumber.getOrCry("Expected 'timeout' to be an double").toDouble)
     val unrollBound = jsonObj("unroll-bound").map(_.asNumber.getOrCry("Expected 'unroll-bound' to be an int").toInt.getOrCry("'unroll-bound' is too large"))
     val z3Rlimit = jsonObj("z3-rlimit").map(_.asNumber.getOrCry("Expected 'z3-rlimit' to be an int").toInt.getOrCry("'z3-rlimit' is too large"))
-    val slow = jsonObj("slow").exists(_.asBoolean.getOrCry("Expected 'slow' to be a boolean"))
     assert(models.nonEmpty, "At least one model must be specified")
     assert(candidates.nonEmpty, "At least one candidate must be specified")
     val res = parseExpectedOutcome(jsonObj.getObjectOrCry("outcome"))
-    TestConf(models.toSet, candidates.toSet, tests.toSet, norm, n, initScore, maxPerm, timeout.map(_.seconds), z3Rlimit, unrollBound, res, slow)
+    TestConf(models.toSet, candidates.toSet, tests.toSet, norm, n, initScore, maxPerm, timeout.map(_.seconds), z3Rlimit, unrollBound, res)
   }
 
   private def parseExpectedOutcome(jsonObj: JsonObject): Results = {

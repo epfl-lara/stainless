@@ -1,0 +1,12 @@
+{
+  "EquivChkSuite": {
+    "equivalence/cloudSculpting": [],
+    "equivalence/separate/2": []
+  },
+  "VerificationSuite": {
+    "verification/valid/BigIntMonoidLaws": ["princess"],
+    "verification/valid/FoldAssociative": ["princess"],
+    "verification/valid/ForallExistsTest": ["princess"],
+    "verification/valid/Lists6": ["princess"]
+  }
+}
