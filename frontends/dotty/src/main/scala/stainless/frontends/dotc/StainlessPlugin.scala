@@ -113,8 +113,8 @@ class StainlessPlugin extends StandardPlugin {
 
   private class ExtractionAndVerification extends PluginPhase {
     override val phaseName = "stainless"
-    override val runsAfter = Set(Pickler.name)
-    override val runsBefore = Set(FirstTransform.name)
+    override val runsAfter = OrderedSet(Pickler.name)
+    override val runsBefore = OrderedSet(FirstTransform.name)
 
     override def initContext(ctx: Contexts.FreshContext): Unit = enableRequiredSettings(ctx)
 
@@ -137,7 +137,7 @@ class StainlessPlugin extends StandardPlugin {
         }
       }
       val inoxCtx = {
-        val base = mainHelper.getConfigContext(inox.Options.empty)(using new stainless.PlainTextReporter(Set.empty))
+        val base = mainHelper.getConfigContext(inox.Options.empty)(using new stainless.PlainTextReporter(OrderedSet.empty))
         val adapter = new ReporterAdapter(base.reporter.debugSections)
         inox.Context(
           reporter         = adapter,

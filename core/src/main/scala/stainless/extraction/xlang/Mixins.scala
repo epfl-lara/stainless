@@ -4,6 +4,9 @@ package stainless
 package extraction
 package xlang
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -60,10 +63,10 @@ class Mixins(override val s: Trees)(override val t: s.type)
   override def invalidate(id: Identifier): Unit = ()
 
   // Identifiers are stable across runs
-  private val accessorSymbols = MutableMap[(Identifier, Symbol), Symbol]()
-  private val accessorIds = MutableMap[(Identifier, Symbol), SymbolIdentifier]()
-  private val forwarderIds = MutableMap[(Identifier, Symbol), SymbolIdentifier]()
-  private val copyIds = MutableMap[(Identifier, Identifier), SymbolIdentifier]()
+  private val accessorSymbols = LinkedHashMap[(Identifier, Symbol), Symbol]()
+  private val accessorIds = LinkedHashMap[(Identifier, Symbol), SymbolIdentifier]()
+  private val forwarderIds = LinkedHashMap[(Identifier, Symbol), SymbolIdentifier]()
+  private val copyIds = LinkedHashMap[(Identifier, Identifier), SymbolIdentifier]()
 
   private def fullName(id: Identifier): String = id match {
     case sid: SymbolIdentifier => sid.symbol.name
@@ -90,17 +93,17 @@ class Mixins(override val s: Trees)(override val t: s.type)
 
     val methods: Map[Identifier, Seq[FunDef]] =
       symbols.functions.values.toSeq.filterNot(_.flags contains IsInvariant)
-        .flatMap(fd => ownerOf(fd).map(_ -> fd)).groupMap(_._1)(_._2)
+        .flatMap(fd => ownerOf(fd).map(_ -> fd)).orderedGroupMap(_._1)(_._2)
 
     /** Methods of traits with super calls, whose super calls are dynamic. */
     val stacked: Set[Identifier] = symbols.functions.values.collect {
       case fd if ownerOf(fd).exists(isTrait) && exprOps.exists(isSuperCall)(fd.fullBody) => fd.id
-    }.toSet
+    }.toOrderedSet
 
     val hasMixins = symbols.classes.values.exists(cd => cd.parents.size >= 2)
     if (!hasMixins && stacked.isEmpty) return (symbols, ExtractionSummary.NoSummary)
 
-    val linCache = MutableMap[Identifier, Seq[Identifier]]()
+    val linCache = LinkedHashMap[Identifier, Seq[Identifier]]()
 
     /** The linearization of the class `id`. */
     def lin(id: Identifier): Seq[Identifier] = linCache.getOrElseUpdate(id,
@@ -130,14 +133,14 @@ class Mixins(override val s: Trees)(override val t: s.type)
       if (id == anc) classType(id)
       else symbols.getClass(id).typed.ancestors.find(_.id == anc).get.toType
 
-    val copies = MutableMap[(Identifier, Identifier), FunDef]()
+    val copies = LinkedHashMap[(Identifier, Identifier), FunDef]()
 
     /** Moves trees from within the class `from` into its descendant `into`. */
     class IntoClass(into: Identifier, from: Identifier) extends ConcreteOOSelfTreeTransformer(self.s, self.s) {
       private val tpSubst: Map[TypeParameter, Type] =
-        if (into == from) Map.empty
+        if (into == from) VectorMap.empty
         else symbols.getClass(into).typed.ancestors.find(_.id == from).get.tpSubst
-      private val ancestors = lin(into).toSet
+      private val ancestors = lin(into).toOrderedSet
 
       override def transform(tpe: Type): Type = tpe match {
         case tp: TypeParameter if tpSubst contains tp => tpSubst(tp)
@@ -199,10 +202,10 @@ class Mixins(override val s: Trees)(override val t: s.type)
     // The super accessors of traits, for their dynamic super calls
     val superCalls: Map[Identifier, Seq[FunDef]] = stacked.toSeq.map(symbols.getFunction(_)).flatMap { fd =>
       exprOps.collect[FunDef] {
-        case MethodInvocation(Super(_), id, _, _) => Set(symbols.getFunction(id))
-        case _ => Set.empty
+        case MethodInvocation(Super(_), id, _, _) => OrderedSet(symbols.getFunction(id))
+        case _ => OrderedSet.empty
       } (fd.fullBody).map(ownerOf(fd).get -> _)
-    }.groupMap(_._1)(_._2).view.mapValues(_.distinctBy(fd => symbolOf(fd.id))).toMap
+    }.orderedGroupMap(_._1)(_._2).view.mapValues(_.distinctBy(fd => symbolOf(fd.id))).toVectorMap
 
     def accessorId(trt: Identifier, sym: Symbol): SymbolIdentifier = accessorIds.getOrElseUpdate((trt, sym), {
       SymbolIdentifier(accessorSymbols.getOrElseUpdate((trt, sym), Symbol(fullName(trt) + "$super$" + sym.path.last)))

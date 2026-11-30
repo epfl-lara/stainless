@@ -170,7 +170,7 @@ class InductElimination(override val s: Trees)(override val t: s.type)
 
     // Remove @induct flag from parameters and replace those in the body to ensure well-formedness.
     val newParams = fd.params.map(vd => vd.copy(flags = vd.flags.filterNot(_ == Induct)).copiedFrom(vd))
-    val newBody2 = exprOps.replaceFromSymbols(fd.params.zip(newParams.map(_.toVariable)).toMap, newBody1)
+    val newBody2 = exprOps.replaceFromSymbols(fd.params.zip(newParams.map(_.toVariable)).toVectorMap, newBody1)
 
     (new FunDef(
       fd.id,

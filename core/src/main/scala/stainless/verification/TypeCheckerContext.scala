@@ -2,6 +2,8 @@
 
 package stainless
 package verification
+
+import scala.collection.immutable.VectorMap
 import trees._
 
 import TypeCheckerUtils._
@@ -69,7 +71,7 @@ object TypeCheckerContext {
     def freshBindWithValues(vds: Seq[ValDef], es: Seq[Expr])(using opts: PrinterOptions, ctx: inox.Context): (TypingContext, Substituter) = {
       if (vds.size != es.size)
         ctx.reporter.internalError("Function `freshBindWithValues` expects sequences with the same size")
-      vds.zip(es).foldLeft((this, new Substituter(Map()))) {
+      vds.zip(es).foldLeft((this, new Substituter(VectorMap()))) {
         case ((tcAcc, freshener), (vd, e)) =>
           val (newTc, newId) = tcAcc.freshBindWithValue(freshener.transform(vd), freshener.transform(e))
           if (freshener.contains(vd.id)) {
@@ -162,9 +164,9 @@ object TypeCheckerContext {
   object TypingContext {
     def empty = TypingContext(
       depth = 0,
-      visibleFunctions = Set(),
-      visibleADTs = Set(),
-      typeVariables = Set(),
+      visibleFunctions = OrderedSet(),
+      visibleADTs = OrderedSet(),
+      typeVariables = OrderedSet(),
       termVariables = Seq(),
       currentFid = None,
       currentADT = None,

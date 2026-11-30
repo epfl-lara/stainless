@@ -124,9 +124,9 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
   private def descendantKey(id: Identifier)(using symbols: s.Symbols): CacheKey =
     SetKey(
       (symbols.dependencies(id) + id)
-        .flatMap(id => Set(id) ++ symbols.lookupClass(id).toSeq.flatMap { cd =>
+        .flatMap(id => OrderedSet(id) ++ symbols.lookupClass(id).toSeq.flatMap { cd =>
           val rootCd = symbols.getClass(root(cd.id))
-          val classes = Set(rootCd.id) ++ rootCd.descendants.map(_.id)
+          val classes = OrderedSet(rootCd.id) ++ rootCd.descendants.map(_.id)
           classes ++ classes.flatMap(id => symbols.getClass(id).typeMembers)
         })
     )
@@ -182,7 +182,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
           sortTparams,
           constructors(cd.id).map { cid =>
             val consCd = context.symbols.getClass(cid)
-            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toMap
+            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toVectorMap
             new t.ADTConstructor(
               constructorID(cid),
               cd.id,
@@ -251,7 +251,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
       .withSorts(OptionSort.sorts(using symbols))
 
     val dependencies: Set[Identifier] =
-      (symbols.functions.keySet ++ symbols.sorts.keySet ++ symbols.classes.keySet)
+      (symbols.functions.orderedKeySet ++ symbols.sorts.orderedKeySet ++ symbols.classes.orderedKeySet)
         .flatMap(id => newSymbols.dependencies(id) + id)
 
     val independentSymbols = t.NoSymbols

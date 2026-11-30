@@ -37,7 +37,7 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
 
   // TODO: Add cache
   def classForField(ct: ClassType, id: Identifier): Option[TypedClassDef] = {
-    val related = (ct.tcd +: ct.tcd.ancestors).flatMap(tcd => tcd +: tcd.descendants).toSet
+    val related = (ct.tcd +: ct.tcd.ancestors).flatMap(tcd => tcd +: tcd.descendants).toOrderedSet
     related.collectFirst { case tcd if tcd.fields.exists(_.id == id) => tcd }
   }
 
@@ -46,7 +46,7 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
   }
 
   def isMutableType(tpe: Type): Boolean = {
-    isMutableType(tpe, mutableClasses, Set())
+    isMutableType(tpe, mutableClasses, OrderedSet())
   }
 
   def isImmutableExpression(e: Expr): Boolean = {
@@ -60,14 +60,14 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     exprOps.exists(sub => isMutableType(sub.getType))(e)
 
   def isMutableClassType(ct: ClassType): Boolean = {
-    isMutableClassType(ct, mutableClasses, Set())
+    isMutableClassType(ct, mutableClasses, OrderedSet())
   }
 
   @inline def mutableClasses: Set[Identifier] = _mutableClasses.get
   private val _mutableClasses = inox.utils.Lazy({
     val initialClasses = symbols.classes.values.filter { cd =>
       cd.fields.exists(_.flags contains IsVar)
-    }.map(_.id).toSet
+    }.map(_.id).toOrderedSet
 
     def freeClassDefType(cd: ClassDef): ClassType =
       cd.typed(cd.tparams.map { tparam =>
@@ -80,11 +80,11 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     inox.utils.fixpoint[Set[Identifier]] { mutableClasses =>
       mutableClasses ++
       symbols.classes.collect {
-        case (id, cd) if isMutableClassType(freeClassDefType(cd), mutableClasses, Set()) => id
+        case (id, cd) if isMutableClassType(freeClassDefType(cd), mutableClasses, OrderedSet()) => id
       } ++
       mutableClasses.flatMap { id =>
         val cd = symbols.getClass(id)
-        cd.ancestors.map(_.id).toSet ++ cd.descendants.map(_.id).toSet
+        cd.ancestors.map(_.id).toOrderedSet ++ cd.descendants.map(_.id).toOrderedSet
       }
     } (initialClasses)
   })

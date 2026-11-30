@@ -24,7 +24,7 @@ trait Definitions extends methods.Trees { self: Trees =>
         }
         .flatMap(tcd => tcd +: tcd.ancestors)
 
-      val typedMap = allAncestors.groupBy(_.cd).map { case (cd, tcds) =>
+      val typedMap = allAncestors.orderedGroupBy(_.cd).map { case (cd, tcds) =>
         val tps = cd.typeArgs.zipWithIndex.map { case (tp, i) =>
           val insts @ (head +: tail) = tcds.map(_.tps(i)): @unchecked
           if (tp.isCovariant) s.greatestLowerBound(insts)

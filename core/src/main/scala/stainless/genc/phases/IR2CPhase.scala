@@ -4,6 +4,9 @@ package stainless
 package genc
 package phases
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+
 import ir.IRs.{ TIR }
 
 import ir.PrimitiveTypes._
@@ -34,14 +37,14 @@ private class IR2CImpl()(using ctx: inox.Context) {
   def apply(ir: Prog): C.Prog = rec(ir)
 
   // We use a cache to keep track of the C function, struct, ...
-  private val funCache = MutableMap[FunDef, C.Fun]()
-  private val structCache = MutableMap[ClassDef, C.Struct]()
-  private val unionCache = MutableMap[ClassDef, C.Union]() // For top hierarchy classes only!
-  private val enumCache = MutableMap[ClassDef, C.Enum]() // For top hierarchy classes only!
-  private val arrayCache = MutableMap[ArrayType, C.Struct]()
-  private val headerIncludes = MutableSet[C.Include]()
-  private val cIncludes = MutableSet[C.Include]()
-  private val typdefs = MutableSet[C.TypeDef]()
+  private val funCache = LinkedHashMap[FunDef, C.Fun]()
+  private val structCache = LinkedHashMap[ClassDef, C.Struct]()
+  private val unionCache = LinkedHashMap[ClassDef, C.Union]() // For top hierarchy classes only!
+  private val enumCache = LinkedHashMap[ClassDef, C.Enum]() // For top hierarchy classes only!
+  private val arrayCache = LinkedHashMap[ArrayType, C.Struct]()
+  private val headerIncludes = LinkedHashSet[C.Include]()
+  private val cIncludes = LinkedHashSet[C.Include]()
+  private val typdefs = LinkedHashSet[C.TypeDef]()
 
   private var dataTypes = Seq[C.DataType]() // For struct & union, keeps track of definition order!
 
@@ -67,7 +70,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
 
   private def rec(prog: Prog): C.Prog = {
 
-    val globals = prog.decls.map { case (decl, modes) => decl.vd.id -> (decl, modes) }.toMap
+    val globals = prog.decls.map { case (decl, modes) => decl.vd.id -> (decl, modes) }.toVectorMap
 
     val decls = prog.decls.map { case (decl, modes) =>
       rec(decl, allowFixedArray = true) match {
@@ -94,11 +97,11 @@ private class IR2CImpl()(using ctx: inox.Context) {
     prog.functions.sortBy(_.id) foreach rec
     prog.classes.sortBy(_.id) foreach rec
 
-    val enums = enumCache.values.toSet
-    val functions = funCache.values.toSet
+    val enums = enumCache.values.toOrderedSet
+    val functions = funCache.values.toOrderedSet
 
     // Remove "mutability" on includes & typeDefs
-    C.Prog(headerIncludes.toSet, cIncludes.toSet, decls, typdefs.toSet, enums, dataTypes, functions)
+    C.Prog(headerIncludes.toOrderedSet, cIncludes.toOrderedSet, decls, typdefs.toOrderedSet, enums, dataTypes, functions)
   }
 
   /** Checks that the initial value `init` of the global `vd` is a constant expression in C (C99 §6.6),
@@ -113,7 +116,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
     * declaration modes of each global.
     */
   private def checkGlobalInit(vd: ValDef, init: Expr, inHeader: Boolean, globals: Map[Id, (Decl, Seq[DeclarationMode])]): Unit = {
-    val checkedMacros = MutableSet[Id]()
+    val checkedMacros = LinkedHashSet[Id]()
     def notInHeader(what: String): Nothing = ctx.reporter.fatalError(
       s"Exported constant ${vd.id} refers to $what, which must be exported as well (with @cCode.export) " +
       "to be visible from the header file"
@@ -526,7 +529,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
     leaves forall { cd => cd.fields.isEmpty }
   }
 
-  private val markedAsEmpty = MutableSet[ClassDef]()
+  private val markedAsEmpty = LinkedHashSet[ClassDef]()
 
   private def markAsEmpty(cd: ClassDef): Unit = {
     markedAsEmpty += cd
@@ -703,7 +706,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
   // NOTE Leon doesn't support == on arrays.
   // TODO Such support should be added here as well one day.
   private object CmpFactory {
-    private val cache = MutableMap[Type, FunDef]()
+    private val cache = LinkedHashMap[Type, FunDef]()
 
     import ir.PrimitiveTypes.{ StringType, BoolType }
 

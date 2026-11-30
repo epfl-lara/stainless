@@ -7,7 +7,7 @@ package oo
 trait ExtractionCaches extends extraction.ExtractionCaches { self: oo.ExtractionContext =>
 
   private class ClassKey(private val cd: s.ClassDef) extends CacheKey {
-    override def dependencies = Set(cd.id)
+    override def dependencies = OrderedSet(cd.id)
 
     // As in the `FunctionKey` and `SortKey` cases, we have to use a
     // special representation of the class definition for equality checking
@@ -39,7 +39,7 @@ trait ExtractionCaches extends extraction.ExtractionCaches { self: oo.Extraction
       .getOrElse(super.getSimpleKey(id))
 
   private class TypeDefKey(private val td: s.TypeDef) extends CacheKey {
-    override def dependencies = Set(td.id)
+    override def dependencies = OrderedSet(td.id)
 
     // As in the `FunctionKey` and `SortKey` cases, we have to use a
     // special representation of the class definition for equality checking

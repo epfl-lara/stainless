@@ -77,7 +77,7 @@ class SuperCalls(override val s: Trees, override val t: Trees)
 
   private class SuperCollector(using val symbols: self.s.Symbols) extends self.s.ConcreteOOSelfTreeTraverser {
 
-    private var supers: Set[Identifier] = Set.empty
+    private var supers: Set[Identifier] = OrderedSet.empty
     def getSupers: Set[Identifier] = supers
 
     override def traverse(e: self.s.Expr): Unit = e match {

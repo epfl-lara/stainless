@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import scala.collection.immutable.VectorMap
+
 class Sealing(override val s: Trees)(override val t: s.type)
              (using override val context: inox.Context)
   extends oo.CachingPhase
@@ -44,10 +46,10 @@ class Sealing(override val s: Trees)(override val t: s.type)
       val pureParams = fd.params
         .filter(vd => !isMutableType(vd.getType(using symbols)))
         .map(vd => vd.id -> vd.copy(flags = (vd.flags :+ IsPure).distinct).copiedFrom(vd))
-        .toMap
+        .toVectorMap
 
       val (paramSubst, params) = fd.params
-        .foldLeft((Map.empty[Variable, Expr], Seq.empty[ValDef])) { case ((paramSubst, params), vd) =>
+        .foldLeft((VectorMap.empty[Variable, Expr], Seq.empty[ValDef])) { case ((paramSubst, params), vd) =>
           val ntpe = symbols.replaceKeepPositions(paramSubst, vd.tpe)
           val nvd = pureParams.getOrElse(vd.id, vd).copy(tpe = ntpe).copiedFrom(vd)
           (paramSubst + (vd.toVariable -> nvd.toVariable), params :+ nvd)
@@ -63,7 +65,7 @@ class Sealing(override val s: Trees)(override val t: s.type)
     // Given a (non-sealed) class, we lookup in the ancestors all methods that are
     // not final and not invariants in order to override them in the dummy class
     private def latestNonFinalMethods(cd: ClassDef): Set[SymbolIdentifier] =
-      (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(Map[Symbol, SymbolIdentifier]()) {
+      (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(VectorMap[Symbol, SymbolIdentifier]()) {
         case (lnfm, cd) =>
           val methods = cd.methods
           val newMethods = methods
@@ -71,7 +73,7 @@ class Sealing(override val s: Trees)(override val t: s.type)
             .filterNot(id => symbols.getFunction(id).isInvariant)
             .map(id => id.symbol -> id)
           lnfm -- methods.map(_.symbol) ++ newMethods
-      }.values.toSet
+      }.values.toOrderedSet
 
     val lnfm: Map[ClassDef, Set[SymbolIdentifier]] = {
       symbols.classes.map { case (cid, cd) =>
@@ -90,9 +92,9 @@ class Sealing(override val s: Trees)(override val t: s.type)
     val symbols = context.symbols
     ClassKey(cd) + ValueKey(context.mustAddSubclass(cd)) + ValueKey(context.isMutable(cd)) + SetKey(
       if (context.mustAddSubclass(cd))
-        context.lnfm(cd).toSet[Identifier]
+        context.lnfm(cd).toOrderedSet[Identifier]
       else
-        Set[Identifier]()
+        OrderedSet[Identifier]()
     )(using symbols)
   })
 
@@ -122,14 +124,14 @@ class Sealing(override val s: Trees)(override val t: s.type)
       val newCd = cd.copy(flags = (cd.flags :+ IsSealed :+ IsOpen).distinct).copiedFrom(cd)
 
       val typeArgs = freshenTypeParams(cd.typeArgs)
-      val classSubst = (cd.typeArgs zip typeArgs).toMap
+      val classSubst = (cd.typeArgs zip typeArgs).toVectorMap
 
       // We lookup the latest non-final methods, and split them in three groups:
       // normal methods, setters, and getters (by identifier, so that the order of the fields doesn't depend on
       // the hashes of identifiers)
       val lnfm = context.lnfm(cd).toSeq.sortBy(id => id: Identifier)
       // The accessors may be inherited, so `this` is that of `cd` or of one of its ancestors
-      val selfIds = cd.ancestors.map(_.id).toSet + cd.id
+      val selfIds = cd.ancestors.map(_.id).toOrderedSet + cd.id
       val (accessors, methods) = lnfm.partition { id =>
         val fd = symbols.getFunction(id)
         fd.isAccessor && !typeOps.exists {
@@ -143,7 +145,7 @@ class Sealing(override val s: Trees)(override val t: s.type)
 
       // we drop the '_=' suffix from the setter name to get the name of the field
       def fieldName(fd: FunDef): String = if (fd.isSetter) fd.id.name.dropRight(2) else fd.id.name
-      val setterNames = accessors.map(symbols.getFunction(_)).filter(_.isSetter).map(fieldName).toSet
+      val setterNames = accessors.map(symbols.getFunction(_)).filter(_.isSetter).map(fieldName).toOrderedSet
 
       val getters = accessors.map(symbols.getFunction(_)).filter(_.isGetter)
 
@@ -154,7 +156,7 @@ class Sealing(override val s: Trees)(override val t: s.type)
           val acd = (cd.typed +: cd.ancestors).find(_.id == cid).get
           (acd.cd.typeArgs zip acd.tps).map { case (tp, tpe) =>
             tp -> typeOps.instantiateType(tpe, classSubst)
-          }.toMap
+          }.toVectorMap
       }.get)
 
       // These are the flags that we *discard* when overriding an accessor or a method and creating a field
@@ -208,7 +210,7 @@ class Sealing(override val s: Trees)(override val t: s.type)
         ).setPos(cd)
       }
 
-      val fieldsByName: Map[String, ValDef] = fields.map(vd => vd.id.name -> vd).toMap
+      val fieldsByName: Map[String, ValDef] = fields.map(vd => vd.id.name -> vd).toVectorMap
 
       // For each accessor, we create a concrete accessor that operates on the new synthetic field
       val newAccessors = accessors.map { id =>

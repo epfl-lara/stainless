@@ -24,8 +24,8 @@ trait Trees extends methods.Trees with Definitions with Types { self =>
     private val _localClasses = inox.utils.Lazy({
       self0.functions.values.flatMap { fd =>
         exprOps.collect[LocalClassDef] {
-          case LetClass(lcds, _) => lcds.toSet
-          case _ => Set.empty
+          case LetClass(lcds, _) => lcds.toOrderedSet
+          case _ => OrderedSet.empty
         } (fd.fullBody)
       }.toSeq
     })
@@ -90,7 +90,7 @@ trait Trees extends methods.Trees with Definitions with Types { self =>
         case lct: LocalClassType =>
           method.tpe match {
             case FunctionType(from, to) =>
-              val tpMap = (tparams zip tps).toMap
+              val tpMap = (tparams zip tps).toVectorMap
               val realFrom = from.map(typeOps.instantiateType(_, tpMap))
               val realTo = typeOps.instantiateType(to, tpMap)
               checkParamTypes(args.map(_.getType), realFrom, realTo)

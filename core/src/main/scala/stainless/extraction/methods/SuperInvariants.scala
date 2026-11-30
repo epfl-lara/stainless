@@ -32,8 +32,8 @@ class SuperInvariants(override val s: Trees, override val t: Trees)
 
     def ancestorsInvariants(fd: s.FunDef): Set[s.FunDef] = {
       fd.getClassDef.map { cd =>
-        cd.ancestors.flatMap(_.cd.methods).map(symbols.getFunction).filter(_.isInvariant).toSet
-      }.getOrElse(Set.empty)
+        cd.ancestors.flatMap(_.cd.methods).map(symbols.getFunction).filter(_.isInvariant).toOrderedSet
+      }.getOrElse(OrderedSet.empty)
     }
 
     override def transform(e: s.Expr): t.Expr = e match {

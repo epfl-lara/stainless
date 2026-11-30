@@ -15,8 +15,8 @@ import transform._
 
 class GhostAccessRewriter(afterPhase: String) extends PluginPhase { self =>
   override val phaseName = "ghost-removal"
-  override val runsAfter = Set(afterPhase)
-  override val runsBefore = Set(FirstTransform.name)
+  override val runsAfter = OrderedSet(afterPhase)
+  override val runsBefore = OrderedSet(FirstTransform.name)
 
   override def initContext(ctx: Contexts.FreshContext): Unit = StainlessPlugin.enableRequiredSettings(ctx)
 

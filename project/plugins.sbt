@@ -14,3 +14,6 @@ dependencyOverrides += "org.eclipse.jgit" % "org.eclipse.jgit" % "7.8.1.20261104
 addSbtPlugin("com.typesafe.sbt" % "sbt-native-packager" % "1.4.0")
 
 addSbtPlugin("com.eed3si9n" % "sbt-assembly" % "1.1.0")
+
+// The rules of `sbt "scalafix --check"` (see .scalafix.conf)
+addSbtPlugin("ch.epfl.scala" % "sbt-scalafix" % "0.14.3")

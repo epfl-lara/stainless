@@ -4,6 +4,9 @@ package stainless
 package genc
 package ir
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
 import Operators._
@@ -43,7 +46,7 @@ abstract class Transformer[From <: IR, To <: IR](final val from: From, final val
 
 
   // See note above about caching & partial function definition
-  private val funCache = MutableMap[FunDef, to.FunDef]()
+  private val funCache = LinkedHashMap[FunDef, to.FunDef]()
 
   protected final def registerFunction(older: FunDef, newer: to.FunDef): Unit = {
     funCache.update(older, newer)
@@ -97,7 +100,7 @@ abstract class Transformer[From <: IR, To <: IR](final val from: From, final val
     }
 
     val top = cd.hierarchyTop
-    val translation = topDown(None, top, Map.empty)
+    val translation = topDown(None, top, VectorMap.empty)
     val transformed = translation(cd)
     transformed
   }

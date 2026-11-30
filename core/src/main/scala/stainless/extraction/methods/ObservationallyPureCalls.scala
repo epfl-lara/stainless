@@ -38,7 +38,7 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
 
     val imClasses: Set[Identifier] = symbols.classes.values.collect {
       case cd if cd.fields.exists(_.flags.contains(IsInternallyMutable)) => cd.id
-    }.toSet
+    }.toOrderedSet
 
     symbols.functions.values.foreach(checkReferenceFunction(_, imClasses))
 
@@ -49,7 +49,7 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
         checkNotOverridable(fd)
         fd.id -> (fd, ref)
       }
-    }.toMap
+    }.toVectorMap
 
     if (obsPureMethods.isEmpty) (symbols, ExtractionSummary.NoSummary)
     else {
@@ -71,8 +71,8 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
     exprOps.BodyWithSpecs(fd.fullBody).getSpec(exprOps.PostconditionKind).flatMap {
       case exprOps.Postcondition(Lambda(Seq(res), post)) =>
         exprOps.collect[Expr] {
-          case Application(SameAs(e), Seq(v: Variable)) if v.id == res.id => Set(e)
-          case _ => Set.empty
+          case Application(SameAs(e), Seq(v: Variable)) if v.id == res.id => OrderedSet(e)
+          case _ => OrderedSet.empty
         }(post).headOption
     }
   }
@@ -133,13 +133,13 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
       case _ => cd.typeArgs
     }
     val tpMap: Map[TypeParameter, Type] =
-      ((cd.typeArgs zip classTps) ++ (m.typeArgs zip tps)).toMap
+      ((cd.typeArgs zip classTps) ++ (m.typeArgs zip tps)).toVectorMap
 
     val recvVd = ValDef.fresh("recv", recv.getType).copiedFrom(call)
     val paramVds = m.params.zip(args).map { case (p, a) =>
       ValDef.fresh(p.id.name, typeOps.instantiateType(p.tpe, tpMap)).copiedFrom(a)
     }
-    val subst: Map[Identifier, Expr] = m.params.map(_.id).zip(paramVds.map(_.toVariable)).toMap
+    val subst: Map[Identifier, Expr] = m.params.map(_.id).zip(paramVds.map(_.toVariable)).toVectorMap
 
     def instantiate(e: Expr): Expr = typeOps.instantiateType(exprOps.postMap {
       case _: This => Some(recvVd.toVariable)

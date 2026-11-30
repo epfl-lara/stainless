@@ -50,7 +50,7 @@ trait OCBSL extends Core {
         }
       }
     }
-    rec(0, Set.empty, Set.empty)
+    rec(0, OrderedSet.empty, OrderedSet.empty)
   }
 
   // Convert a >= b and a > b to !(a < b) and !(a <= b) respectively.

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import scala.collection.immutable.VectorMap
+
 import scala.collection.mutable.{Map => MutableMap}
 
 trait GhostTraverser extends methods.GhostTraverser with DefinitionTraverser {
@@ -11,7 +13,7 @@ trait GhostTraverser extends methods.GhostTraverser with DefinitionTraverser {
   import trees._
   import symbols.given
 
-  private var localClasses = Map.empty[Identifier, LocalClassDef]
+  private var localClasses = VectorMap.empty[Identifier, LocalClassDef]
 
   private def withLocalClasses[A](lcds: Seq[LocalClassDef])(a: => A): A = {
     val prev = localClasses
@@ -23,8 +25,8 @@ trait GhostTraverser extends methods.GhostTraverser with DefinitionTraverser {
 
   override def traverse(fd: FunDef): Unit = {
     val lcds = exprOps.collect[LocalClassDef] {
-      case LetClass(lcds, _) => lcds.toSet
-      case _ => Set.empty
+      case LetClass(lcds, _) => lcds.toOrderedSet
+      case _ => OrderedSet.empty
     } (fd.fullBody)
 
     withLocalClasses(lcds.toSeq) {

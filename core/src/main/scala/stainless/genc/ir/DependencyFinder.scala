@@ -4,6 +4,8 @@ package stainless
 package genc
 package ir
 
+import scala.collection.mutable.LinkedHashSet
+
 import scala.collection.mutable.{ Set => MutableSet }
 
 /*
@@ -14,11 +16,11 @@ import scala.collection.mutable.{ Set => MutableSet }
 final class DependencyFinder[S <: IR](override val ir: S) extends Visitor(ir) {
   import ir._
 
-  def getFunctions: Set[ir.FunDef] = _funs.toSet
-  def getClasses: Set[ir.ClassDef] = _classes.toSet
+  def getFunctions: Set[ir.FunDef] = _funs.toOrderedSet
+  def getClasses: Set[ir.ClassDef] = _classes.toOrderedSet
 
-  private val _funs = MutableSet[ir.FunDef]()
-  private val _classes = MutableSet[ir.ClassDef]()
+  private val _funs = LinkedHashSet[ir.FunDef]()
+  private val _classes = LinkedHashSet[ir.ClassDef]()
 
   override def visit(fd: FunDef): Unit = _funs += fd
   override def visit(cd: ClassDef): Unit = _classes += cd

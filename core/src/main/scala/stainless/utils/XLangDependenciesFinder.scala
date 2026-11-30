@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import scala.collection.mutable.LinkedHashMap
+
 import extraction.xlang.trees as xt
 import inox.utils.{NoPosition, Position}
 
@@ -23,7 +25,7 @@ import scala.collection.mutable.Map as MutableMap
 class XLangDependenciesFinder {
   import XLangDependenciesFinder.*
 
-  private val deps: MutableMap[Identifier, DependencyInfo] = MutableMap.empty
+  private val deps: MutableMap[Identifier, DependencyInfo] = LinkedHashMap.empty
 
   private abstract class TreeTraverser extends xt.ConcreteOOSelfTreeTraverser {
     def traverse(lcd: xt.LocalClassDef): Unit
@@ -52,9 +54,9 @@ class XLangDependenciesFinder {
           lcd.methods foreach traverse
           traverse(body)
 
-          deps --= lcds.map(_.id).toSet
-          deps --= lcds.flatMap(_.methods).map(_.id).toSet
-          deps --= lcds.flatMap(_.typeMembers).map(_.id).toSet
+          deps --= lcds.map(_.id).toOrderedSet
+          deps --= lcds.flatMap(_.methods).map(_.id).toOrderedSet
+          deps --= lcds.flatMap(_.typeMembers).map(_.id).toOrderedSet
         }
 
       case xt.ClassConstructor(ct, _) =>
@@ -135,7 +137,7 @@ class XLangDependenciesFinder {
     deps -= fd.id
     deps --= fd.params.map(_.id)
 
-    deps.toMap
+    deps.toVectorMap
   }
 
   def apply(cd: xt.ClassDef): Map[Identifier, DependencyInfo] = {
@@ -143,7 +145,7 @@ class XLangDependenciesFinder {
     deps -= cd.id
     deps --= cd.fields.map(_.id)
 
-    deps.toMap
+    deps.toVectorMap
   }
 
   def apply(td: xt.TypeDef): Map[Identifier, DependencyInfo] = {
@@ -152,7 +154,7 @@ class XLangDependenciesFinder {
     td.flags foreach finder.traverse
     deps -= td.id
 
-    deps.toMap
+    deps.toVectorMap
   }
 }
 object XLangDependenciesFinder {

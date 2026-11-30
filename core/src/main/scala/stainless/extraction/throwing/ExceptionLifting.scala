@@ -104,7 +104,7 @@ class ExceptionLifting(override val s: Trees, override val t: imperative.Trees)
   }
 
   // The sorts are created once per exception class so that their identifiers stay stable.
-  private val liftedSortsCache = mutable.Map[Identifier, LiftedSorts]()
+  private val liftedSortsCache = mutable.LinkedHashMap[Identifier, LiftedSorts]()
   private def liftedSortsFor(exceptionClass: Identifier): LiftedSorts = liftedSortsCache.synchronized {
     liftedSortsCache.getOrElseUpdate(exceptionClass, new LiftedSorts(exceptionClass))
   }
@@ -117,7 +117,7 @@ class ExceptionLifting(override val s: Trees, override val t: imperative.Trees)
       symbols.lookup.get[s.ClassDef]("stainless.lang.Exception").map(cd => liftedSortsFor(cd.id))
 
     val throwingFunctions: Set[Identifier] =
-      symbols.functions.values.filter(fd => isThrowing(fd.fullBody)).map(_.id).toSet
+      symbols.functions.values.filter(fd => isThrowing(fd.fullBody)).map(_.id).toOrderedSet
 
     // The sorts are only needed by throwing functions and `try` blocks.
     val needsSorts: Boolean = liftedSorts.isDefined && (throwingFunctions.nonEmpty || symbols.functions.values.exists { fd =>
@@ -187,8 +187,8 @@ class ExceptionLifting(override val s: Trees, override val t: imperative.Trees)
     }
 
     private val throwingLocals: Set[Identifier] = s.exprOps.collect[Identifier] {
-      case s.LetRec(lfds, _) => lfds.filter(lfd => isThrowing(lfd.fullBody)).map(_.id).toSet
-      case _ => Set()
+      case s.LetRec(lfds, _) => lfds.filter(lfd => isThrowing(lfd.fullBody)).map(_.id).toOrderedSet
+      case _ => OrderedSet()
     } (fd.fullBody)
 
     private def isThrowingCall(e: s.Expr): Boolean = e match {

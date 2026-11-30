@@ -29,11 +29,11 @@ trait InternallyMutableFields extends ExtractionPipeline {
     // Internally mutable field identifier -> identifier of the class declaring it
     val imFields: Map[Identifier, Identifier] = symbols.classes.values.flatMap { cd =>
       cd.fields.collect { case vd if vd.flags.contains(IsInternallyMutable) => vd.id -> cd.id }
-    }.toMap
+    }.toVectorMap
 
     if (imFields.nonEmpty) {
       given s.Symbols = symbols
-      val imReachingClasses = imReaching(imFields.values.toSet)
+      val imReachingClasses = imReaching(imFields.values.toOrderedSet)
       symbols.functions.values.foreach(checkFunction(_, imFields, imReachingClasses))
     }
     (symbols, ExtractionSummary.NoSummary)
@@ -77,13 +77,13 @@ trait InternallyMutableFields extends ExtractionPipeline {
 
   /** The internally mutable fields that a call to `callee` accesses on its receiver. */
   private def accessedThroughCall(callee: FunDef, imFields: Map[Identifier, Identifier]): Set[Identifier] = {
-    val viaAccessor = callee.flags.collect { case IsAccessor(Some(fid)) if imFields.contains(fid) => fid }.toSet
+    val viaAccessor = callee.flags.collect { case IsAccessor(Some(fid)) if imFields.contains(fid) => fid }.toOrderedSet
     val viaSynthetic =
-      if (!callee.flags.contains(Synthetic)) Set.empty[Identifier]
+      if (!callee.flags.contains(Synthetic)) OrderedSet.empty[Identifier]
       else exprOps.collect[Identifier] {
-        case ClassSelector(recv, fid) if imFields.contains(fid) && isThis(recv) => Set(fid)
-        case FieldAssignment(recv, fid, _) if imFields.contains(fid) && isThis(recv) => Set(fid)
-        case _ => Set.empty
+        case ClassSelector(recv, fid) if imFields.contains(fid) && isThis(recv) => OrderedSet(fid)
+        case FieldAssignment(recv, fid, _) if imFields.contains(fid) && isThis(recv) => OrderedSet(fid)
+        case _ => OrderedSet.empty
       }(callee.fullBody)
     viaAccessor ++ viaSynthetic
   }

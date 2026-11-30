@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import scala.collection.immutable.VectorMap
+
 import inox.utils.Graphs._
 
 trait DependencyGraph extends methods.DependencyGraph {
@@ -13,7 +15,7 @@ trait DependencyGraph extends methods.DependencyGraph {
 
   protected class LocalClassCollector extends ClassCollector(trees) with OOSelfTreeTraverser {
 
-    var localClasses: Set[LocalClassDef] = Set.empty
+    var localClasses: Set[LocalClassDef] = OrderedSet.empty
 
     def traverse(lmd: LocalMethodDef): Unit = traverse(lmd.toFunDef)
 
@@ -27,7 +29,7 @@ trait DependencyGraph extends methods.DependencyGraph {
         super.traverse(expr)
 
       case LetClass(lcds, body) =>
-        localClasses = localClasses ++ lcds.toSet
+        localClasses = localClasses ++ lcds.toOrderedSet
 
         lcds foreach (_.parents foreach traverse)
         lcds foreach (_.methods foreach traverse)
@@ -60,14 +62,14 @@ trait DependencyGraph extends methods.DependencyGraph {
   }
 
   private def laws(cd: LocalClassDef): Set[Identifier] = {
-    cd.globalAncestors.map(_.cd).reverse.foldLeft(Map[Symbol, Identifier]()) {
+    cd.globalAncestors.map(_.cd).reverse.foldLeft(VectorMap[Symbol, Identifier]()) {
       case (laws, cd) =>
         val methods = cd.methods
         val newLaws = methods
           .filter(id => symbols.getFunction(id).flags.exists(_.name == "law"))
           .map(id => id.symbol -> id)
         laws -- methods.map(_.symbol) ++ newLaws
-    }.values.toSet
+    }.values.toOrderedSet
   }
 
   override protected def computeDependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = {

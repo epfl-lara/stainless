@@ -442,7 +442,7 @@ trait TransformerWithType extends TreeTransformer {
 
     case s.LargeArray(elems, dflt, size, base) =>
       t.LargeArray(
-        elems.view.mapValues (transform(_, base)).toMap,
+        elems.view.mapValues (transform(_, base)).toVectorMap,
         transform(dflt, base),
         transform(size, s.Int32Type()),
         transform(base)
@@ -479,7 +479,7 @@ trait TransformerWithType extends TreeTransformer {
       ).copiedFrom(expr)
 
     case s.ApplyLetRec(id, tparams, tpe, tps, args) =>
-      val s.FunctionType(from, _) = s.typeOps.instantiateType(tpe.getType, (tparams zip tps).toMap): @unchecked
+      val s.FunctionType(from, _) = s.typeOps.instantiateType(tpe.getType, (tparams zip tps).toVectorMap): @unchecked
       t.ApplyLetRec(
         transform(id),
         tparams map (tp => transform(tp).asInstanceOf[t.TypeParameter]),

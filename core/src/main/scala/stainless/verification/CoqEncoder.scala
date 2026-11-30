@@ -1,6 +1,8 @@
 package stainless
 package verification
 
+import scala.collection.immutable.VectorMap
+
 import CoqEncoder._
 import CoqExpression._
 
@@ -19,7 +21,7 @@ trait CoqEncoder {
 
   // collect the types for which we have no definitions
   // unused for now
-  var undefinedTypes = Set[Type]()
+  var undefinedTypes = OrderedSet[Type]()
 
   // to give unique names to the arguments we add for preconditions
   var i = 0
@@ -426,11 +428,11 @@ trait CoqEncoder {
     val h2 = makeFresh("H2")
     Seq(
       CoqCase(
-        CoqTacticPattern(Map[CoqIdentifier,CoqExpression](h -> CoqEquals(trueBoolean, rcg))),
+        CoqTacticPattern(VectorMap[CoqIdentifier,CoqExpression](h -> CoqEquals(trueBoolean, rcg))),
         CoqSequence(Seq(label, pose(h)))
       ),
       CoqCase(
-        CoqTacticPattern(Map[CoqIdentifier,CoqExpression](h -> CoqEquals(rcg, trueBoolean))),
+        CoqTacticPattern(VectorMap[CoqIdentifier,CoqExpression](h -> CoqEquals(rcg, trueBoolean))),
         CoqSequence(Seq(label, pose(eq_sym(h))))
       )
     )
@@ -468,7 +470,7 @@ trait CoqEncoder {
         //create a name for the return type
         val returnTypeName = makeFresh(funName.coqString  +"_rt")
 
-        val dependentParams: Map[CoqIdentifier, CoqExpression] = (preconditionParam :+ (returnTypeName, returnType)).toMap
+        val dependentParams: Map[CoqIdentifier, CoqExpression] = (preconditionParam :+ (returnTypeName, returnType)).toVectorMap
 
 
         val dependentParamNames: Map[CoqIdentifier, CoqIdentifier] =
@@ -476,13 +478,13 @@ trait CoqEncoder {
 
         // scan left to collect heads...
 
-        val allParamMap: Map[CoqIdentifier, CoqExpression] = (allParams :+ (returnTypeName, returnType)).toMap
+        val allParamMap: Map[CoqIdentifier, CoqExpression] = (allParams :+ (returnTypeName, returnType)).toVectorMap
 
         //important to keep order
         val allParamNames: Seq[CoqIdentifier] = (allParams map (_._1)) :+ returnTypeName
 
         val dependsOn: Map[CoqIdentifier, Seq[CoqIdentifier]] =
-        (allParamNames zip allParamNames.scanLeft(Seq[CoqIdentifier]()) {(l,a) => l :+ a}).toMap
+        (allParamNames zip allParamNames.scanLeft(Seq[CoqIdentifier]()) {(l,a) => l :+ a}).toVectorMap
 
         val fullType: Map[CoqIdentifier, CoqExpression] =
           allParamMap map {
@@ -534,14 +536,14 @@ trait CoqEncoder {
         ) `$`
         RawCommand("Fail Next Obligation.\n") `$`
         CoqMatchTactic(phaseA, Seq(
-          CoqCase(CoqTacticPattern(Map(h1 -> rwrtTarget)),
+          CoqCase(CoqTacticPattern(VectorMap(h1 -> rwrtTarget)),
             CoqSequence(Seq(label))),
-          CoqCase(CoqTacticPattern(Map(), rwrtTarget),
+          CoqCase(CoqTacticPattern(VectorMap(), rwrtTarget),
             CoqSequence(Seq(label)))
         )) `$`
         CoqMatchTactic(phaseB, Seq(
-          CoqCase(CoqTacticPattern(Map(h1 -> rwrtTarget, h2 -> markedUnfolding)), let),
-          CoqCase(CoqTacticPattern(Map(h2 -> markedUnfolding), rwrtTarget), let)
+          CoqCase(CoqTacticPattern(VectorMap(h1 -> rwrtTarget, h2 -> markedUnfolding)), let),
+          CoqCase(CoqTacticPattern(VectorMap(h2 -> markedUnfolding), rwrtTarget), let)
         )) `$`
         RawCommand(s"Ltac ${rewriteTactic.coqString} := ${oldRewriteTactic.coqString}; repeat ${phaseA.coqString}; repeat ${phaseB.coqString}.\n") `$`
         updateObligationTactic() `$`
@@ -690,8 +692,8 @@ object CoqEncoder {
 
 
   val freshIdName = "tmp"
-  var m = Map[Identifier, CoqIdentifier] ()
-  var count = Map[String, Int](("t",1))
+  var m = VectorMap[Identifier, CoqIdentifier] ()
+  var count = VectorMap[String, Int](("t",1))
 
   def makeFresh(id: Identifier): CoqIdentifier = {
     if (m.contains(id)) m(id)

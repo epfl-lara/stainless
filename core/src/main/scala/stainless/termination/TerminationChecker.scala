@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import scala.collection.mutable.LinkedHashMap
+
 import scala.collection.mutable.{Map => MutableMap, ListBuffer => MutableList}
 
 trait TerminationChecker { self =>
@@ -75,7 +77,7 @@ trait TerminationChecker { self =>
   }
 
   object measureCache {
-    private val cache: MutableMap[FunDef, Expr] = MutableMap.empty
+    private val cache: MutableMap[FunDef, Expr] = LinkedHashMap.empty
 
     def add(p: (FunDef, Expr)) = cache += p
     def get = cache

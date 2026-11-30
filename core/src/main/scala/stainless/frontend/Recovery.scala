@@ -95,13 +95,13 @@ object Recovery {
       val missingDeps = findMissingDeps(defn, symbols)
       if (missingDeps.isEmpty) None
       else Some(defn.id -> missingDeps)
-    }.toMap
+    }.toVectorMap
 
     if (missings.isEmpty) {
       symbols
     } else {
       val recovery = new Recovery(symbols)
-      val recovered = recovery.recover(missings.view.mapValues(_.keySet).toMap) match {
+      val recovered = recovery.recover(missings.view.mapValues(_.orderedKeySet).toVectorMap) match {
         case RecoveryResult.Success(recovered) =>
           recovered
 
@@ -128,7 +128,7 @@ object Recovery {
   private def reportMissingDependencies(errs: Seq[(xt.Definition, Set[Identifier])], missings: Map[Identifier, Map[Identifier, DependencyInfo]])(using ctx: inox.Context): Unit = {
     for (((definition, unknowns), ix) <- errs.sortBy(_._1.id.fullName).zipWithIndex) {
       val info = missings(definition.id)
-      assert(unknowns.subsetOf(info.keySet))
+      assert(unknowns.subsetOf(info.orderedKeySet))
       ctx.reporter.error(definition.getPos, s"${definition.id.name} depends on missing dependencies:")
       val missingInfo = info.filter(p => unknowns(p._1)).toSeq.sortBy(_._1.fullName)
       for ((unknId, info) <- missingInfo) {
@@ -142,7 +142,7 @@ object Recovery {
   }
 
   private def hintExternClasses(errs: Seq[(xt.Definition, Set[Identifier])], missings: Map[Identifier, Map[Identifier, DependencyInfo]])(using ctx: inox.Context): Unit = {
-    val missing = errs.flatMap(_._2).toSet
+    val missing = errs.flatMap(_._2).toOrderedSet
     val someClass = missings.values.flatten.toSeq
       .sortBy(_._1.fullName)
       .find { case (id, info) => missing(id) && info.kind == IdentifierKind.Class }
@@ -263,7 +263,7 @@ object RecoverExternTypes extends RecoveryStrategy {
     val missingTypes = externTypes flatMap (_.collect(missing))
     val subst: Map[xt.Type, xt.Type] = missingTypes.map {
       case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-    }.toMap
+    }.toVectorMap
 
     val returnType = xt.typeOps.replace(subst, fd.returnType)
 
@@ -281,13 +281,13 @@ object RecoverExternTypes extends RecoveryStrategy {
      val missingExternTypes = externTypes flatMap (_.collect(missing))
      val subst: Map[xt.Type, xt.Type] = missingExternTypes.map {
        case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-     }.toMap
+     }.toVectorMap
 
     val recovered = cd.copy(
       fields = cd.fields.map(vd => vd.copy(tpe = xt.typeOps.replace(subst, vd.tpe)))
     )
 
-    val stillMissing = otherTypes.flatMap(collectMissingTypes(_, missing)).toSet
+    val stillMissing = otherTypes.flatMap(collectMissingTypes(_, missing)).toOrderedSet
 
     if (stillMissing.isEmpty) Right(recovered)
     else Left(recovered -> stillMissing.map(_.id))
@@ -300,7 +300,7 @@ object RecoverExternTypes extends RecoveryStrategy {
      val missingExternTypes = ExternType(td).collect(missing)
      val subst: Map[xt.Type, xt.Type] = missingExternTypes.map {
        case ExternType(tp, isPure) => tp -> replaceMissingType(tp, isPure)
-     }.toMap
+     }.toVectorMap
 
     val recovered = td.copy(rhs = xt.typeOps.replace(subst, td.rhs))
     Right(recovered)
@@ -308,8 +308,8 @@ object RecoverExternTypes extends RecoveryStrategy {
 
   private def collectMissingTypes(tpe: xt.Type, missing: Set[Identifier]): Set[xt.ClassType] = {
     xt.typeOps.collect[xt.ClassType] {
-      case ct @ xt.ClassType(id, _) if missing contains id => Set(ct)
-      case _ => Set.empty
+      case ct @ xt.ClassType(id, _) if missing contains id => OrderedSet(ct)
+      case _ => OrderedSet.empty
     } (tpe)
   }
 

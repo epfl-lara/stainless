@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import scala.collection.immutable.VectorMap
+
 /** The subterm order on the values of a sort, which is well-founded. Measures of ADT type are compared by
  *  this order where it applies, which avoids unfolding the size function of the sort, as it matches on
  *  every constructor of the sort. */
@@ -21,7 +23,7 @@ trait SubtermOrder { self =>
       case Let(vd, v, b) =>
         val (iv, cv) = rec(v)
         val (ib, cb) = rec(b)
-        def subst(e: Expr) = exprOps.replaceFromSymbols(Map(vd -> iv), e)
+        def subst(e: Expr) = exprOps.replaceFromSymbols(VectorMap(vd -> iv), e)
         (subst(ib), cv ++ cb.map(subst))
       case Annotated(b, _) => rec(b)
       case Assume(_, b) => rec(b)

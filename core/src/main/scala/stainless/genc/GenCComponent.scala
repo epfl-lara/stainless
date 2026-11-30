@@ -89,7 +89,7 @@ class GenCRun private(override val component: GenCComponent.type,
 
         new GenCAnalysis {
           override val program = p
-          override val sources = ids.toSet
+          override val sources = ids.toOrderedSet
           override val results = ids.flatMap { id =>
             val fd = symbols.getFunction(id)
             val pos = fd.getPos.toString

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import scala.collection.immutable.VectorMap
+
 import inox.FatalError
 
 import scala.util.{Failure, Success, Try}
@@ -120,7 +122,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
     }
 
     object Environment {
-      def empty: Environment = (Set.empty, Map.empty, Map.empty)
+      def empty: Environment = (OrderedSet.empty, VectorMap.empty, VectorMap.empty)
     }
 
     /* Create a new FunDef for a given FunDef in the program.
@@ -141,7 +143,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
       } else {
         val (specs, body) = exprOps.deconstructSpecs(fd.fullBody)
         val freshLocals: Seq[ValDef] = aliasedParams.map(v => v.freshen)
-        val freshSubst = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toMap
+        val freshSubst = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toVectorMap
 
         val newBody = body.map { body =>
           val freshBody = exprOps.replaceFromSymbols(freshSubst, body)
@@ -160,10 +162,10 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           case exprOps.Postcondition(post @ Lambda(Seq(res), postBody)) =>
             val newRes = ValDef(res.id.freshen, newFd.returnType).copiedFrom(res)
             val newBody = exprOps.replaceSingle(
-              aliasedParams.map(vd => (Old(vd.toVariable), vd.toVariable): (Expr, Expr)).toMap ++
+              aliasedParams.map(vd => (Old(vd.toVariable), vd.toVariable): (Expr, Expr)).toVectorMap ++
               aliasedParams.zipWithIndex.map { case (vd, i) =>
                 (vd.toVariable, TupleSelect(newRes.toVariable, i+1).copiedFrom(vd)): (Expr, Expr)
-              }.toMap + (res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)),
+              }.toVectorMap + (res.toVariable -> TupleSelect(newRes.toVariable, aliasedParams.length + 1).copiedFrom(res)),
               makeSideEffectsExplicit(postBody, fd, env, Seq.empty)
             )
 
@@ -591,9 +593,9 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           env.targets.find(_._1.toVariable == target.receiver).map {
             case (_, existingTargets: Set[Target]) =>
               val res = existingTargets.map(_.append(target))
-              if (res.isEmpty) Set(target)
+              if (res.isEmpty) OrderedSet(target)
               else res
-          }.getOrElse(Set(target))
+          }.getOrElse(OrderedSet(target))
         }
 
         def dealiasTargets(targets: Set[Target], env: Env): Set[Target] = {
@@ -603,11 +605,11 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
 
         // Group targets that have the same receiver and path under one target (by or'ing their condition)
         def groupedTargets(targets: Set[Target]): Set[Target] = {
-          targets.groupBy(t => (t.receiver, t.path))
+          targets.orderedGroupBy(t => (t.receiver, t.path))
             .map { case ((recv, path), tgs) =>
               val cond = simplifyOr(tgs.map(_.condition.getOrElse(BooleanLiteral(true))).toSeq)
               Target(recv, Some(cond), path)
-            }.toSet
+            }.toOrderedSet
         }
 
         // All bindings that may refer to a proper prefix of the given `updTarget`.
@@ -628,7 +630,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
 
         def aliasingValDefs(updTargets: Set[Target], env: Env): Map[ValDef, Set[Target]] = {
           updTargets.flatMap(aliasingValDefs(_, env))
-            .groupBy(_._1)
+            .orderedGroupBy(_._1)
             .map {
               case (vd, targss) => vd -> groupedTargets(targss.flatMap(_._2))
             }
@@ -893,7 +895,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               case _ => None
             }
             // Disallow capturing of variables of mutable type
-            val captured = varsOfExprDealiased(body, env).filter(vd => isMutableType(vd.tpe)) -- aliasedParams.map(_.toVariable).toSet
+            val captured = varsOfExprDealiased(body, env).filter(vd => isMutableType(vd.tpe)) -- aliasedParams.map(_.toVariable).toOrderedSet
             if (captured.nonEmpty) {
               context.reporter.fatalError(l.getPos, "Illegal capturing of variables with mutable type: " + captured.mkString(", "))
             }
@@ -902,7 +904,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               Lambda(params, transform(body, env)).copiedFrom(l)
             } else {
               val freshLocals = aliasedParams.map(v => v.freshen)
-              val rewritingMap = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toMap
+              val rewritingMap = aliasedParams.zip(freshLocals).map(p => p._1.toVariable -> p._2.toVariable).toVectorMap
               val freshBody = exprOps.replaceFromSymbols(rewritingMap, body)
 
               // ft.to is widened, so no need to `replaceFromSymbols` with `rewritingMap`
@@ -928,7 +930,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               ).copiedFrom(fi)
               // The return type may depend on the parameters, which are bound to the arguments
               val nfiType = typeOps.replaceFromSymbols(
-                (fd.params zip nfi.args).toMap,
+                (fd.params zip nfi.args).toVectorMap,
                 fi.tfd.instantiate(analysis.getReturnType(fd)))
               val isOpaqueOrExtern = symbols.getFunction(fi.id).flags.exists(f => f == Extern || f == Opaque)
               val res = mapApplication(fd.params, fi.args, nfi, nfiType, effects(fd), isOpaqueOrExtern, selectResult, env)
@@ -947,7 +949,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             // Get all variables captured by this fd, and follow their target aliasing as well
             val vis: Set[Variable] = varsInScope(fd)
               .flatMap(v =>
-                env.targets.get(v.toVal).toSet.flatMap(_.map(_.receiver).toSet) ++ Set(v))
+                env.targets.get(v.toVal).toOrderedSet.flatMap(_.map(_.receiver).toOrderedSet) ++ OrderedSet(v))
             // Then, compute the (dealiased) targets for all arguments.
             // If we find out that a captured variable is also passed as an argument, we declare the program ill-formed
             // because the argument will alias the captured variable.
@@ -965,7 +967,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               args.map(transform(_, env))
             ).copiedFrom(alr)
 
-            val resultType = typeOps.instantiateType(analysis.getReturnType(fd), (tparams zip tps).toMap)
+            val resultType = typeOps.instantiateType(analysis.getReturnType(fd), (tparams zip tps).toVectorMap)
             val isExternOrOpaque = env.locals(id).flags.exists(f => f == Extern || f == Opaque)
             mapApplication(fd.params, args, nfi, resultType, effects(fd), isExternOrOpaque, selectResult = true, env)
 
@@ -985,7 +987,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
                 case (vd, i) if ftEffects(i) => ModifyingEffect(vd.toVariable, Path.empty)
               }
               val to = makeFunctionTypeExplicit(ft).asInstanceOf[FunctionType].to
-              mapApplication(params, args, nfi, to, appEffects.toSet, isOpaqueOrExtern = false, selectResult = true, env)
+              mapApplication(params, args, nfi, to, appEffects.toOrderedSet, isOpaqueOrExtern = false, selectResult = true, env)
             } else {
               Application(transform(callee, env), args.map(transform(_, env))).copiedFrom(app)
             }
@@ -1023,7 +1025,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           exprOps.variablesOf(expr).flatMap { v =>
             env.targets.get(v.toVal) match {
               case Some(targets) => targets.map(_.receiver)
-              case None => Set(v)
+              case None => OrderedSet(v)
             }
           }
         }
@@ -1033,8 +1035,8 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           def varsOfExprDealiasedWithLocalBdgs(e: Expr, vars: Map[Variable, Set[Variable]]): Set[Variable] = {
             for {
               v <- exprOps.variablesOf(e)
-              v1 <- vars.getOrElse(v, Set(v))
-              v2 <- env.targets.get(v1.toVal).map(_.map(_.receiver)).getOrElse(Set(v1))
+              v1 <- vars.getOrElse(v, OrderedSet(v))
+              v2 <- env.targets.get(v1.toVal).map(_.map(_.receiver)).getOrElse(OrderedSet(v1))
             } yield v2
           }
           // Note: we do not have to worry about reassignment (via FieldAssignment, ArrayUpdate, etc.)
@@ -1044,7 +1046,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               val dfTargets = getAllTargetsDealiased(df, env)
               val dfVars = dfTargets match {
                 case Some(dfTargets) =>
-                  dfTargets.flatMap(t => vars.getOrElse(t.receiver, Set(t.receiver)))
+                  dfTargets.flatMap(t => vars.getOrElse(t.receiver, OrderedSet(t.receiver)))
                 case None => varsOfExprDealiasedWithLocalBdgs(df, vars)
               }
               go(body, vars + (vd.toVariable -> dfVars))
@@ -1060,10 +1062,10 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             case Decreases(_, body) => go(body, vars)
             case Require(_, body) => go(body, vars)
             case IfExpr(_, thn, elze) => go(thn, vars) ++ go(elze, vars)
-            case MatchExpr(_, cases) => cases.flatMap(mc => go(mc.rhs, vars)).toSet
+            case MatchExpr(_, cases) => cases.flatMap(mc => go(mc.rhs, vars)).toOrderedSet
             case _ => varsOfExprDealiasedWithLocalBdgs(e, vars)
           }
-          go(expr, Map.empty)
+          go(expr, VectorMap.empty)
         }
 
         def assertReferentiallyTransparent(expr: Expr): Unit = {
@@ -1212,7 +1214,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             case Some(conj) =>
               val newConj = conj.lits.filter(_ != currInv)
               // If newConj is empty, we have found a literal b and its negated form !b; the entire DNF is true
-              if (newConj.isEmpty) Set(Conj(Set(Pos(BooleanLiteral(true)))))
+              if (newConj.isEmpty) OrderedSet(Conj(OrderedSet(Pos(BooleanLiteral(true)))))
               else {
                 // Add the resulting conjunction to the set of literal if it became a literal
                 val newLits = if (newConj.size == 1) lits + newConj.head else lits
@@ -1239,12 +1241,12 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
         else andJoin(pos.toSeq ++ neg.toSeq.map(simpleNot))
       }
 
-      val (lits, conj) = es.foldLeft((Set.empty[Lit], Set.empty[Conj])) {
+      val (lits, conj) = es.foldLeft((OrderedSet.empty[Lit], OrderedSet.empty[Conj])) {
         case ((accLits, accConjs), And(conj)) =>
-          (accLits, accConjs + Conj(conj.map(wrap).toSet))
+          (accLits, accConjs + Conj(conj.map(wrap).toOrderedSet))
         case ((accLits, accConjs), e) =>
           // "literals" are also candidate for simplification
-          (accLits + wrap(e), accConjs + Conj(Set(wrap(e))))
+          (accLits + wrap(e), accConjs + Conj(OrderedSet(wrap(e))))
       }
 
       val simp = loop(lits, conj)
@@ -1451,12 +1453,12 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
               // Since this transformation is only performed for target computation, we can avoid introducing
               // bindings for variables of immutable types, as these are not affected by mutation.
               val patternBindings: Map[ValDef, Expr] = mapForPattern(normScrut, pattern)
-              val mutVds = patternBindings.keySet.filter(vd => isMutableType(vd.tpe))
+              val mutVds = patternBindings.orderedKeySet.filter(vd => isMutableType(vd.tpe))
               val (normGuard, normRhs) = {
                 if (mutVds.nonEmpty) {
                   def bindAndNormalize(e: Expr): Expr = {
                     val freshVds = mutVds.map(origVd => origVd -> origVd.freshen)
-                    val substMap = freshVds.map { case (origVd, freshVd) => origVd -> freshVd.toVariable }.toMap
+                    val substMap = freshVds.map { case (origVd, freshVd) => origVd -> freshVd.toVariable }.toVectorMap
                     val substed = replaceFromSymbols(substMap, e)
                     val norm = normalize(substed)
                     freshVds.foldRight(norm) {
@@ -1715,12 +1717,12 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
 
   override protected def combineSummaries(allSummaries: AllSummaries): ExtractionSummary = {
     val affectedFns = allSummaries.fnsSummary.collect { case FunctionSummary.Transformed(fid) => fid }
-    ExtractionSummary.Leaf(AntiAliasing)(AntiAliasing.SummaryData(affectedFns.toSet))
+    ExtractionSummary.Leaf(AntiAliasing)(AntiAliasing.SummaryData(affectedFns.toOrderedSet))
   }
 }
 
 object AntiAliasing extends ExtractionPipelineCreator {
-  case class SummaryData(affectedFns: Set[Identifier] = Set.empty) {
+  case class SummaryData(affectedFns: Set[Identifier] = OrderedSet.empty) {
     def ++(other: SummaryData): SummaryData = SummaryData(affectedFns ++ other.affectedFns)
     def hasRun: Boolean = affectedFns.nonEmpty
   }

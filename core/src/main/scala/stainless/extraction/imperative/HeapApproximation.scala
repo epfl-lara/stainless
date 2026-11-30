@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import scala.collection.immutable.VectorMap
+
 trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   val s: Trees
   import s._
@@ -261,13 +263,13 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** The values this reference points to, each with the conditions under which it does. */
     def toTargets: HeapTargetSet = this match {
       case ConditionalHeapReference(condition, thenn, elze) =>
-        val thenTargets = thenn.toTargets.restrict(Set(HeapTargetCondition(Seq(condition -> true))))
-        val elzeTargets = elze.toTargets.restrict(Set(HeapTargetCondition(Seq(condition -> false))))
+        val thenTargets = thenn.toTargets.restrict(OrderedSet(HeapTargetCondition(Seq(condition -> true))))
+        val elzeTargets = elze.toTargets.restrict(OrderedSet(HeapTargetCondition(Seq(condition -> false))))
 
         HeapTargetSet.from(thenTargets.targets ++ elzeTargets.targets)
 
       case other =>
-        HeapTargetSet.from(other.toSet.collect { case value: HeapValue => HeapTarget(Set(HeapTargetCondition.always), value) })
+        HeapTargetSet.from(other.toSet.collect { case value: HeapValue => HeapTarget(OrderedSet(HeapTargetCondition.always), value) })
     }
   }
 
@@ -308,7 +310,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   case object NoHeapReference extends HeapReference {
     def union(other: HeapReference): HeapReference = other
 
-    def toSet: Set[HeapObject] = Set.empty
+    def toSet: Set[HeapObject] = OrderedSet.empty
   }
 
   /** Points to exactly one object. */
@@ -316,12 +318,12 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def union(other: HeapReference): HeapReference = other match {
       case NoHeapReference => this
       case ExactHeapReference(r) if r == reference => this
-      case ExactHeapReference(r) => AmbiguousHeapReference(Set(reference, r))
+      case ExactHeapReference(r) => AmbiguousHeapReference(OrderedSet(reference, r))
       case AmbiguousHeapReference(rs) => AmbiguousHeapReference(rs + reference)
       case conditional: ConditionalHeapReference => conditional.union(this)
     }
 
-    def toSet: Set[HeapObject] = Set(reference)
+    def toSet: Set[HeapObject] = OrderedSet(reference)
   }
 
   /** Points to one of several objects, without knowing which. */
@@ -361,20 +363,20 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def get(source: HeapObject): Option[HeapReference] = references.get(source)
 
     /** The objects pointing directly to `target`. */
-    def parentsOf(target: HeapObject): Set[HeapObject] = parents.getOrElse(target, Set.empty)
+    def parentsOf(target: HeapObject): Set[HeapObject] = parents.getOrElse(target, OrderedSet.empty)
 
     /** The variables and slots that point to `target`, through any locations or read originals in between; a read original is also held by its own slot. */
     def holdersOf(target: HeapObject): Set[HeapObject] = {
       def holdersFrom(node: HeapObject, visited: Set[HeapObject]): Set[HeapObject] =
         parentsOf(node).flatMap {
-          case location: HeapLocation if visited(location) => Set.empty
+          case location: HeapLocation if visited(location) => OrderedSet.empty
           case location: HeapLocation => holdersFrom(location, visited + location)
-          case original: HeapOriginal if visited(original) => Set.empty
+          case original: HeapOriginal if visited(original) => OrderedSet.empty
           case original: HeapOriginal => holdersFrom(original, visited + original) + original.slot
-          case holder => Set(holder)
+          case holder => OrderedSet(holder)
         }
 
-      holdersFrom(target, Set.empty)
+      holdersFrom(target, OrderedSet.empty)
     }
 
     /** Makes `source` point to `reference`, keeping the reverse index in sync. */
@@ -388,7 +390,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       val withCurrent = reference
         .toSet
         .foldLeft(withoutPrevious) { (parents, target) =>
-          parents.updatedWith(target)(sources => Some(sources.getOrElse(Set.empty) + source))
+          parents.updatedWith(target)(sources => Some(sources.getOrElse(OrderedSet.empty) + source))
         }
 
       val newReferences =
@@ -408,30 +410,30 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def resolve(source: HeapObject): Set[HeapObject] = {
       def resolveFrom(source: HeapObject, visited: Set[HeapObject]): Set[HeapObject] = {
         if (visited(source)) {
-          return Set.empty
+          return OrderedSet.empty
         }
 
         val targets = apply(source).toSet
 
         if (source.isInstanceOf[HeapValue] || targets.isEmpty) {
-          return Set(source)
+          return OrderedSet(source)
         }
 
         targets.flatMap(resolveFrom(_, visited + source))
       }
 
-      resolveFrom(source, Set.empty)
+      resolveFrom(source, OrderedSet.empty)
     }
 
     /** Points each object to the targets it has in either map. */
     def union(other: HeapReferences): HeapReferences =
-      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
+      (references.orderedKeySet ++ other.references.orderedKeySet).foldLeft(this) { (result, source) =>
         result.updated(source, apply(source).union(other(source)))
       }
 
     /** Points each object to what it has in this map when `condition` holds, and in `elze` otherwise. */
     def conditional(condition: Expr, elze: HeapReferences): HeapReferences =
-      (references.keySet ++ elze.references.keySet).foldLeft(this) { (result, source) =>
+      (references.orderedKeySet ++ elze.references.orderedKeySet).foldLeft(this) { (result, source) =>
         result.updated(source, HeapReference.conditional(condition, apply(source), elze(source)))
       }
 
@@ -451,7 +453,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
   object HeapReferences {
     /** No references at all. */
-    val empty: HeapReferences = HeapReferences(Map.empty, Map.empty)
+    val empty: HeapReferences = HeapReferences(VectorMap.empty, VectorMap.empty)
   }
 
   /** A conjunction of choices, each a condition with the value it must have. */
@@ -509,7 +511,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def conditionsOf(value: HeapValue): Set[HeapTargetCondition] =
       targets
         .find(_.value == value)
-        .fold(Set.empty[HeapTargetCondition])(_.conditions)
+        .fold(OrderedSet.empty[HeapTargetCondition])(_.conditions)
 
     /** The conditions under which this set points to `target`, compatible with those of `target`. */
     def conditionsOf(target: HeapTarget): Set[HeapTargetCondition] =
@@ -548,14 +550,14 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
   object HeapTargetSet {
     /** `value`, pointed to unconditionally. */
-    def of(value: HeapValue): HeapTargetSet = HeapTargetSet(Set(HeapTarget(Set(HeapTargetCondition.always), value)))
+    def of(value: HeapValue): HeapTargetSet = HeapTargetSet(OrderedSet(HeapTarget(OrderedSet(HeapTargetCondition.always), value)))
 
     /** Groups `targets` by value, merging their conditions. */
     def from(targets: Iterable[HeapTarget]): HeapTargetSet = {
       val grouped = targets
-        .groupBy(_.value)
-        .map { case (value, group) => HeapTarget(group.flatMap(_.conditions).toSet, value) }
-        .toSet
+        .orderedGroupBy(_.value)
+        .map { case (value, group) => HeapTarget(group.flatMap(_.conditions).toOrderedSet, value) }
+        .toOrderedSet
 
       HeapTargetSet(grouped)
     }
@@ -678,10 +680,10 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       targets
         .zip(accessors)
         .flatMap { case (owners, accessor) => owners.values.map(HeapSlot(_, accessor)) }
-        .toSet
+        .toOrderedSet
 
     /** The values this path reaches. */
-    def values: Set[HeapValue] = targets.flatMap(_.values).toSet
+    def values: Set[HeapValue] = targets.flatMap(_.values).toOrderedSet
 
     /** Whether `heapObject` is on this path: a value it reaches, or a variable or slot it goes through. */
     def isReachable(heapObject: HeapObject): Boolean = heapObject match {

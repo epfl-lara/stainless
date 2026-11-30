@@ -317,7 +317,7 @@ private class TreeDecoder[Prog <: Program](val sourceProgram: Prog)
       Seq(base),
       Seq(s.FiniteMap(elems, dflt, _, _), s.Int32Literal(size))
     ) if size <= 10 =>
-      val elemsMap = elems.toMap
+      val elemsMap = elems.toVectorMap
       t.FiniteArray((0 until size).map {
         i => transform(elemsMap.getOrElse(s.Int32Literal(i).copiedFrom(e), dflt))
       }, transform(base)).copiedFrom(e)
@@ -327,7 +327,7 @@ private class TreeDecoder[Prog <: Program](val sourceProgram: Prog)
         elems.map { 
           case (s.Int32Literal(i), e) => i -> transform(e)
           case (_, _) => throw MatchError(s"Cannot transform elements of array $arrayCons")
-        }.toMap,
+        }.toVectorMap,
         transform(dflt),
         transform(size),
         transform(base)

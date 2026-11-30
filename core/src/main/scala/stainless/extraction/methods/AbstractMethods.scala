@@ -74,7 +74,7 @@ trait AbstractMethods extends ExtractionPipeline {
     val extendedConcrete: Set[Identifier] = classes
       .filter(cd => cd.flags.contains(Synthetic) && !cd.isAbstract)
       .flatMap(cd => cd.parents.filter(_.id.name == cd.id.name).map(_.id))
-      .toSet
+      .toOrderedSet
 
     for (fd <- functions) {
       val cdOpt = fd.flags.collectFirst { case IsMethodOf(id) => symbols.getClass(id) }
@@ -104,7 +104,7 @@ trait AbstractMethods extends ExtractionPipeline {
     // The concrete classes implement the abstract methods with a method, a lazy val, or a constructor
     // parameter (but not with a val)
     for (cd <- classes if !cd.isAbstract) {
-      val remainingAbstract = cd.linearization.reverse.foldLeft(Set.empty[Symbol]) {
+      val remainingAbstract = cd.linearization.reverse.foldLeft(OrderedSet.empty[Symbol]) {
         case (abstractSymbols, acd) =>
           val concreteSymbols = acd.methods
             .map(id => id.symbol -> symbols.getFunction(id))
@@ -113,8 +113,8 @@ trait AbstractMethods extends ExtractionPipeline {
             .filter { case (_, fd) =>
               (!fd.isAccessor || fd.isAccessorOfParam(acd)) && fd.getFieldDefPosition.isEmpty
             }
-            .map(_._1).toSet
-          val newAbstractSymbols = acd.methods.filter(id => symbols.getFunction(id).isAbstract).map(_.symbol).toSet
+            .map(_._1).toOrderedSet
+          val newAbstractSymbols = acd.methods.filter(id => symbols.getFunction(id).isAbstract).map(_.symbol).toOrderedSet
           abstractSymbols -- concreteSymbols ++ newAbstractSymbols
       }
 
@@ -134,7 +134,7 @@ trait AbstractMethods extends ExtractionPipeline {
             case _ => None
           }
           forwarder match {
-            case Some((cd, symbol)) => throw notImplemented(cd, Set(symbol))
+            case Some((cd, symbol)) => throw notImplemented(cd, OrderedSet(symbol))
             case None => throw MethodsException(e, s"Abstract method ${id.name} cannot be called through super")
           }
         case _ => ()

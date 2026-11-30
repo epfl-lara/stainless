@@ -107,8 +107,8 @@ trait GlobalStateChecker { self =>
           // of a global state with the default values
           val declarations = exprOps.collect[(ValDef, Seq[Expr])] {
             case Let(vd, ClassConstructor(ct, args), body) if ct.id == globalClass.id =>
-              Set((vd, args))
-            case _ => Set()
+              OrderedSet((vd, args))
+            case _ => OrderedSet()
           }(fd.fullBody)
           if (declarations.size == 0) {
             // no declaration and no global state passed in function, so global state cannot be used at all

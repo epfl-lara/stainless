@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import scala.collection.immutable.VectorMap
+
 import inox.utils.Graphs._
 
 trait CallGraph extends ast.CallGraph {
@@ -71,30 +73,30 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
   }
 
   private def laws(cd: ClassDef): Set[Identifier] = {
-    (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(Map[Symbol, Identifier]()) {
+    (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(VectorMap[Symbol, Identifier]()) {
       case (laws, cd) =>
         val methods = cd.methods
         val newLaws = methods
           .filter(id => symbols.getFunction(id).flags.exists(_.name == "law"))
           .map(id => id.symbol -> id)
         laws -- methods.map(_.symbol) ++ newLaws
-    }.values.toSet
+    }.values.toOrderedSet
   }
 
   private def overrides(fd: FunDef): Set[Identifier] = {
-    if (!fd.id.isInstanceOf[SymbolIdentifier]) return Set.empty
+    if (!fd.id.isInstanceOf[SymbolIdentifier]) return OrderedSet.empty
 
     val symbol = fd.id.asInstanceOf[SymbolIdentifier].symbol
 
     (fd.flags.collectFirst { case IsMethodOf(cid) => cid }) match {
-      case None => Set.empty
+      case None => OrderedSet.empty
       case Some(cid) =>
         def rec(cd: ClassDef): Set[Identifier] = cd.children(using symbols).flatMap {
           cd => cd.methods.find(_.symbol == symbol) match {
-            case Some(id) => Set(id: Identifier)
+            case Some(id) => OrderedSet(id: Identifier)
             case None => rec(cd)
           }
-        }.toSet
+        }.toOrderedSet
 
         rec(symbols.getClass(cid))
     }

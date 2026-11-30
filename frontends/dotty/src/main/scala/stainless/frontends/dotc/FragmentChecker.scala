@@ -40,7 +40,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
   import ExpressionExtractors._
   import StructuralExtractors._
 
-  private val errors = mutable.Set.empty[(Int, Int, String)]
+  private val errors = mutable.LinkedHashSet.empty[(Int, Int, String)]
 
   /**
    * Report an error, unless there is already an error with the same message reported in an enclosing position.
@@ -58,7 +58,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     errors.flatMap { case (s, e, msg) =>
       if (s <= start && end <= e) Some(msg)
       else None
-    }.toSet
+    }.toOrderedSet
   }
 
   def hasErrors(): Boolean = errors.nonEmpty
@@ -396,13 +396,13 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
 
     private val BigInt_ApplyMethods =
       (StainlessLangPackage.map(_.info.decl(Names.termName("BigInt")).info.decl(nme.apply).alternatives).getOrElse(Nil)
-      ++ Symbols.requiredModule("scala.math.BigInt").info.decl(nme.apply).alternatives).toSet
+      ++ Symbols.requiredModule("scala.math.BigInt").info.decl(nme.apply).alternatives).toOrderedSet
 
     private val RequireMethods =
-      defn.ScalaPredefModule.info.decl(Names.termName("require")).alternatives.toSet
-        ++ getModuleIfDefinedOrNone("stainless.lang.StaticChecks").map(_.info.decl(Names.termName("require")).alternatives.toSet).getOrElse(Set.empty)
+      defn.ScalaPredefModule.info.decl(Names.termName("require")).alternatives.toOrderedSet
+        ++ getModuleIfDefinedOrNone("stainless.lang.StaticChecks").map(_.info.decl(Names.termName("require")).alternatives.toOrderedSet).getOrElse(OrderedSet.empty)
 
-    private val stainlessReplacement = mutable.Map(
+    private val stainlessReplacement = mutable.LinkedHashMap(
       defn.ListClass -> "stainless.collection.List",
       defn.NilModule.moduleClass -> "stainless.collection.Nil",
       defn.OptionClass -> "stainless.lang.Option",
@@ -420,7 +420,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
 
     // Types that may show up due to inference that will later cause a missing dependency error
     // should we not report an error before.
-    private val unsupportedTypes: Set[Symbol] = Set(
+    private val unsupportedTypes: Set[Symbol] = OrderedSet(
       defn.EnumClass,
       defn.SerializableClass,
       defn.ProductClass,
@@ -438,7 +438,7 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
 
     private def checkType(tree: tpd.Tree, tpe: Type): Unit = {
       object Errors {
-        def empty: Errors = Errors(Set.empty, Set.empty)
+        def empty: Errors = Errors(OrderedSet.empty, OrderedSet.empty)
       }
       case class Errors(libRepls: Set[(Symbol, String)], unsupported: Set[Type]) {
         def addReplacement(ts: (Symbol, String)): Errors = copy(libRepls = libRepls + ts)

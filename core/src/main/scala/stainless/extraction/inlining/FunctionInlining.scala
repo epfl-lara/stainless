@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import scala.collection.immutable.VectorMap
+
 class FunctionInlining(override val s: Trees, override val t: trace.Trees)
                       (using override val context: inox.Context)
   extends CachingPhase
@@ -36,7 +38,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
   override protected def extractFunction(symbols: s.Symbols, fd: s.FunDef): (Option[t.FunDef], Unit) = {
     import symbols.{given, _}
 
-    class Inliner(inlinedOnce: Set[Identifier] = Set()) extends s.ConcreteStainlessSelfTreeTransformer {
+    class Inliner(inlinedOnce: Set[Identifier] = OrderedSet()) extends s.ConcreteStainlessSelfTreeTransformer {
 
       override def transform(expr: Expr): Expr = expr match {
         case fi: FunctionInvocation =>
@@ -76,7 +78,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
         val specced = BodyWithSpecs(tfd.fullBody)
         // simple path for inlining when all arguments are values, and the function's body doesn't contain other function invocations
         if (specced.specs.isEmpty && args.forall(isValue) && !exprOps.containsFunctionCalls(tfd.fullBody) && !isSynthetic && !isOpaqueOrExtern) {
-          annotated(exprOps.replaceFromSymbols(tfd.params.zip(args).toMap, exprOps.freshenLocals(tfd.fullBody)), DropVCs)
+          annotated(exprOps.replaceFromSymbols(tfd.params.zip(args).toVectorMap, exprOps.freshenLocals(tfd.fullBody)), DropVCs)
         } else {
           val pre = specced.specs.filter(spec => spec.kind == LetKind || spec.kind == PreconditionKind)
           val n = pre.count(_.kind == PreconditionKind)
@@ -120,7 +122,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
               (tfd.params, decorated)
             case Some(_) =>
               val (replMap, argBinders) = tfd.params
-                .foldLeft((Map[ValDef, Expr](), Seq[ValDef]())) {
+                .foldLeft((VectorMap[ValDef, Expr](), Seq[ValDef]())) {
                   case ((replMap, argBinders), param) =>
                     val freshened = param.freshen
                     val argBinder = freshened.copy(tpe = typeOps.replaceFromSymbols(replMap, param.tpe))
@@ -190,7 +192,7 @@ class FunctionInlining(override val s: Trees, override val t: trace.Trees)
 
     val (newSymbols, sum) = super.extractSymbols(context, symbols)
 
-    val inlinedOnceFuns = symbols.functions.values.filter(_.flags contains InlineOnce).map(_.id).toSet
+    val inlinedOnceFuns = symbols.functions.values.filter(_.flags contains InlineOnce).map(_.id).toOrderedSet
 
     def isCandidate(id: Identifier): Boolean =
       (inlinedOnceFuns contains id) && (symbols.getFunction(id).flags contains Synthetic)

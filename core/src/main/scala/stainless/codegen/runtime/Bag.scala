@@ -2,10 +2,14 @@
 
 package stainless.codegen.runtime
 
+import stainless.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce, orderedKeySet}
+
+import scala.collection.mutable.LinkedHashMap
+
 import scala.collection.mutable.{Map => MutableMap}
 
 final class Bag private(private val underlying: MutableMap[AnyRef, BigInt]) {
-  def this() = this(MutableMap.empty)
+  def this() = this(LinkedHashMap.empty)
 
   // Use mutation! Useful at building time.
   def insert(key: AnyRef, count: BigInt): Unit = {
@@ -23,12 +27,12 @@ final class Bag private(private val underlying: MutableMap[AnyRef, BigInt]) {
   }
 
   def union(that: Bag): Bag =
-    new Bag(MutableMap.empty ++ (underlying.keySet ++ that.underlying.keySet).map {
+    new Bag(LinkedHashMap.empty ++ (underlying.orderedKeySet ++ that.underlying.orderedKeySet).map {
       k => k -> (get(k).add(that.get(k)))
     })
 
   def intersect(that: Bag): Bag =
-    new Bag(MutableMap.empty ++ (underlying.keySet intersect that.underlying.keySet).map {
+    new Bag(LinkedHashMap.empty ++ (underlying.orderedKeySet intersect that.underlying.orderedKeySet).map {
       key => key -> {
         val (v1, v2) = (underlying(key), that.underlying(key))
         if (v1.lessThan(v2)) v1 else v2
@@ -36,7 +40,7 @@ final class Bag private(private val underlying: MutableMap[AnyRef, BigInt]) {
     })
 
   def difference(that: Bag): Bag =
-    new Bag(MutableMap.empty ++ underlying.toSeq.flatMap { case (key, value) =>
+    new Bag(LinkedHashMap.empty ++ underlying.toSeq.flatMap { case (key, value) =>
       val diff = value.sub(that.get(key))
       if (diff.greaterThan(BigInt.ZERO)) Some(key -> diff) else None
     })

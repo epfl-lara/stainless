@@ -22,7 +22,7 @@ class MergeInvariants(override val s: Trees, override val t: Trees)
     val invariants = symbols.functions.values.filter { fd =>
       (fd.flags contains s.IsInvariant) &&
       (fd.flags exists { case s.IsMethodOf(id) => id == cd.id case _ => false })
-    }.map(FunctionKey(_)).toSet
+    }.map(FunctionKey(_)).toOrderedSet
 
     ClassKey(cd) + SetKey(invariants)
   })
@@ -42,7 +42,7 @@ class MergeInvariants(override val s: Trees, override val t: Trees)
     val toMerge = symbols.classes.values.flatMap { cd =>
       val invs = cd.flags.collect { case HasADTInvariant(id) => id }
       Option(invs).filter(_.length >= 2).map(fds => cd.id -> fds)
-    }.toMap
+    }.toVectorMap
 
     val mergedInvariant = toMerge.map { case (cid, invs) =>
       val cd = symbols.getClass(cid)
@@ -69,7 +69,7 @@ class MergeInvariants(override val s: Trees, override val t: Trees)
       ).copiedFrom(cd)
 
       cd.id -> transform(inv)
-    }.toMap
+    }.toVectorMap
 
     override def transform(cd: ClassDef): t.ClassDef = {
       if (mergedInvariant.contains(cd.id)) {

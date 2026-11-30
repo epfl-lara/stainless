@@ -20,7 +20,7 @@ trait StainlessReports {
     }
 
     override def ~(other: Report): Report = Report(
-      (reports ++ other.reports).groupBy(_.run).map {
+      (reports ++ other.reports).orderedGroupBy(_.run).map {
         case (run, reports) => RunReport(run)(reports.map(_.report.asInstanceOf[run.component.Report]) reduce (_ ~ _))
       }.toSeq
     )

@@ -55,7 +55,7 @@ object XLangTestGen extends utils.CtexRemapping {
     }
     given FaultyFd = FaultyFd(faultyFd)
 
-    if ((cex.vars.keys ++ faultyFd.params).exists(vd => vd.tpe match {
+    if ((cex.vars.orderedKeySet ++ faultyFd.params).exists(vd => vd.tpe match {
       case PiType(_, _) => true
       case _ => false
     })) {

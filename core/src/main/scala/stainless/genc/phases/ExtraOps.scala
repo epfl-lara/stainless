@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import scala.collection.mutable.LinkedHashSet
+
 import extraction.throwing.trees._
 
 import collection.mutable.{ Set => MutableSet }
@@ -24,8 +26,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = fa.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toMap
-    def annotations: Set[String] = extAnnotations.keySet
+    }.toVectorMap
+    def annotations: Set[String] = extAnnotations.orderedKeySet
 
     private def hasAnnotation(annot: String): Boolean = annotations contains annot
   }
@@ -45,8 +47,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = fd.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toMap
-    def annotations: Set[String] = extAnnotations.keySet
+    }.toVectorMap
+    def annotations: Set[String] = extAnnotations.orderedKeySet
 
     def isGeneric = fd.tparams.length > 0
 
@@ -73,8 +75,8 @@ private[genc] object ExtraOps {
 
     def extAnnotations: Map[String, Seq[Expr]] = cd.flags.collect {
       case Annotation(s, args) => s -> args
-    }.toMap
-    def annotations: Set[String] = extAnnotations.keySet
+    }.toVectorMap
+    def annotations: Set[String] = extAnnotations.orderedKeySet
 
     def getManualType: ManualType = {
       assert(isManuallyTyped)
@@ -90,9 +92,9 @@ private[genc] object ExtraOps {
     def isGeneric: Boolean = cd.tparams.length > 0
 
     def isRecursive(using Symbols): Boolean = {
-      val defs: Set[ClassDef] = cd.parents.map(_.tcd.cd).toSet + cd
+      val defs: Set[ClassDef] = cd.parents.map(_.tcd.cd).toOrderedSet + cd
 
-      val seens = MutableSet[ClassType]()
+      val seens = LinkedHashSet[ClassType]()
 
       def rec(typ: Type): Boolean = typ match {
         case t: ClassType if seens(t) => false

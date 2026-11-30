@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import scala.collection.mutable.LinkedHashMap
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -56,15 +58,15 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
   }
 
   private def callees(fd: FunDef): Set[Identifier] = exprOps.collect[Identifier] {
-    case FunctionInvocation(id, _, _) => Set(id)
-    case MethodInvocation(_, id, _, _) => Set(id)
-    case _ => Set()
+    case FunctionInvocation(id, _, _) => OrderedSet(id)
+    case MethodInvocation(_, id, _, _) => OrderedSet(id)
+    case _ => OrderedSet()
   } (fd.fullBody)
 
-  private val identityFields = MutableMap[Identifier, Identifier]()
-  private val identityAccessors = MutableMap[Identifier, Identifier]()
-  private val outerIdentityFields = MutableMap[Identifier, Identifier]()
-  private val outerIdentityAccessors = MutableMap[Identifier, Identifier]()
+  private val identityFields = LinkedHashMap[Identifier, Identifier]()
+  private val identityAccessors = LinkedHashMap[Identifier, Identifier]()
+  private val outerIdentityFields = LinkedHashMap[Identifier, Identifier]()
+  private val outerIdentityAccessors = LinkedHashMap[Identifier, Identifier]()
   private lazy val outerIdentitySymbol = Symbol("stainless.lang.outerIdentity")
   // Identity accessors all override each other (a class may inherit them from unrelated traits)
   private lazy val identitySymbol = Symbol("stainless.lang.identity")
@@ -83,7 +85,7 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
     def isAbstract(id: Identifier): Boolean = flags(id) contains IsAbstract
 
     val withMembers: Set[Identifier] = symbols.classes.values.flatMap(_.flags.collect { case IsMemberOf(id) => id })
-      .filterNot(isObject).toSet
+      .filterNot(isObject).toOrderedSet
     if (withMembers.isEmpty) return symbols
 
     def ancestors(id: Identifier): Seq[Identifier] = {
@@ -236,24 +238,24 @@ class OuterIdentities(override val s: Trees)(override val t: s.type)
 
   override def extract(symbols0: s.Symbols): (t.Symbols, ExtractionSummary) = {
     val symbols = addIdentities(symbols0)
-    val allocating0 = symbols.functions.values.filter(fd => exprOps.exists(isFreshIdentity)(fd.fullBody)).map(_.id).toSet
+    val allocating0 = symbols.functions.values.filter(fd => exprOps.exists(isFreshIdentity)(fd.fullBody)).map(_.id).toOrderedSet
     if (allocating0.isEmpty) return (symbols, ExtractionSummary.NoSummary)
 
     // Overriding methods share their symbol, and must all take the allocator if one of them does
     val overrides: Map[Identifier, Set[Identifier]] = {
-      val bySymbol = symbols.functions.keys.toSeq.collect { case id: SymbolIdentifier => id }.groupBy(_.symbol)
-      symbols.functions.keys.map {
-        case id: SymbolIdentifier if symbols.functions(id).isMethod => id -> bySymbol(id.symbol).toSet
-        case id => id -> Set(id)
-      }.toMap
+      val bySymbol = symbols.functions.keys.toSeq.collect { case id: SymbolIdentifier => id }.orderedGroupBy(_.symbol)
+      symbols.functions.orderedKeySet.map {
+        case id: SymbolIdentifier if symbols.functions(id).isMethod => id -> bySymbol(id.symbol).toOrderedSet
+        case id => id -> OrderedSet(id)
+      }.toVectorMap
     }
 
-    val calls: Map[Identifier, Set[Identifier]] = symbols.functions.values.map(fd => fd.id -> callees(fd)).toMap
+    val calls: Map[Identifier, Set[Identifier]] = symbols.functions.values.map(fd => fd.id -> callees(fd)).toVectorMap
 
     var allocating = allocating0.flatMap(overrides)
     var changed = true
     while (changed) {
-      val next = allocating ++ symbols.functions.keys.filter(id => calls(id).exists(allocating)).flatMap(overrides)
+      val next = allocating ++ symbols.functions.orderedKeySet.filter(id => calls(id).exists(allocating)).flatMap(overrides)
       changed = next.size != allocating.size
       allocating = next
     }

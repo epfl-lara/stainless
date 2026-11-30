@@ -3,6 +3,8 @@
 package stainless
 package transformers
 
+import scala.collection.immutable.VectorMap
+
 trait PartialEvaluator extends SimplifierWithPC { self =>
   import trees._
   import symbols.{given, _}
@@ -90,9 +92,9 @@ trait PartialEvaluator extends SimplifierWithPC { self =>
 
   protected val maxUnfoldingSteps: Int = 50
 
-  private val dynBlocked = new ThreadLocal[Set[Identifier]] { override def initialValue = Set.empty[Identifier] }
+  private val dynBlocked = new ThreadLocal[Set[Identifier]] { override def initialValue = OrderedSet.empty[Identifier] }
   private val dynSteps = new ThreadLocal[Map[Identifier, Int]] {
-    override def initialValue = Map.empty[Identifier, Int].withDefault(_ => maxUnfoldingSteps)
+    override def initialValue = VectorMap.empty[Identifier, Int].withDefault(_ => maxUnfoldingSteps)
   }
 
   private def isUnfoldable(id: Identifier): Boolean = !dynBlocked.get()(id) && (dynSteps.get()(id) > 0)

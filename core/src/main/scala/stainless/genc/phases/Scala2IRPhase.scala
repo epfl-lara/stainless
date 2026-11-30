@@ -4,6 +4,10 @@ package stainless
 package genc
 package phases
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+import scala.collection.immutable.VectorMap
+
 import extraction._
 import extraction.throwing. { trees => tt }
 import tt._
@@ -96,11 +100,11 @@ private class S2IRImpl(override val s: tt.type,
       if (fd.isVal)
         registerVal(fd)
       else
-        rec(Outer(fd), Seq())(using Map.empty, emptyEnv(fd.isExported))
+        rec(Outer(fd), Seq())(using VectorMap.empty, emptyEnv(fd.isExported))
     }
 
     for (cd <- symbols.classes.values.toSeq.sortBy(_.id) if cd.isExported || cd.isGlobal)
-      rec(cd.typed.toType)(using Map.empty)
+      rec(cd.typed.toType)(using VectorMap.empty)
   }
 
   /****************************************************************************************************
@@ -112,13 +116,13 @@ private class S2IRImpl(override val s: tt.type,
   // For functions, we associate each TypedFunDef to a CIR.FunDef for each "type context" (TypeMapping).
   // This is very important for (non-generic) functions nested in a generic function because for N
   // instantiation of the outer function we have only one TypedFunDef for the inner function.
-  val funResults = MutableMap[(FunAbstraction, Seq[Type], TypeMapping), CIR.FunDef]()
+  val funResults = LinkedHashMap[(FunAbstraction, Seq[Type], TypeMapping), CIR.FunDef]()
 
   // The `classResults` might be queried with a generic class type, which is why we keep the concrete
   // type mapping in the cache key
-  val classResults = MutableMap[(ClassType, TypeMapping), CIR.ClassDef]()
-  val classResultsById = MutableMap[CIR.Id, CIR.ClassDef]()
-  val tupleResultsById = MutableMap[CIR.Id, CIR.ClassDef]()
+  val classResults = LinkedHashMap[(ClassType, TypeMapping), CIR.ClassDef]()
+  val classResultsById = LinkedHashMap[CIR.Id, CIR.ClassDef]()
+  val tupleResultsById = LinkedHashMap[CIR.Id, CIR.ClassDef]()
 
 
 
@@ -141,7 +145,7 @@ private class S2IRImpl(override val s: tt.type,
   private type TypeMapping = Map[TypeParameter, Type]
 
   private def emptyEnv(inExported: Boolean = false, inGlobalInit: Boolean = false, inHeaderInit: Boolean = false): Env =
-    Env(Map.empty, Map.empty, inExported, inGlobalInit, inHeaderInit, new LocalNameAllocator(globalReservedNames))
+    Env(VectorMap.empty, VectorMap.empty, inExported, inGlobalInit, inHeaderInit, new LocalNameAllocator(globalReservedNames))
 
   // Here, when contexts are translated, there might remain some generic types. We use `tm` to make them disapear.
   private def convertVarInfoToArg(vi: VarInfo)(using tm: TypeMapping, names: LocalNameAllocator) =
@@ -192,11 +196,11 @@ private class S2IRImpl(override val s: tt.type,
     try translate finally valsInProgress = valsInProgress.tail
   }
 
-  val registered = MutableSet[FunDef]()
+  val registered = LinkedHashSet[FunDef]()
   def registerVal(fd: FunDef): Unit = {
     if (!registered(fd)) {
       registered += fd
-      val vd = CIR.ValDef(buildId(fd), rec(fd.returnType)(using Map.empty), false)
+      val vd = CIR.ValDef(buildId(fd), rec(fd.returnType)(using VectorMap.empty), false)
       if (fd.isDropped) {
         checkDefinedTypes(vd.typ, fd.getPos)
         declResults += ((CIR.Decl(vd, None), flagsToModes(fd.flags)))
@@ -204,7 +208,7 @@ private class S2IRImpl(override val s: tt.type,
         val modes = valModes(vd, fd.flags)
         if (modes.contains(Define)) checkDefinedTypes(vd.typ, fd.getPos) else checkDeclaredType(vd.typ, fd.getPos)
         val initEnv = emptyEnv(fd.isExported, inGlobalInit = true, inHeaderInit = isDefinedInHeader(modes))
-        val init = translateValue(fd)(rec(fd.fullBody)(using initEnv, Map.empty))
+        val init = translateValue(fd)(rec(fd.fullBody)(using initEnv, VectorMap.empty))
         declResults += ((CIR.Decl(vd, Some(init)), modes))
       }
     }
@@ -581,7 +585,7 @@ private class S2IRImpl(override val s: tt.type,
 
   // Substitute a binder (vd) by the scrutinee (or a more appropriate expression) in the given expression
   private def substituteBinder(vd: ValDef, replacement: Expr, expr: Expr): Expr =
-    exprOps.replaceFromSymbols(Map(vd -> replacement), expr)
+    exprOps.replaceFromSymbols(VectorMap(vd -> replacement), expr)
 
   private def buildConjunction(exprs: Seq[CIR.Expr]): CIR.Expr = exprs.foldRight[CIR.Expr](CIR.True) { case (e, acc) =>
     if (e == CIR.True) acc // Don't add trivialities in the conjunction
@@ -681,11 +685,11 @@ private class S2IRImpl(override val s: tt.type,
       cd.fields.flatMap(vd => Seq(vd.id.name, vd.id.uniqueNameDelimited("_")))
     }
 
-    (functionNames ++ classNames ++ globalFieldNames).toSet
+    (functionNames ++ classNames ++ globalFieldNames).toOrderedSet
   }
 
   private val globalNames = new LocalNameAllocator()
-  private val globalNameCache = MutableMap[Any, CIR.Id]()
+  private val globalNameCache = LinkedHashMap[Any, CIR.Id]()
 
   private def globalName(key: Any, preferred: String): CIR.Id =
     globalNameCache.getOrElseUpdate(key, globalNames(preferred))
@@ -694,7 +698,7 @@ private class S2IRImpl(override val s: tt.type,
     globalName(("global-field", cd.id, vd.id), vd.id.name)
 
   private class LocalNameAllocator(initiallyUsed: Iterable[String] = Nil) {
-    private val used = MutableSet[String]()
+    private val used = LinkedHashSet[String]()
     initiallyUsed.foreach(name => used += name)
     LocalNameAllocator.cReservedNames.foreach(name => used += name)
 
@@ -730,7 +734,7 @@ private class S2IRImpl(override val s: tt.type,
   }
 
   private object LocalNameAllocator {
-    val cReservedNames: Set[String] = Set(
+    val cReservedNames: Set[String] = OrderedSet(
       "auto", "break", "case", "char", "const", "continue", "default", "do",
       "double", "else", "enum", "extern", "float", "for", "goto", "if",
       "inline", "int", "long", "register", "restrict", "return", "short",
@@ -766,7 +770,7 @@ private class S2IRImpl(override val s: tt.type,
       case _ => false
     }
 
-    val tpSubst: TypeMapping = (fa.tparams.map(_.tp) zip tps).toMap.filter(tt => tt._1 != tt._2)
+    val tpSubst: TypeMapping = (fa.tparams.map(_.tp) zip tps).toVectorMap.filter(tt => tt._1 != tt._2)
 
     // Warn user about recursivity: this is not MISRA compliant unless it is very tightly controlled.
     // NOTE this check is done after VC are removed.
@@ -991,7 +995,7 @@ private class S2IRImpl(override val s: tt.type,
       }
     }
 
-    val translation = recTopDown(syms.getClass(root(ct.id)).typed(ct.tps).toType, None, Map.empty)
+    val translation = recTopDown(syms.getClass(root(ct.id)).typed(ct.tps).toType, None, VectorMap.empty)
     translation(ct)
     })
   }
@@ -1134,7 +1138,7 @@ private class S2IRImpl(override val s: tt.type,
     case ApplyLetRec(id, tparams, tpe, tps, args) =>
       val lfd = env.lfds(id)
       val fun = rec(Inner(lfd), tps)
-      val tpSubst: TypeMapping = (lfd.tparams.map(_.tp) zip tps).toMap.filter(tt => tt._1 != tt._2)
+      val tpSubst: TypeMapping = (lfd.tparams.map(_.tp) zip tps).toVectorMap.filter(tt => tt._1 != tt._2)
       locally {
         given tm1: TypeMapping = tm0 ++ tpSubst
         val extra = ctxDB(lfd) map { c => convertVarInfoToParam(c) }

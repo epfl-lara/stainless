@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import scala.collection.immutable.VectorMap
+
 class UnfoldOpaque(override val s: Trees, override val t: Trees)
                   (using override val context: inox.Context) extends CachingPhase with NoSummaryPhase with SimpleFunctions with IdentitySorts { self =>
 
@@ -20,7 +22,7 @@ class UnfoldOpaque(override val s: Trees, override val t: Trees)
     import s._
     import symbols.{given, _}
 
-    override def initEnv: Env = Map.empty
+    override def initEnv: Env = VectorMap.empty
 
     override def transform(e: Expr, env: Env): t.Expr = {
       e match {

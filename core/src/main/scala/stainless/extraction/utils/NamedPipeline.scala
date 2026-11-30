@@ -35,7 +35,7 @@ trait DebugSymbols extends PositionChecker { self =>
 
   private lazy val positions = new PositionTraverser
 
-  lazy val phases = context.options.findOption(optDebugPhases).map(_.toSet)
+  lazy val phases = context.options.findOption(optDebugPhases).map(_.toOrderedSet)
   lazy val objects = context.options.findOption(optDebugObjects)
 
   def filterObjects(name: String): Boolean = {

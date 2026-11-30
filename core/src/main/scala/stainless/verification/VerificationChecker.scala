@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import scala.collection.immutable.VectorMap
+
 import inox.Options
 import inox.solvers.*
 import stainless.transformers.LatticesSimplifier
@@ -86,7 +88,7 @@ trait VerificationChecker { self =>
 
   protected def createFactory(opts: Options): TimeoutSolverFactory
 
-  protected val factoryCache: mutable.Map[Options, TimeoutSolverFactory] = mutable.Map()
+  protected val factoryCache: mutable.Map[Options, TimeoutSolverFactory] = mutable.LinkedHashMap()
   protected def getFactory(opts: inox.Options = options): TimeoutSolverFactory = {
     factoryCache.getOrElse(opts, {
       val res = opts.findOption(inox.optTimeout) match {
@@ -129,7 +131,7 @@ trait VerificationChecker { self =>
     VerificationChecker.total.addAndGet(vcs.length)
     infoReportVCProgress(VerificationChecker.verified.get(), VerificationChecker.total.get())
 
-    val initMap: Map[VC, VCResult] = vcs.map(vc => vc -> unknownResult).toMap
+    val initMap: Map[VC, VCResult] = vcs.map(vc => vc -> unknownResult).toVectorMap
 
     import MainHelpers._
     import SimplifierKind._
@@ -265,7 +267,7 @@ trait VerificationChecker { self =>
       val adtVar = Variable(FreshIdentifier("adt"), adt.getType(using symbols), Seq())
       val newInv = FunctionInvocation(invId, inv.tps, Seq(adtVar))
       val newModel = inox.Model(program)(model.vars + (adtVar.toVal -> newAdt), model.interpretations)
-      val newCondition = exprOps.replace(Map(inv -> newInv), vc.condition)
+      val newCondition = exprOps.replace(VectorMap(inv -> newInv), vc.condition)
 
       evaluator.eval(newCondition, newModel) match {
         case Successful(BooleanLiteral(false)) => success

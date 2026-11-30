@@ -180,7 +180,7 @@ class EvaluatorRun private(override val component: EvaluatorComponent.type,
 
     Future.successful(new EvaluatorAnalysis {
       override val program = p
-      override val sources = functions.toSet
+      override val sources = functions.toOrderedSet
       override val results = functions map (id => processFunction(symbols.getFunction(id)))
       override val extractionSummary = exSummary
     })

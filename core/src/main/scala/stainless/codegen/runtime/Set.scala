@@ -2,11 +2,14 @@
 
 package stainless.codegen.runtime
 
+import scala.collection.mutable.LinkedHashSet
+import stainless.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce, orderedKeySet}
+
 import scala.collection.mutable.{Set => MutableSet}
 
 final class Set private(private val underlying: MutableSet[AnyRef]) {
-  def this() = this(MutableSet.empty[AnyRef])
-  def this(elements: Array[AnyRef]) = this(MutableSet.empty ++ elements)
+  def this() = this(LinkedHashSet.empty[AnyRef])
+  def this(elements: Array[AnyRef]) = this(LinkedHashSet.empty ++ elements)
 
   // Uses mutation! Useful at building time.
   def insert(elem: AnyRef): Unit = underlying += elem
@@ -27,10 +30,10 @@ final class Set private(private val underlying: MutableSet[AnyRef]) {
 
   def intersect(that: Set): Set = new Set(underlying intersect that.underlying)
 
-  def difference(that: Set): Set = new Set(MutableSet.from(underlying.toSet -- that.underlying.toSet))
+  def difference(that: Set): Set = new Set(LinkedHashSet.from(underlying.toOrderedSet -- that.underlying.toOrderedSet))
 
   override def equals(that: Any): Boolean = that match {
-    case s: Set => underlying.toSet == s.underlying.toSet // the conversion to Set is mandatory!
+    case s: Set => underlying.toOrderedSet == s.underlying.toOrderedSet // the conversion to Set is mandatory!
     // Depending on how the Set was created, the underlying datastruct can be an Array and Array.equals doesn't work as one expect.
     case _ => false
   }

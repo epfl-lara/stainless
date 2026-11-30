@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import scala.collection.mutable.{Map => MutableMap, ListBuffer}
 
 trait RelationBuilder { self: Strengthener & OrderingRelation =>
@@ -22,11 +25,11 @@ trait RelationBuilder { self: Strengthener & OrderingRelation =>
       val instPath = that.path.instantiate(tfd.tpSubst)
       assert(that.fd == tfd.fd, "Cannot compose relations with incompatible functions")
 
-      val (freshParams, subst) = freshenBindings(tfd.params, Map.empty)
+      val (freshParams, subst) = freshenBindings(tfd.params, VectorMap.empty)
       val paramPath = Path.empty `withBindings` (freshParams zip call.args)
 
       val (freshBound, newSubst) = freshenBindings(instPath.bound, subst)
-      val freshSubst = (instPath.bound zip freshBound).toMap
+      val freshSubst = (instPath.bound zip freshBound).toVectorMap
       val newPath = instPath.map(freshSubst, exprOps.replaceFromSymbols(newSubst, _))
 
       val newCall =
@@ -51,7 +54,7 @@ trait RelationBuilder { self: Strengthener & OrderingRelation =>
     (fd, fd.fullBody, checker.terminates(fd).isGuaranteed, strengthenedCallees)
   }
 
-  private val relationCache: MutableMap[FunDef, (Set[Relation], RelationSignature)] = MutableMap.empty
+  private val relationCache: MutableMap[FunDef, (Set[Relation], RelationSignature)] = LinkedHashMap.empty
 
   def getRelations(funDef: FunDef): Set[Relation] = relationCache.get(funDef) match {
     case Some((relations, signature)) if signature == funDefRelationSignature(funDef) => relations
@@ -113,5 +116,5 @@ trait RelationBuilder { self: Strengthener & OrderingRelation =>
 
   // Holds values of the form (fd.id, fi.id, param.id) -> lemma
   val insertedApps: MutableMap[(Identifier, Identifier, Identifier), Seq[ValDef] => Expr] = 
-    MutableMap.empty
+    LinkedHashMap.empty
 }

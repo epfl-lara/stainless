@@ -31,37 +31,37 @@ trait CtexRemapping { self =>
                   (using tyParamSubst: TyParamSubst, ctx: inox.Context): RemappedCtex = {
     // First, ensure that the vds in `params` and `vars` are uniquely identifiable by their string name
     // (note that we cannot use the Identifiers because they are generally not the same due to freshening)
-    val paramsName2Vds = params.groupBy(_.id.name)
+    val paramsName2Vds = params.orderedGroupBy(_.id.name)
     paramsName2Vds.find(_._2.size > 1) match {
       case Some((name, vds)) =>
         return RemappedCtex.Failure(FailureReason.NonUniqueParams(name, vds))
       case None => ()
     }
-    val ctexName2Vds = ctex.keySet.groupBy(_.id.name)
+    val ctexName2Vds = ctex.orderedKeySet.orderedGroupBy(_.id.name)
     ctexName2Vds.find(_._2.size > 1) match {
       case Some((name, vds)) =>
         return RemappedCtex.Failure(FailureReason.NonUniqueCtexVars(name, vds.toSeq.map(prog2self(p)(_))))
       case None => ()
     }
     // Do the same for tparams
-    val tparamsNames2Tpds = tparams.groupBy(_.id.name)
+    val tparamsNames2Tpds = tparams.orderedGroupBy(_.id.name)
     tparamsNames2Tpds.find(_._2.size > 1) match {
       case Some((name, tpds)) =>
         return RemappedCtex.Failure(FailureReason.NonUniqueTypeParams(name, tpds))
       case None => ()
     }
 
-    val ctexName2Vd = ctexName2Vds.view.mapValues(_.head).toMap
-    val paramsName2Vd = paramsName2Vds.view.mapValues(_.head).toMap
+    val ctexName2Vd = ctexName2Vds.view.mapValues(_.head).toVectorMap
+    val paramsName2Vd = paramsName2Vds.view.mapValues(_.head).toVectorMap
 
-    val extra = ctexName2Vd.keySet -- paramsName2Vd.keySet
+    val extra = ctexName2Vd.orderedKeySet -- paramsName2Vd.orderedKeySet
     if (extra.nonEmpty) {
       // Extra variables in the counter-examples, we do not know what they correspond to
       return RemappedCtex.Failure(FailureReason.UnmappedCtexVars(extra.toSeq.map(e => prog2self(p)(ctexName2Vd(e)))))
     }
 
     // It may be the case that the ctex does not contain values for all params, in which case we will try to find a default value
-    val missing = paramsName2Vd.keySet -- ctexName2Vd.keySet
+    val missing = paramsName2Vd.orderedKeySet -- ctexName2Vd.orderedKeySet
     val (noSimpleVals, simpleVals0) = missing.partitionMap { m =>
       val vd = paramsName2Vd(m)
       val tpe = substTypeParams(tparams, vd.tpe)
@@ -70,17 +70,17 @@ trait CtexRemapping { self =>
     if (noSimpleVals.nonEmpty) {
       return RemappedCtex.Failure(FailureReason.NoSimpleValue(noSimpleVals.toSeq))
     }
-    val simpleVals = simpleVals0.toMap
+    val simpleVals = simpleVals0.toVectorMap
     val (notRewrittenss, rewritten0) = ctex.toSeq.partitionMap { case (vd, e) =>
       tryRewriteExpr(tparams, prog2self(p)(e)).map(vd.id.name -> _)
     }
     if (notRewrittenss.nonEmpty) {
       return RemappedCtex.Failure(FailureReason.ExprRewrite(notRewrittenss.flatten))
     }
-    val rewritten = rewritten0.toMap
-    assert(rewritten.keySet.intersect(simpleVals.keySet).isEmpty)
+    val rewritten = rewritten0.toVectorMap
+    assert(rewritten.orderedKeySet.intersect(simpleVals.orderedKeySet).isEmpty)
     val allUnord = rewritten ++ simpleVals
-    assert(allUnord.keySet == paramsName2Vd.keySet)
+    assert(allUnord.orderedKeySet == paramsName2Vd.orderedKeySet)
     val allOrd = params.map(vd => allUnord(vd.id.name))
     val newTparams = tparams.map(_ => tyParamSubst.numericTpe)
     RemappedCtex.Success(allOrd, newTparams)

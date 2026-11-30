@@ -62,14 +62,14 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         case NAryType(tps, _) => tps.exists(rec(_, seen))
       }
 
-      rec(tpe, Set())
+      rec(tpe, OrderedSet())
     }
 
     private val mutableClasses: Set[Identifier] = {
       val initialClasses = symbols.classes.values.filter { cd =>
         (cd.flags contains IsMutable) || // class is marked as mutable
         (cd.methods exists (fid => symbols.getFunction(fid).isSetter)) // class contains a setter
-      }.map(_.id).toSet
+      }.map(_.id).toOrderedSet
 
       inox.utils.fixpoint[Set[Identifier]] { mutableClasses =>
         mutableClasses ++
@@ -131,7 +131,7 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       * (or a field of a mutable type), directly or through a method of the class, or by passing `this`
       * to a function or to a method that may be overridden. The other fields are assumed not to, as they are
       * checked on their own. */
-    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = readsMutableState(cd, fd, Set(fd.id))
+    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = readsMutableState(cd, fd, OrderedSet(fd.id))
 
     // Recursive calls are assumed not to read mutable state, as their reads are found in the body that they call.
     private def readsMutableState(cd: ClassDef, fd: FunDef, visited: Set[Identifier]): Boolean = {

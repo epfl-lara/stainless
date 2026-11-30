@@ -52,12 +52,12 @@ class DispatchFlattening(override val s: Trees, override val t: Trees)
     /** The number of overrides of each method that call each function of the same method. */
     private lazy val parents: Map[Identifier, Int] = symbols.functions.values.toSeq.flatMap { fd =>
       exprOps.collect[Identifier] {
-        case FunctionInvocation(gid, _, _) if gid != fd.id && symbolOf(gid) == symbolOf(fd.id) => Set(gid)
-        case _ => Set.empty
+        case FunctionInvocation(gid, _, _) if gid != fd.id && symbolOf(gid) == symbolOf(fd.id) => OrderedSet(gid)
+        case _ => OrderedSet.empty
       } (fd.fullBody).toSeq
-    }.groupBy(id => id).view.mapValues(_.size).toMap.withDefaultValue(0)
+    }.orderedGroupBy(id => id).view.mapValues(_.size).toVectorMap.withDefaultValue(0)
 
-    private val flattened = scala.collection.mutable.Map[Identifier, Expr]()
+    private val flattened = scala.collection.mutable.LinkedHashMap[Identifier, Expr]()
 
     /** The body of `id` with the overrides it dispatches to inlined, where `seen` are the overrides
       * being inlined. */
@@ -81,7 +81,7 @@ class DispatchFlattening(override val s: Trees, override val t: Trees)
     })
 
     def transform(fd: FunDef): t.FunDef = {
-      val newFd = if (symbolOf(fd.id).isEmpty) fd else fd.copy(fullBody = flatten(fd.id, Set(fd.id)))
+      val newFd = if (symbolOf(fd.id).isEmpty) fd else fd.copy(fullBody = flatten(fd.id, OrderedSet(fd.id)))
       identity.transform(newFd)
     }
 

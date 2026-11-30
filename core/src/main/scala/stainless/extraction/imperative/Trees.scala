@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import scala.collection.immutable.VectorMap
+
 import inox.utils.Position
 import inox.transformers.Transformer
 import stainless.transformers.TreeTransformer
@@ -14,7 +16,7 @@ trait Trees extends oo.Trees with Definitions { self =>
   def sigmaTypeWrap(params: Seq[ValDef], to: Type): Type = params match {
     case Seq() => to
     case more =>
-      val isTrueSigma = typeOps.variablesOf(to).intersect(more.map(_.toVariable).toSet).nonEmpty
+      val isTrueSigma = typeOps.variablesOf(to).intersect(more.map(_.toVariable).toOrderedSet).nonEmpty
       if isTrueSigma then SigmaType(more, to)
       else TupleType(more.map(_.tpe) :+ to)
   }
@@ -730,7 +732,7 @@ class ExprOps(override val trees: Trees) extends oo.ExprOps(trees) { self =>
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new ImperativeFreshener().transform(expr, Map.empty[Identifier, Identifier])
+    new ImperativeFreshener().transform(expr, VectorMap.empty[Identifier, Identifier])
   }
 
 }

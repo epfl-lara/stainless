@@ -73,7 +73,7 @@ class PartialFunctions(override val s: Trees)(override val t: s.type)
                 (vd, funArgs)
             }
 
-            val subst = (vds zip funArgs).toMap
+            val subst = (vds zip funArgs).toVectorMap
             val pre = Lambda(Seq(vd), exprOps.replaceFromSymbols(subst, preOpt getOrElse BooleanLiteral(true))).setPos(fi)
             val body = Lambda(Seq(vd), exprOps.replaceFromSymbols(subst, modifiedBody)).setPos(modifiedBody)
             (pre, body)

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import scala.collection.immutable.VectorMap
+
 class ReturnElimination(override val s: Trees, override val t: Trees)
                        (using override val context: inox.Context)
   extends oo.CachingPhase
@@ -21,15 +23,15 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
     private val deconstructor = s.getDeconstructor(t)
 
     // the set of expressions containing a return expression
-    val exprHasReturn = collection.mutable.Map[Identifier, collection.mutable.Set[s.Expr]]()
+    val exprHasReturn = collection.mutable.LinkedHashMap[Identifier, collection.mutable.Set[s.Expr]]()
     // the set of local functions containing a while expression
-    val hasWhile = collection.mutable.Set.empty[Identifier]
+    val hasWhile = collection.mutable.LinkedHashSet.empty[Identifier]
 
     def addExpression(id: Identifier, e: s.Expr): Unit = {
       if (exprHasReturn.contains(id))
         exprHasReturn(id) += e
       else
-        exprHasReturn(id) = collection.mutable.Set(e)
+        exprHasReturn(id) = collection.mutable.LinkedHashSet(e)
     }
 
     class ReturnAndWhileFinder(override val trees: self.s.type) extends transformers.Traverser {
@@ -287,7 +289,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
                   topLevelPost.map {
                     case s.exprOps.Postcondition(s.Lambda(Seq(postVd), postBody)) =>
                       t.exprOps.replaceFromSymbols(
-                        Map(simpleWhileTransformer.transform(postVd) -> v),
+                        VectorMap(simpleWhileTransformer.transform(postVd) -> v),
                         simpleWhileTransformer.transform(postBody)
                       )(using t.convertToVal)
                     case s.exprOps.Postcondition(l @ s.Lambda(_, _)) =>
@@ -363,7 +365,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
               controlFlowVal.toVariable,
               (v: t.Variable) =>
                 t.exprOps.replaceFromSymbols(
-                  Map(vdChecked -> v),
+                  VectorMap(vdChecked -> v),
                   proceedOrTransform(body, currentType)
                 )(using t.convertToVal),
               body.getPos
@@ -389,7 +391,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
               controlFlowVal.toVariable,
               (v: t.Variable) =>
                 t.exprOps.replaceFromSymbols(
-                  Map(vdChecked -> v),
+                  VectorMap(vdChecked -> v),
                   proceedOrTransform(body, currentType)
                 )(using t.convertToVal),
               body.getPos
@@ -525,7 +527,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
   }
 
   override def combineSummaries(summaries: AllSummaries): ExtractionSummary = {
-    val (retFns, whileFns) = summaries.fnsSummary.foldLeft((Set.empty[Identifier], Set.empty[Identifier])) {
+    val (retFns, whileFns) = summaries.fnsSummary.foldLeft((OrderedSet.empty[Identifier], OrderedSet.empty[Identifier])) {
       case ((retAcc, whileAcc), FunctionSummary.ReturnOnlyTransformed(fid)) => (retAcc + fid, whileAcc)
       case ((retAcc, whileAcc), FunctionSummary.WhileOnlyTransformed(fid)) => (retAcc, whileAcc + fid)
       case ((retAcc, whileAcc), FunctionSummary.ReturnAndWhileTransformed(fid)) => (retAcc + fid, whileAcc + fid)
@@ -543,7 +545,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
 }
 
 object ReturnElimination extends ExtractionPipelineCreator {
-  case class SummaryData(retAffectedFns: Set[Identifier] = Set.empty, whileAffectedFns: Set[Identifier] = Set.empty) {
+  case class SummaryData(retAffectedFns: Set[Identifier] = OrderedSet.empty, whileAffectedFns: Set[Identifier] = OrderedSet.empty) {
     def ++(other: SummaryData): SummaryData = SummaryData(retAffectedFns ++ other.retAffectedFns, whileAffectedFns ++ other.whileAffectedFns)
     def hasReturnRun: Boolean = retAffectedFns.nonEmpty
     def hasWhileRun: Boolean = whileAffectedFns.nonEmpty

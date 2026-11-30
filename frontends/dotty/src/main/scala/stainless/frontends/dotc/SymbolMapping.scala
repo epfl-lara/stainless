@@ -20,13 +20,13 @@ class SymbolMapping {
   import FetchingMode._
 
   /** Mapping for class invariants: class' id -> inv's id. */
-  private val invs = MutableMap[SymbolIdentifier, SymbolIdentifier]()
+  private val invs = LinkedHashMap[SymbolIdentifier, SymbolIdentifier]()
   private val invSymbol = stainless.ast.Symbol("inv")
 
   /** Mapping from [[Symbol]] and the stainless identifier. */
-  private val s2s = MutableMap[Symbol, SymbolIdentifier]()
-  private val s2sAccessor = MutableMap[Symbol, SymbolIdentifier]()
-  private val s2sEnumType = MutableMap[Symbol, SymbolIdentifier]()
+  private val s2s = LinkedHashMap[Symbol, SymbolIdentifier]()
+  private val s2sAccessor = LinkedHashMap[Symbol, SymbolIdentifier]()
+  private val s2sEnumType = LinkedHashMap[Symbol, SymbolIdentifier]()
 
   /** Returns a mapping from used Tasty root trees to their associated file.
     *

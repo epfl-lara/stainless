@@ -39,8 +39,8 @@ trait Types extends methods.Trees { self: Trees =>
         lct.ancestors.map(ClassTypeAbs(_)), lct) {
 
       override def ancestors(using s: Symbols): Seq[ClassTypeAbs] = {
-        val subst = typeArgs.zip(tps).toMap
-        val typedMap = allAncestors.groupBy(_.id).map { case (id, cts) =>
+        val subst = typeArgs.zip(tps).toVectorMap
+        val typedMap = allAncestors.orderedGroupBy(_.id).map { case (id, cts) =>
           val tps = cts.head.typeArgs.zipWithIndex.map { case (tp, i) =>
             val preInsts = cts.map(_.tps(i))
             val insts @ (head +: tail) = preInsts.map(i => typeOps.instantiateType(i, subst)): @unchecked

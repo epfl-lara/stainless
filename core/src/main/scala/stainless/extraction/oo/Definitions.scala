@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import scala.collection.mutable.LinkedHashMap
+
 import scala.reflect._
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -24,7 +26,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
 
     def ancestors(using s: Symbols): Seq[TypedClassDef] = {
       val allAncestors = parents.flatMap(_.lookupClass).flatMap(tcd => tcd +: tcd.ancestors)
-      val typedMap = allAncestors.groupBy(_.cd).map { case (cd, tcds) =>
+      val typedMap = allAncestors.orderedGroupBy(_.cd).map { case (cd, tcds) =>
         val tps = cd.typeArgs.zipWithIndex.map { case (tp, i) =>
           val insts @ (head +: tail) = tcds.map(_.tps(i)): @unchecked
           if (tp.isCovariant) s.greatestLowerBound(insts)
@@ -76,7 +78,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     @inline def id: Identifier = cd.id
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = inox.utils.Lazy((cd.typeArgs zip tps).filter(p => p._1 != p._2).toMap)
+    private val _tpSubst = inox.utils.Lazy((cd.typeArgs zip tps).filter(p => p._1 != p._2).toVectorMap)
 
     @inline def parents: Seq[TypedClassDef] = _parents.get
     private val _parents = inox.utils.Lazy(cd.parents.flatMap {
@@ -92,8 +94,8 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     private val _children = inox.utils.Lazy(cd.children.flatMap { cd =>
       val pct = cd.parents.find(_.id == id).get
       symbols.unify(pct, ClassType(id, tps), cd.typeArgs ++ tps.flatMap(typeOps.typeParamsOf)).map { tpSubst =>
-        val bound = tpSubst.map(_._1).toSet
-        val fullSubst = tpSubst.toMap ++ cd.typeArgs.filterNot(bound).map(tp => tp -> tp.bounds)
+        val bound = tpSubst.map(_._1).toOrderedSet
+        val fullSubst = tpSubst.toVectorMap ++ cd.typeArgs.filterNot(bound).map(tp => tp -> tp.bounds)
         typeOps.instantiateType(ClassType(cd.id, cd.typeArgs), fullSubst).asInstanceOf[ClassType].tcd
       }
     })
@@ -162,7 +164,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
 
     def bounds(using Symbols): TypeBounds = {
       val tpSubst = td.tparams.map(_.tp) zip tps
-      typeOps.instantiateType(td.bounds, tpSubst.toMap) match {
+      typeOps.instantiateType(td.bounds, tpSubst.toVectorMap) match {
         case tb: TypeBounds => tb
         case _ => sys.error("cannot happen")
       }
@@ -174,7 +176,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def resolve(using Symbols): Type = {
       require(!isAbstract)
       val tpSubst = td.tparams.map(_.tp) zip tps
-      typeOps.instantiateType(td.rhs, tpSubst.toMap)
+      typeOps.instantiateType(td.rhs, tpSubst.toVectorMap)
     }
   }
 
@@ -206,23 +208,23 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     private lazy val childrenMap: Map[Identifier, Seq[ClassDef]] =
       classes.values.toSeq.sortBy(_.id)
         .flatMap(cd => cd.parents.map(_.id).distinct.map(_ -> cd))
-        .groupMap(_._1)(_._2)
+        .orderedGroupMap(_._1)(_._2)
 
     private[oo] def childrenOf(id: Identifier): Seq[ClassDef] = childrenMap.getOrElse(id, Seq.empty)
 
-    private val descendantsCache = new scala.collection.concurrent.TrieMap[Identifier, Seq[ClassDef]]
+    private val descendantsCache = new scala.collection.concurrent.TrieMap[Identifier, Seq[ClassDef]]  // scalafix:ok NoHashCollections; lookups only
 
     private[oo] def descendantsOf(id: Identifier): Seq[ClassDef] =
       descendantsCache.getOrElseUpdate(id, childrenOf(id).flatMap(cd => cd +: descendantsOf(cd.id)).distinct)
 
     // The frontend and the extraction caches ask for the dependencies of every function, which would
     // otherwise recompute a transitive closure each time
-    private val dependenciesCache = new scala.collection.concurrent.TrieMap[Identifier, Set[Identifier]]
+    private val dependenciesCache = new scala.collection.concurrent.TrieMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
 
     override def dependencies(from: Identifier): Set[Identifier] =
       dependenciesCache.getOrElseUpdate(from, super.dependencies(from))
 
-    private val typedClassCache: MutableMap[(Identifier, Seq[Type]), Option[TypedClassDef]] = MutableMap.empty
+    private val typedClassCache: MutableMap[(Identifier, Seq[Type]), Option[TypedClassDef]] = LinkedHashMap.empty
     def lookupClass(id: Identifier): Option[ClassDef] = classes.get(id)
     def lookupClass(id: Identifier, tps: Seq[Type]): Option[TypedClassDef] = {
       typedClassCache.getOrElse(id -> tps, {
@@ -237,7 +239,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def getClass(id: Identifier, tps: Seq[Type]): TypedClassDef =
       lookupClass(id, tps).getOrElse(throw ClassLookupException(id))
 
-    private val appliedTypeDefCache: MutableMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]] = MutableMap.empty
+    private val appliedTypeDefCache: MutableMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]] = LinkedHashMap.empty
 
     def lookupTypeDef(id: Identifier): Option[TypeDef] = typeDefs.get(id)
     def lookupTypeDef(id: Identifier, tps: Seq[Type]): Option[AppliedTypeDef] = {
@@ -298,7 +300,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
         )
       }
 
-      cd.fields.groupBy(_.id).find(_._2.size > 1).foreach { case (id, vds) =>
+      cd.fields.orderedGroupBy(_.id).find(_._2.size > 1).foreach { case (id, vds) =>
         throw NotWellFormedException(cd,
           Some(s"there are at least two fields with the same id ($id) in ${cd.id} (${vds.mkString(",")}).")
         )

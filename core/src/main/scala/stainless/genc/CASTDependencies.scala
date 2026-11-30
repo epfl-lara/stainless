@@ -154,7 +154,7 @@ class CASTTraverser(using ctx: inox.Context) {
 object CASTDependencies {
 
   def headerDependencies(prog: Prog)(using inox.Context): Set[Type] = {
-    var res = scala.collection.mutable.Set[Type]()
+    var res = scala.collection.mutable.LinkedHashSet[Type]()
 
     object typeCollector extends CASTTraverser {
       override def traverse(t: Tree) = t match {
@@ -177,7 +177,7 @@ object CASTDependencies {
     for (tpe <- prog.typeDefs.filter(_.isExported)) typeCollector.traverse(tpe)
     for (tpe <- prog.types.filter(_.isExported)) typeCollector.traverse(tpe)
 
-    res.toSet
+    res.toOrderedSet
   }
 
 }

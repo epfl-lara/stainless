@@ -131,8 +131,8 @@ trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
     val subPatterns: Seq[Pattern]
     val binder: Option[ValDef]
 
-    private def subBinders = subPatterns.flatMap(_.binders).toSet
-    def binders: Set[ValDef] = subBinders ++ binder.toSet
+    private def subBinders = subPatterns.flatMap(_.binders).toOrderedSet
+    def binders: Set[ValDef] = subBinders ++ binder.toOrderedSet
   }
 
   /** Pattern encoding `case _ => `, or `case binder => ` if [[binder]] is present */
@@ -185,7 +185,7 @@ trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
     // The result type may depend on the parameters, such as the receiver of a lifted method
     val returnType = unapplied match {
       case FunctionInvocation(_, _, args) if args.size == unapp.params.size =>
-        typeOps.replaceFromSymbols((unapp.params zip args).toMap, unapp.returnType)
+        typeOps.replaceFromSymbols((unapp.params zip args).toVectorMap, unapp.returnType)
       case _ => unapp.returnType
     }
     val tpMap = s.instantiation(fd.params.head.tpe, returnType.stripToplevelRefinement)
@@ -218,7 +218,7 @@ trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
       val unapp = getFunction
       // The result type may depend on the receivers, such as the instance of a lifted method
       val returnType =
-        if (recs.size == unapp.params.size - 1) typeOps.replaceFromSymbols((unapp.params.init zip recs).toMap, unapp.returnType)
+        if (recs.size == unapp.params.size - 1) typeOps.replaceFromSymbols((unapp.params.init zip recs).toVectorMap, unapp.returnType)
         else unapp.returnType
       unwrapTupleType(s.unapplyAccessorResultType(getGet, returnType).get, subPatterns.size)
     }

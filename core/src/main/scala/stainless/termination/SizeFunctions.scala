@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import scala.collection.mutable.{Map => MutableMap, ListBuffer}
 
 class SizeFunctions(val trees: Trees) {
@@ -14,9 +17,9 @@ class SizeFunctions(val trees: Trees) {
   def getFunctions(symbols: Symbols) = synchronized {
     val sortIds = symbols.sorts.values.map { sort =>
       fullSizeFun(sort)(using symbols).id
-    }.toSet
+    }.toOrderedSet
 
-    val fullSizeIds = fullCache.values.toSet
+    val fullSizeIds = fullCache.values.toOrderedSet
 
     val (fullSize, rest) = functions.partition(fd => fullSizeIds.contains(fd.id))
     val (inSyms, outSyms) = fullSize.partition(fd => sortIds.contains(fd.id))
@@ -51,7 +54,7 @@ class SizeFunctions(val trees: Trees) {
    * def bvAbs(x: BV): BV = if (x >= 0) -x else x
    */
 
-  private val bvCache: MutableMap[BVType, FunDef] = MutableMap.empty
+  private val bvCache: MutableMap[BVType, FunDef] = LinkedHashMap.empty
 
   def bvAbs(tpe: BVType)(using Symbols): FunDef = synchronized {
     val zero = BVLiteral(tpe.signed, 0, tpe.size)
@@ -71,7 +74,7 @@ class SizeFunctions(val trees: Trees) {
     })
   }
 
-  private val bv2IntegerCache: MutableMap[BVType, FunDef] = MutableMap.empty
+  private val bv2IntegerCache: MutableMap[BVType, FunDef] = LinkedHashMap.empty
 
   /* Absolute value for bitvector type into mathematical integers
    *
@@ -148,7 +151,7 @@ class SizeFunctions(val trees: Trees) {
     )
   }
 
-  private val fullCache: MutableMap[ADTSort, Identifier] = MutableMap.empty
+  private val fullCache: MutableMap[ADTSort, Identifier] = LinkedHashMap.empty
 
   def fullSizeId(sort: ADTSort): Identifier = synchronized {
     fullCache.getOrElseUpdate(sort, FreshIdentifier(s"${sort.id.name}PrimitiveSize"))
@@ -167,7 +170,7 @@ class SizeFunctions(val trees: Trees) {
       IntegerType(),
       Ensuring(MatchExpr(v, sort.typed(tparams).constructors.map { cons =>
         // Field types may refer to the previous fields
-        val arguments = cons.fields.foldLeft((Map.empty[ValDef, Expr], List.empty[ValDef])) {
+        val arguments = cons.fields.foldLeft((VectorMap.empty[ValDef, Expr], List.empty[ValDef])) {
           case ((subst, acc), vd) =>
             val nvd = vd.freshen.copy(tpe = typeOps.replaceFromSymbols(subst, vd.tpe))
             (subst + (vd -> nvd.toVariable), acc :+ nvd)

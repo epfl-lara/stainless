@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import scala.collection.mutable.LinkedHashMap
+
 import scala.collection.mutable.{Map => MutableMap}
 
 class LoopProcessor(override val checker: ProcessingPipeline)
@@ -45,7 +47,7 @@ class LoopProcessor(override val checker: ProcessingPipeline)
     val chains : Set[Chain] = problem.funSet.flatMap(fd => getChains(fd)._2)
 
     reporter.debug("- Searching for loops")
-    val nonTerminating: MutableMap[FunDef, Result] = MutableMap.empty
+    val nonTerminating: MutableMap[FunDef, Result] = LinkedHashMap.empty
 
     (0 to depth).foldLeft(chains) { (cs, index) =>
       reporter.debug("-+> Iteration #" + index)

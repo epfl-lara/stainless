@@ -30,7 +30,7 @@ class FieldAccessors(override val s: Trees, override val t: oo.Trees)
       case FunctionInvocation(id, tps, args) if isConcreteAccessor(symbols.getFunction(id)) =>
         val tfd = symbols.getFunction(id, tps)
         transform(s.exprOps.freshenLocals(
-          s.exprOps.replaceFromSymbols((tfd.params zip args).toMap, tfd.fullBody))).setPos(e)
+          s.exprOps.replaceFromSymbols((tfd.params zip args).toVectorMap, tfd.fullBody))).setPos(e)
       case other => super.transform(other)
     }
 

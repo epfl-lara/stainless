@@ -2,6 +2,8 @@
 
 package stainless
 
+import scala.collection.immutable.VectorMap
+
 import utils.JsonUtils
 import java.io.File
 
@@ -27,7 +29,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     override def toString: String = "Equivalence checking"
   }
 
-  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked - inox.solvers.optStringsBMP ++ Map(
+  override protected def getOptions: Map[inox.OptionDef[?], Description] = super.getOptions - inox.solvers.optAssumeChecked - inox.solvers.optStringsBMP ++ VectorMap(
     optVersion -> Description(General, "Display the version number"),
     optConfigFile -> Description(General, "Path to configuration file, set to false to disable (default: stainless.conf or .stainless.conf)"),
     optFunctions -> Description(General, "Only consider functions f1,f2,..."),
@@ -104,7 +106,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
   override protected def getCategories: Seq[Category] = Pipelines +: super.getCategories.filterNot(_ == Pipelines)
 
-  override protected def getDebugSections: Set[inox.DebugSection] = super.getDebugSections ++ Set(
+  override protected def getDebugSections: Set[inox.DebugSection] = super.getDebugSections ++ OrderedSet(
     evaluators.DebugSectionEvaluator,
     verification.DebugSectionVerification,
     verification.DebugSectionFullVC,
@@ -180,7 +182,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
     // Override config options with command-line options
     val options = (cmdOptions ++ configOptions)
-      .groupBy(_.optionDef.name)
+      .orderedGroupBy(_.optionDef.name)
       .view.mapValues(_.head)
       .values
       .toSeq
@@ -257,7 +259,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
       val watchMode = isWatchModeOn
       if (watchMode) {
-        val files: Set[File] = compiler.sources.toSet map {
+        val files: Set[File] = compiler.sources.toOrderedSet map {
           (file: String) => new File(file).getAbsoluteFile
         }
         val watcher = new utils.FileWatcher(ctx, files, action = () => watchRunCycle())

@@ -6,7 +6,7 @@ import inox.utils.InterruptManager
 
 object Context {
   def empty = {
-    val reporter = new stainless.DefaultReporter(Set())
+    val reporter = new stainless.DefaultReporter(OrderedSet())
     inox.Context(reporter, new InterruptManager(reporter))
   }
 

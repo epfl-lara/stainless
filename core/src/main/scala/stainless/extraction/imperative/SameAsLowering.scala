@@ -58,9 +58,9 @@ trait SameAsLowering extends ExtractionPipeline {
     */
   private def checkReferenceCalls(fd: FunDef)(using symbols: s.Symbols): Unit = {
     lazy val localFlags: Map[Identifier, Seq[Flag]] = exprOps.collect[(Identifier, Seq[Flag])] {
-      case LetRec(lfds, _) => lfds.map(lfd => lfd.id -> lfd.flags).toSet
-      case _ => Set.empty
-    }(fd.fullBody).toMap
+      case LetRec(lfds, _) => lfds.map(lfd => lfd.id -> lfd.flags).toOrderedSet
+      case _ => OrderedSet.empty
+    }(fd.fullBody).toVectorMap
 
     exprOps.preTraversal {
       case sa @ SameAs(call) =>
@@ -94,7 +94,7 @@ trait SameAsLowering extends ExtractionPipeline {
 
   /** Wraps every occurrence of the given parameters in `e` with `old(...)`, leaving existing `old`s untouched. */
   private def inPreState(params: Seq[ValDef], e: Expr): Expr = {
-    val ids = params.map(_.id).toSet
+    val ids = params.map(_.id).toOrderedSet
     object ToPreState extends ConcreteStainlessSelfTreeTransformer {
       override def transform(e: Expr): Expr = e match {
         case o: Old => o

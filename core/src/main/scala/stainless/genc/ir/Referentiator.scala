@@ -4,6 +4,9 @@ package stainless
 package genc
 package ir
 
+import scala.collection.mutable.LinkedHashSet
+import scala.collection.immutable.VectorMap
+
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
 import Operators._
@@ -48,15 +51,15 @@ final class Referentiator(val ctx: inox.Context) extends Transformer(LIR, RIR) {
     def +(mapping: (ValDef, to.ValDef)) = copy(vds = vds + mapping)
 
     def withParams(mapping: Map[ValDef, to.ValDef]): Env = {
-      val refs = mapping.values.toSet filter { _.isReference }
+      val refs = mapping.values.toOrderedSet filter { _.isReference }
       copy(vds = vds ++ mapping, mutableParams = refs)
     }
   }
 
-  val Ø = Env(Map.empty, Set.empty, false)
+  val Ø = Env(VectorMap.empty, OrderedSet.empty, false)
 
   // Registry of ValDef declared using Decl and which are references.
-  private val knownDeclRef = MutableSet[to.ValDef]()
+  private val knownDeclRef = LinkedHashSet[to.ValDef]()
 
   private def isKnownDeclRef(vd: ValDef)(using env: Env) = {
     val to = env.vds(vd)
@@ -105,7 +108,7 @@ final class Referentiator(val ctx: inox.Context) extends Transformer(LIR, RIR) {
     }
 
     // Build the new environment: from CIR to RIR
-    val newEnv = env.withParams(((fd.ctx ++ fd.params) zip (ctx ++ params)).toMap)
+    val newEnv = env.withParams(((fd.ctx ++ fd.params) zip (ctx ++ params)).toVectorMap)
 
     // Handle recursive functions
     val newer = to.FunDef(id, returnType, ctx, params, null, fd.isExported, fd.isPure)

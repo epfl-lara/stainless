@@ -42,7 +42,7 @@ trait CoqVerificationChecker { self =>
     val vcs: Seq[VC] = pCoq map { case(fun, _, _) =>
       VC(getFunction(fun).fullBody, fun, VCKind.CoqMethod, true).setPos(symbols.getFunction(fun))
     }
-    val initMap: Map[VC, VCResult] = vcs.map(vc => vc -> unknownResult).toMap
+    val initMap: Map[VC, VCResult] = vcs.map(vc => vc -> unknownResult).toVectorMap
 
     val res: Map[VC, VCResult] = pCoq.zip(vcs).map {case(((fun, file, commands)), vc) => {
       val fName : String = CoqIO.makeFilename(file)
@@ -77,7 +77,7 @@ trait CoqVerificationChecker { self =>
       }
 
       vc -> VCResult(vcres, None, Some(time), None)
-    }}.toMap
+    }}.toVectorMap
     initMap ++ res
   }
 }

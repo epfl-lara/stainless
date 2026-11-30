@@ -4,6 +4,9 @@ package stainless
 package genc
 package ir
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+
 import IRs.{ NIR, LIR }
 
 import collection.mutable.{ Map => MutableMap, Set => MutableSet }
@@ -18,11 +21,11 @@ final class ClassLifter(val ctx: inox.Context) extends Transformer(NIR, LIR) {
   private val lift = true
 
   // We use a global database to ease the recursion. This works because ValDef's are unique.
-  private val valDB = MutableMap[ValDef, (to.ValDef, to.ClassType)]() // known runtime class type for values
-  private val arrayDB = MutableMap[ValDef, (to.ValDef, to.ClassType)]() // idem but for array elements
+  private val valDB = LinkedHashMap[ValDef, (to.ValDef, to.ClassType)]() // known runtime class type for values
+  private val arrayDB = LinkedHashMap[ValDef, (to.ValDef, to.ClassType)]() // idem but for array elements
 
-  private val fieldValDB = MutableMap[(to.ClassDef, Id), to.ClassType]() // idem for class field type
-  private val fieldArrayDB = MutableMap[(to.ClassDef, Id), to.ClassType]() // idem for the elements of class fields that are arrays
+  private val fieldValDB = LinkedHashMap[(to.ClassDef, Id), to.ClassType]() // idem for class field type
+  private val fieldArrayDB = LinkedHashMap[(to.ClassDef, Id), to.ClassType]() // idem for the elements of class fields that are arrays
 
   private def isKnownValField(cd: to.ClassDef, fieldId: to.Id): Boolean = fieldValDB contains (cd -> fieldId)
   private def isKnownArrayField(cd: to.ClassDef, fieldId: to.Id): Boolean = fieldArrayDB contains (cd -> fieldId)
@@ -49,8 +52,8 @@ final class ClassLifter(val ctx: inox.Context) extends Transformer(NIR, LIR) {
     val id = cd0.id
     val isAbstract = cd0.isAbstract
 
-    val valFieldsToRegister = MutableSet[(Id, to.ClassType)]()
-    val arrayFieldsToRegister = MutableSet[(Id, to.ClassType)]() // for the element of the arrays
+    val valFieldsToRegister = LinkedHashSet[(Id, to.ClassType)]()
+    val arrayFieldsToRegister = LinkedHashSet[(Id, to.ClassType)]() // for the element of the arrays
 
     val fields = cd0.fields map { case (vd0, modes) => // This is similar to lift(ValDef) but here we need to defer the registration
       val vd = rec(vd0)(using lift)

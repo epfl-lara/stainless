@@ -65,6 +65,12 @@ package object stainless {
   type Identifier = inox.Identifier
   val FreshIdentifier = inox.FreshIdentifier
 
+  /** The sets that iterate in insertion order and the operations that build them and ordered maps,
+    * which Stainless uses instead of hash sets and maps (see [[inox.utils.OrderedSet]]). */
+  type OrderedSet[A] = inox.OrderedSet[A]
+  val OrderedSet = inox.OrderedSet
+  export inox.utils.OrderedCollections.*
+
   extension (id: Identifier) {
     def fullName: String = id match {
       case ast.SymbolIdentifier(name) => name
