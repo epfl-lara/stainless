@@ -39,3 +39,17 @@ object NoEqOk:
 
   case class Child[T](x: T) extends Parent[T]:
     def same(y: T): Boolean = x == y
+
+  // Floats are compared with a direct `==` or with `equiv`; a class with float fields is fine if it is not compared
+  def direct(x: Double, y: Double): Boolean = x == y
+
+  def equivalent(x: Double, y: Double): Boolean = x.equiv(y)
+
+  def bits(x: Double): Long = java.lang.Double.doubleToLongBits(x)
+
+  case class Point(x: Double, y: Double)
+
+  def norm(p: Point): Double = p.x * p.x + p.y * p.y
+
+  // A `@noeq` type parameter can be instantiated with a float type
+  def firstDouble(): Double = first[Double](1.0, 2.0)

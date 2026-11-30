@@ -52,6 +52,18 @@ import inox.utils.{NoPosition, Position}
  *  exempt, as its structural equality compares the identities, and so are the
  *  comparisons that this phase generates to test outer instances.
  *
+ *  `Float` and `Double` are treated like `Any` as well
+ *  (https://github.com/epfl-lara/stainless/issues/2002). A `==` between two
+ *  floats is extracted as `FPEquals`, the IEEE comparison, but every other
+ *  equality that reaches a float is a structural one, for which NaN equals NaN
+ *  and `0.0` differs from `-0.0`. On the JVM, such an equality compares boxed
+ *  floats: `0.0` equals `-0.0`, and a boxed NaN equals itself but no other
+ *  boxed NaN, so the result is not even a function of the values. A float
+ *  literal pattern is rejected too: the JVM matches it with the IEEE
+ *  comparison, while the pattern is structural for Stainless. An `Equals`
+ *  between two floats is left alone: the frontend only produces it for `equiv`
+ *  and for its own encodings, where the structural comparison is intended.
+ *
  *  This mirrors how `@mutable` lets a type parameter be instantiated with
  *  mutable types, and as `Any` is also a mutable type for Stainless, a type
  *  parameter needs both annotations to be instantiated with `Any`. Wildcard
@@ -65,15 +77,15 @@ import inox.utils.{NoPosition, Position}
  *  one.
  *
  *  Implementation: `reach` lists the leaf types that structural equality on a
- *  type visits, and `unsafe` describes the first of them that is `Any`, a class
- *  compared by reference or a `@noeq` type parameter or member, if any. The
- *  traverser applies `unsafe` to the type of each `==` and literal pattern
- *  (`comparedType`, the least upper bound with pairwise type arguments), to the
- *  element and key types of collections, and to the arguments passed for
- *  equality type parameters at each call (`instantiation`) and in each class
- *  type (`occurrence`). `checkMembers` finds the definitions of the abstract
- *  type members in the signatures of overriding methods, and `checkOverrides`
- *  compares the annotations of overriding methods.
+ *  type visits, and `unsafe` describes the first of them that is `Any`, a float
+ *  type, a class compared by reference or a `@noeq` type parameter or member,
+ *  if any. The traverser applies `unsafe` to the type of each `==` and literal
+ *  pattern (`comparedType`, the least upper bound with pairwise type
+ *  arguments), to the element and key types of collections, and to the
+ *  arguments passed for equality type parameters at each call (`instantiation`)
+ *  and in each class type (`occurrence`). `checkMembers` finds the definitions
+ *  of the abstract type members in the signatures of overriding methods, and
+ *  `checkOverrides` compares the annotations of overriding methods.
  *
  *  @see
  *    https://github.com/epfl-lara/stainless/issues/1821
@@ -239,13 +251,18 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
 
     /** Why `==` on values of type `tpe` is not supported, if it is not: the
-     *  first `Any`, class compared by reference, `@noeq` type parameter or
-     *  `@noeq` type member reached.
+     *  first `Any`, float type, class compared by reference, `@noeq` type
+     *  parameter or `@noeq` type member reached.
      */
     private def unsafe(tpe: Type): Option[String] = reach(tpe).view.flatMap {
       case (AnyType(), where) =>
         Some(where.fold("equality on `Any` is not supported")(w =>
           s"$w may be of type `Any`, and equality on `Any` is not supported"
+        ))
+      case (fp: FPType, where) =>
+        val name = s"`${fp.asString}`"
+        Some(where.fold(s"$name values can only be compared by a `==` between two $name values")(w =>
+          s"$w is of type $name, and $name values can only be compared by a `==` between two $name values"
         ))
       case (ct: ClassType, where) =>
         val name = s"`${ct.id.name}`"
@@ -349,7 +366,9 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     private def equality(lhs: Expr, rhs: Expr, site: Expr): Unit =
       val (lt, rt) = (lhs.getType, rhs.getType)
       val lub = comparedType(lt, rt)
-      if lub != Untyped then
+      // An `Equals` between two floats is the structural comparison of `equiv` or of an encoding of the
+      // frontend: a `==` between two floats is an `FPEquals`
+      if lub != Untyped && !lub.isInstanceOf[FPType] then
         unsafe(lub).foreach { why =>
           val types = if lt == rt then s"values of type `${lt.asString}`"
           else s"values of type `${lt.asString}` and `${rt.asString}`"

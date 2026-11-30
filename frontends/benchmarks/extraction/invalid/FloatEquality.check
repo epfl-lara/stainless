@@ -1,0 +1,57 @@
+[ Error  ] FloatEquality.scala:12:5: Cannot match a value of type `Double` against the literal `0.0` of type `Double`: `Double` values can only be compared by a `==` between two `Double` values
+               case 0.0 => true
+               ^^^^^^^^^^^^^^^^
+[ Error  ] FloatEquality.scala:17:64: Cannot call `same` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `same` is not annotated `@noeq`
+             def nanGeneric(d: Double): Unit = { require(d.isNaN); assert(same(d, d)) }
+                                                                          ^^^^^^^^^^
+[ Error  ] FloatEquality.scala:18:61: Cannot call `self` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `self` is not annotated `@noeq`
+             def nanSelf(d: Double): Unit = { require(d.isNaN); assert(self(d) == same(d, d)) }
+                                                                       ^^^^^^^
+[ Error  ] FloatEquality.scala:18:72: Cannot call `same` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `same` is not annotated `@noeq`
+             def nanSelf(d: Double): Unit = { require(d.isNaN); assert(self(d) == same(d, d)) }
+                                                                                  ^^^^^^^^^^
+[ Error  ] FloatEquality.scala:19:62: Cannot call `twice` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `twice` is not annotated `@noeq`
+             def nanTwice(d: Double): Unit = { require(d.isNaN); assert(twice(d) == same(d, d)) }
+                                                                        ^^^^^^^^
+[ Error  ] FloatEquality.scala:19:74: Cannot call `same` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `same` is not annotated `@noeq`
+             def nanTwice(d: Double): Unit = { require(d.isNaN); assert(twice(d) == same(d, d)) }
+                                                                                    ^^^^^^^^^^
+[ Error  ] FloatEquality.scala:20:66: Cannot compare values of type `P` with `==`: the field `d` of `P` is of type `Double`, and `Double` values can only be compared by a `==` between two `Double` values
+             def nanCaseClass(d: Double): Unit = { require(d.isNaN); assert(P(d) == P(d)) }
+                                                                            ^^^^^^^^^^^^
+[ Error  ] FloatEquality.scala:21:61: Cannot use the type `Nil[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Nil` is not annotated `@noeq`
+             def nanList(d: Double): Unit = { require(d.isNaN); assert(List(d).contains(d)) }
+                                                                       ^^^^^^^
+[ Error  ] FloatEquality.scala:21:66: Cannot use the type `Cons[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Cons` is not annotated `@noeq`
+             def nanList(d: Double): Unit = { require(d.isNaN); assert(List(d).contains(d)) }
+                                                                            ^
+[ Error  ] FloatEquality.scala:22:60: Cannot use a `Set` with elements of type `Double`: elements are compared with `==`, and `Double` values can only be compared by a `==` between two `Double` values
+             def nanSet(d: Double): Unit = { require(d.isNaN); assert(Set(d).contains(d)) }
+                                                                      ^^^^^^
+[ Error  ] FloatEquality.scala:25:39: Cannot call `same` with the type argument `Double`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `same` is not annotated `@noeq`
+             def zeroGeneric(): Unit = { assert(!same(0.0, -0.0)) }
+                                                 ^^^^^^^^^^^^^^^
+[ Error  ] FloatEquality.scala:26:37: Cannot compare values of type `Some[Double]` with `==`: the field `v` of `Some[Double]` is of type `Double`, and `Double` values can only be compared by a `==` between two `Double` values
+             def zeroOption(): Unit = { assert(Some(0.0) != Some(-0.0)) }
+                                               ^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] FloatEquality.scala:26:37: Cannot use the type `Some[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Some` is not annotated `@noeq`
+             def zeroOption(): Unit = { assert(Some(0.0) != Some(-0.0)) }
+                                               ^^^^^^^^^
+[ Error  ] FloatEquality.scala:26:50: Cannot use the type `Some[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Some` is not annotated `@noeq`
+             def zeroOption(): Unit = { assert(Some(0.0) != Some(-0.0)) }
+                                                            ^^^^^^^^^^
+[ Error  ] FloatEquality.scala:27:36: Cannot compare values of type `(Double, Int)` with `==`: the component 1 of `(Double, Int)` is of type `Double`, and `Double` values can only be compared by a `==` between two `Double` values
+             def zeroTuple(): Unit = { assert((0.0, 1) != (-0.0, 1)) }
+                                              ^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] FloatEquality.scala:28:36: Cannot use the type `Nil[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Nil` is not annotated `@noeq`
+             def zeroList(): Unit = { assert(!List(0.0).contains(-0.0)) }
+                                              ^^^^^^^^^
+[ Error  ] FloatEquality.scala:28:41: Cannot use the type `Cons[Double]`: `Double` values can only be compared by a `==` between two `Double` values, and the type parameter `T` of `Cons` is not annotated `@noeq`
+             def zeroList(): Unit = { assert(!List(0.0).contains(-0.0)) }
+                                                   ^^^
+[ Error  ] FloatEquality.scala:29:35: Cannot use a `Set` with elements of type `Double`: elements are compared with `==`, and `Double` values can only be compared by a `==` between two `Double` values
+             def zeroSet(): Unit = { assert(!Set(0.0).contains(-0.0)) }
+                                             ^^^^^^^^
+[ Error  ] FloatEquality.scala:30:35: Cannot use a `Map` with keys of type `Double`: keys are compared with `==`, and `Double` values can only be compared by a `==` between two `Double` values
+             def zeroMap(): Unit = { assert(!Map(0.0 -> 1).contains(-0.0)) }
+                                             ^^^^^^^^^^^^^

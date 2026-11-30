@@ -95,3 +95,28 @@ on the JVM), such a class is treated like ``Any`` in the rules above,
 and a class cannot override ``equals``. A class with member classes is
 exempt: Stainless gives its instances an identity, which ``==`` compares
 too.
+
+``Float`` and ``Double`` are treated like ``Any`` in the rules above as
+well. A ``==`` between two floats is the IEEE comparison, on the JVM and
+for Stainless. But a float that is passed for a type parameter, stored
+in a collection or held by a compared class or tuple is boxed on the
+JVM, and boxed floats compare differently: ``0.0`` equals ``-0.0``, and
+a boxed NaN equals itself but no other boxed NaN, so the result does not
+only depend on the values. Stainless does not model this:
+
+.. code-block:: scala
+
+  def same[T](x: T, y: T): Boolean = x == y
+
+  case class P(d: Double)
+
+  def test(d: Double) =
+    d == d                 // ok: false if d is NaN
+    same(d, d)             // rejected: T is an equality type
+    P(d) == P(d)           // rejected: compares the field d
+    List(d).contains(d)    // rejected: List[Double]
+    d match { case 0.0 => true; case _ => false } // rejected: use `d == 0.0`
+
+A float can still be passed for a ``@noeq`` type parameter, and the
+``equiv`` method compares two floats structurally (NaN is equivalent to
+itself, and ``0.0`` is not equivalent to ``-0.0``).
