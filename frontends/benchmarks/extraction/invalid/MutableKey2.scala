@@ -6,6 +6,6 @@ object MutableKey2 {
 
   case class Box(var value: Int)
 
-  def test(map: MutableMap[Box, BigInt]): Unit = ()
+  def test(map: MutableListMap[Box, BigInt]): Unit = ()
 
 }

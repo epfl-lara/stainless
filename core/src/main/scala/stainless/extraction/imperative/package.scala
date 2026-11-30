@@ -143,7 +143,7 @@ package object imperative {
     def conditionOutOfScope(tree: inox.ast.Trees#Tree) = apply(tree, conditionOutOfScopeMessage)
 
     private val keyOutOfScopeMessage =
-      "this mutation affects an alias stored in a collection under an index or key that is no longer in scope here, " +
+      "this mutation affects an alias stored in a collection under an index that is no longer in scope here, " +
       "so AssignmentRewrite cannot refresh it"
 
     def keyOutOfScope(tree: inox.ast.Trees#Tree) = apply(tree, keyOutOfScopeMessage)

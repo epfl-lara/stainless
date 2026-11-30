@@ -1,10 +1,12 @@
 import stainless.lang._
+import stainless.collection._
 
 object ImmutableValues {
-  def f(m: MutableMap[BigInt, BigInt]): Unit = {
+  def f(m: MutableListMap[BigInt, BigInt]): Unit = {
+    require(m.contains(0))
     val x = m(0)
     m(0) = x
-    val c = m.updated(0, 1)
+    val c = MutableListMap(m.underlying + (BigInt(0), BigInt(1)))
 
     m(0) = 7
 

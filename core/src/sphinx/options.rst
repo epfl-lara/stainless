@@ -455,7 +455,6 @@ may contain:
    stainless/lang/Real.scala
    stainless/lang/Either.scala
    stainless/lang/Set.scala
-   stainless/lang/MutableMap.scala
    stainless/lang/package.scala
    stainless/lang/Bag.scala
    stainless/lang/Map.scala

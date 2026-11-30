@@ -101,7 +101,6 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     case TypeBounds(NothingType(), AnyType(), flags) => flags contains IsMutable
     case any: AnyType => true
     case arr: ArrayType => true
-    case map: MutableMapType => true
     case ft: FunctionType => false
     case pt: PiType => false
     // The base type of a RefinementType is hidden inside its ValDef, so the

@@ -31,7 +31,6 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
         case TypeBounds(NothingType(), AnyType(), flags) => flags contains IsMutable
         case any: AnyType => true
         case arr: ArrayType => true
-        case map: MutableMapType => true
         case ta: TypeApply if ta.isAbstract => ta.getTypeDef.flags contains IsMutable
         case ta: TypeApply => rec(ta.getType, seen)
         case UnknownType(isPure) => !isPure

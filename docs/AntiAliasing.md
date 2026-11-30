@@ -15,7 +15,7 @@ EffectElaboration → AntiAliasing → ReturnElimination
 
 `AntiAliasing` is the heart of the imperative-to-functional translation. Its
 job is to take a program that uses mutable objects (classes with `var` fields,
-`Array[_]`, `MutableMap[_,_]`, etc.) and rewrite it into a purely functional
+`Array[_]`, etc.) and rewrite it into a purely functional
 program *equivalent under the assumption that no two live names refer to the
 same mutable cell*. Everything downstream (`ReturnElimination`,
 `ImperativeCodeElimination`, etc.) assumes the program is alias-free.
@@ -38,7 +38,7 @@ sharing:
 
 - An immutable type behaves as a pure value; copying it is free.
 - A mutable type (= contains a `var` field reachable through its fields, or is
-  `Array`, `MutableMap`, `AnyType`, etc. — see
+  `Array`, `AnyType`, etc. — see
   `SymbolOps.scala:88` `isMutableType`) is treated as if held by *one* name at
   a time. Multiple live names may *look at* the same object only through
   paths that the analyser can statically track. Anything the analyser cannot
@@ -49,7 +49,7 @@ defined in `EffectsAnalyzer.scala`:
 
 - `Accessor` — a single field/index step:
   `ADTFieldAccessor`, `ClassFieldAccessor`, `TupleFieldAccessor`,
-  `ArrayAccessor(idx)`, `MutableMapAccessor(idx)`, `UnknownArrayAccessor`.
+  `ArrayAccessor(idx)`, `UnknownArrayAccessor`.
 - `Path` — a sequence of accessors; supports `maybePrefixOf` /
   `definitelyPrefixOf` for aliasing reasoning.
 - `Target(receiver: Variable, condition: Option[Expr], path: Path)` —
@@ -157,7 +157,7 @@ example; it is the most useful reading in the file.
   (line 129) — a `var` is never allowed to hold a mutable object, only an
   immutable one. The transformation only sees `LetVar` of immutable type
   here.
-- `FieldAssignment`, `ArrayUpdate`, `MutableMapUpdate`: become assignments to
+- `FieldAssignment`, `ArrayUpdate`: become assignments to
   the *primary targets* obtained via `getDirectTargetsDealiased`, plus
   alias-refresh assignments (`updatedTargetsAndAliases`, line 645).
 - `Swap` / `CellSwap`: rewritten to a temporary plus two updates on the two
@@ -370,8 +370,7 @@ cannot be computed).
    Instantiating a type parameter that is *not* declared `@mutable` with a
    mutable type is rejected (`EffectsChecker.scala:52–69`). Likewise:
    - `Set[T]` and `Bag[T]` with mutable `T`;
-   - `Map[K, _]` and `MutableMap[K, _]` with mutable `K`;
-   - `MutableMap[_, V]` with mutable `V` for `updated`/`duplicate`.
+   - `Map[K, _]` with mutable `K`.
    These reflect the fact that those collections rely on structural equality
    and copying that mutable types do not support.
 

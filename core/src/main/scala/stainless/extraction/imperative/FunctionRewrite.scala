@@ -210,7 +210,6 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
           case AsInstanceOf(owner, _) => isPath(owner)
           case Annotated(owner, _) => isPath(owner)
           case ArraySelect(owner, index) if symbols.isImmutableExpression(index) => isPath(owner)
-          case MutableMapApply(owner, key) if symbols.isImmutableExpression(key) => isPath(owner)
           case _ => false
         }
 
@@ -594,9 +593,6 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
         case (ArrayType(base), ArrayAccessor(index) +: rest) =>
           select(base, ArraySelect(expr, index).setPos(pos), rest)
 
-        case (MutableMapType(from, to), MutableMapAccessor(index) +: rest) =>
-          select(to, MutableMapApply(expr, index).setPos(pos), rest)
-
         case (_, Nil) => (BooleanLiteral(true).setPos(pos), expr)
 
         case (_, _) => throw AliasingRewriteException.unrebuildableValue(expr)
@@ -646,11 +642,6 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
             val updatedElement = freshenLocals(updatedPath(Annotated(ArraySelect(receiver, index).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), rest))
 
             freshenLocals(ArrayUpdated(receiver, index, updatedElement).copiedFrom(newValue))
-
-          case MutableMapAccessor(index) :: rest =>
-            val updatedElement = freshenLocals(updatedPath(Annotated(MutableMapApply(receiver, index).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), rest))
-
-            freshenLocals(MutableMapUpdated(receiver, freshenLocals(index), updatedElement).copiedFrom(newValue))
 
           case Nil =>
             newValue

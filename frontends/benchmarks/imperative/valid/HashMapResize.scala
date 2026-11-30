@@ -8,16 +8,18 @@ object HashMapResize {
     (??? : BigInt)
   }.ensuring(res => res >= 0)
 
-  case class FixedSizeMap[K, V](buckets: MutableMap[BigInt, List[(K, V)]], size: BigInt) {
+  case class FixedSizeMap[K, V](buckets: MutableListMap[BigInt, List[(K, V)]], size: BigInt) {
     require(size > 0)
 
     def index(k: K): BigInt = {
       hash(k) % size
     }.ensuring(res => 0 <= res && res < size)
 
+    def bucket(i: BigInt): List[(K, V)] = buckets.get(i).getOrElse(Nil())
+
     def insert(k: K, v: V): Unit = {
       val i = index(k)
-      buckets(i) = (k, v) :: buckets(i).filter(_._1 != k)
+      buckets(i) = (k, v) :: bucket(i).filter(_._1 != k)
     }.ensuring(_ => size == old(this).size)
 
     def insertAll(l: List[(K, V)]): Unit = {
@@ -35,12 +37,12 @@ object HashMapResize {
     def resize(newSize: BigInt): Unit = {
       require(newSize > 0)
 
-      val newMap = FixedSizeMap[K, V](MutableMap.withDefaultValue[BigInt, List[(K, V)]](() => Nil()), newSize)
+      val newMap = FixedSizeMap[K, V](MutableListMap.empty[BigInt, List[(K, V)]], newSize)
       var i = BigInt(0)
 
       (while (i < inner.size) {
         decreases(inner.size - i)
-        newMap.insertAll(inner.buckets(i))
+        newMap.insertAll(inner.bucket(i))
         i += 1
       }).invariant(newMap.size == newSize)
       inner = newMap

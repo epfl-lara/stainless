@@ -200,7 +200,7 @@ class CodeExtraction(inoxCtx: inox.Context,
   // (e.g. the `$values: Array[T]` accessor generated for Scala enums). Such
   // accessors cannot be safely extracted as fields, so we drop them from the
   // symbol table and reject any references to them. If a synthetic accessor
-  // returning some other mutable type (e.g. `MutableMap`, `Cell`, a `@mutable`
+  // returning some other mutable type (e.g. `Cell`, a `@mutable`
   // class) ever surfaces here, this should be extended (and renamed).
   private def isSyntheticArrayAccessor(sym: Symbol): Boolean = {
     def hasArrayReturnType(tpe: Type): Boolean = tpe.dealias match {
@@ -2176,9 +2176,6 @@ class CodeExtraction(inoxCtx: inox.Context,
         }
       }
 
-    case ExMutableMapWithDefault(tptFrom, tptTo, default) =>
-      xt.MutableMapWithDefault(extractType(tptFrom), extractType(tptTo), extractTree(default))
-
     case ExFiniteMap(tptFrom, tptTo, args) =>
       val to = extractType(tptTo)
       val pairs = extractSeq(args) map {
@@ -2601,18 +2598,6 @@ class CodeExtraction(inoxCtx: inox.Context,
         case (xt.ArrayType(_), "updated", Seq(index, value)) => xt.ArrayUpdated(extractTree(lhs), extractTree(index), extractTree(value))
         case (xt.ArrayType(_), "update",  Seq(index, value)) => xt.ArrayUpdate(extractTree(lhs), extractTree(index), extractTree(value))
         case (xt.ArrayType(_), "clone",   Seq())             => extractTree(lhs)
-
-        case (xt.MutableMapType(_, _), "apply", Seq(rhs)) =>
-          xt.MutableMapApply(extractTree(lhs), extractTree(rhs))
-
-        case (xt.MutableMapType(_, _), "update", Seq(key, value)) =>
-          xt.MutableMapUpdate(extractTree(lhs), extractTree(key), extractTree(value))
-
-        case (xt.MutableMapType(_, _), "updated", Seq(key, value)) =>
-          xt.MutableMapUpdated(extractTree(lhs), extractTree(key), extractTree(value))
-
-        case (xt.MutableMapType(_, _), "duplicate", Seq()) =>
-          xt.MutableMapDuplicate(extractTree(lhs))
 
         case (xt.MapType(_, _), "get", Seq(rhs)) =>
           xt.MapApply(extractTree(lhs), extractTree(rhs))
@@ -3170,13 +3155,6 @@ class CodeExtraction(inoxCtx: inox.Context,
         val AppliedType(_, tps) = tpt.dealias: @unchecked
         val Seq(from, to) = tps map extractType
         xt.MapType(from, xt.ClassType(getIdentifier(optionSymbol), Seq(to)).setPos(pos))
-
-      case AppliedType(tr: TypeRef, tps) if isMutableMapSym(tr.symbol) =>
-        // We know the underlying is a map, but it may be hidden under an alias
-        // just as for Tuple below
-        val AppliedType(_, tps) = tpt.dealias: @unchecked
-        val Seq(from, to) = tps map extractType
-        xt.MutableMapType(from, to)
 
       case AppliedType(tr: TypeRef, tps) if TupleSymbol.unapply(tr.classSymbol).isDefined =>
         // We know the underlying is a tuple, but it may be hidden under an alias

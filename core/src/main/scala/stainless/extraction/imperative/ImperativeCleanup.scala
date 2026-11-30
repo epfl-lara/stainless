@@ -34,7 +34,6 @@ class ImperativeCleanup(override val s: Trees, override val t: oo.Trees)
     }
 
     override def transform(tpe: s.Type): t.Type = tpe match {
-      case s.MutableMapType(from, to) => t.MapType(transform(from), transform(to))
       case s.TypeParameter(id, flags) if flags exists isImperativeFlag =>
         t.TypeParameter(id, flags filterNot isImperativeFlag map transform).copiedFrom(tpe)
       case s.TypeBounds(lo, hi, flags) if flags exists isImperativeFlag =>
@@ -89,12 +88,6 @@ class ImperativeCleanup(override val s: Trees, override val t: oo.Trees)
 
         case s.Variable(id, tpe, flags) =>
           Some(s.Variable(id, tpe, flags filterNot isImperativeFlag).copiedFrom(expr))
-
-        case s.MutableMapWithDefault(from, to, default) =>
-          Some(s.FiniteMap(Seq(), s.Application(default, Seq()).copiedFrom(default), from, to).copiedFrom(expr))
-        case s.MutableMapApply(map, index) => Some(s.MapApply(map, index).copiedFrom(expr))
-        case s.MutableMapUpdated(map, key, value) => Some(s.MapUpdated(map, key, value).copiedFrom(expr))
-        case s.MutableMapDuplicate(map) => Some(map)
 
         case ReconstructTuple(tuple) => Some(tuple)
 
