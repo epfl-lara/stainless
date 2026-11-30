@@ -18,12 +18,22 @@ import inox.solvers.SolverFactory
 // For Hashing
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.nio.charset.StandardCharsets
 
 object DebugSectionCacheHit extends inox.DebugSection("cachehit")
 object DebugSectionCacheMiss extends inox.DebugSection("cachemiss")
 
 /**
  * VerificationChecker with cache for VC results.
+ *
+ * It keeps two caches, in two files of the cache directory:
+ *  - the VCs proven valid, which are then reported as [[VCStatus.ValidFromCache]];
+ *  - the VCs that the solvers could not decide (unknown, timeout, resource limit or unroll bound
+ *    reached), which are then reported as [[VCStatus.InconclusiveFromCache]] instead of being sent
+ *    to the solvers again. When iterating on a proof, the VCs that didn't change then fail fast.
+ *    Their key includes the options that decide how hard the solvers try (see
+ *    [[VerificationCache.solvingOptions]]), so that raising the timeout, for instance, checks them
+ *    again. `--recheck-unknown-vcs` empties this cache.
  *
  * NOTE Several instance of this trait can be created, but under the constraint that they
  *      all share the same [[inox.Context]] because the cache file is shared among all instances.
@@ -39,7 +49,12 @@ trait VerificationCache extends VerificationChecker { self =>
   import VerificationCache._
   import serializer._
 
-  private lazy val vccache = CacheLoader.get(context)
+  private lazy val vccache = CacheLoader.get(context, utils.Caches.getCacheFilename(context), withStatus = false, reset = false)
+
+  private lazy val inconclusiveCache = CacheLoader.get(context, utils.Caches.getInconclusiveCacheFilename(context),
+    withStatus = true, reset = context.options.findOptionOrDefault(optRecheckUnknownVCs))
+
+  private lazy val solvingOptionsBytes: Array[Byte] = solvingOptions(context.options).getBytes(StandardCharsets.UTF_8)
 
   private val binaryCacheFlag = context.options.findOptionOrDefault(utils.Caches.optBinaryCache)
 
@@ -70,6 +85,11 @@ trait VerificationCache extends VerificationChecker { self =>
       val serialized = serializer.serialize((vc.satisfiability, canonicalSymbols, canonicalExpr))
 
       val key: CacheKey = vccache.computeKey(serialized.bytes)
+      // A precondition satisfiability check is built with `satisfiability = false` although it is valid
+      // when its condition is not, so it is set apart from the validity check of the same condition
+      val satPrecond: Byte = if (vc.kind == VCKind.SATPrecondCheck) 1 else 0
+      lazy val inconclusiveKey: CacheKey =
+        inconclusiveCache.computeKey(serialized.bytes ++ solvingOptionsBytes :+ satPrecond)
       reporter.debug(s"Cache key size: ${key.content.size} bytes")(using DebugSectionVerification)
       if (vccache.contains(key)) {
         reporter.debug(s"Cache hit: '${vc.kind}' VC for ${vc.fid.asString} @${vc.getPos}...")(using DebugSectionVerification)
@@ -80,6 +100,16 @@ trait VerificationCache extends VerificationChecker { self =>
           reporter.debug("--------------")
         }
         VCResult(VCStatus.ValidFromCache, None, None, None)
+      } else if (inconclusiveCache.contains(inconclusiveKey)) {
+        val status = inconclusiveCache.status(inconclusiveKey)
+        reporter.debug(s"Cache hit ($status): '${vc.kind}' VC for ${vc.fid.asString} @${vc.getPos}...")(using DebugSectionVerification)
+        given DebugSectionCacheHit.type = DebugSectionCacheHit
+        reporter.synchronized {
+          reporter.debug(s"The following VC was already found $status (--recheck-unknown-vcs checks it again):")
+          debugVC(vc, origVC)
+          reporter.debug("--------------")
+        }
+        VCResult(VCStatus.InconclusiveFromCache(status), None, None, None)
       } else {
         reporter.synchronized {
           reporter.debug(s"Cache miss: '${vc.kind}' VC for ${vc.fid.asString} @${vc.getPos}...")
@@ -102,6 +132,8 @@ trait VerificationCache extends VerificationChecker { self =>
         val result = super.checkVC(vc, origVC, sf)
         if (result.isValid && vc.condition != BooleanLiteral(true)) {
           vccache `addPersistently` key
+        } else if (inconclusiveStatuses.contains(result.status)) {
+          inconclusiveCache.addPersistently(inconclusiveKey, result.status)
         }
 
         result
@@ -120,6 +152,33 @@ object VerificationCache {
   private val serializer = utils.Serializer(stainless.trees)
   import serializer.{given, _}
 
+  /** The statuses that the cache of inconclusive VCs records, with their code in its file. */
+  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = Map(
+    1.toByte -> VCStatus.Unknown,
+    2.toByte -> VCStatus.Timeout,
+    3.toByte -> VCStatus.ResourceLimit,
+    4.toByte -> VCStatus.UnrollBound,
+  )
+  private val inconclusiveStatuses: Map[VCStatus[Any], Byte] = inconclusiveStatusOfCode.map(_.swap)
+
+  /** The options that decide whether the solvers can decide a VC, which the key of an inconclusive
+    * VC includes: a VC that timed out is checked again with a larger timeout, or other solvers.
+    */
+  def solvingOptions(options: inox.Options): String = {
+    import inox.solvers._
+    Seq(
+      "solvers" -> options.findOptionOrDefault(inox.optSelectedSolvers).toSeq.sorted.mkString(","),
+      "timeout" -> options.findOptionOrDefault(inox.optTimeout).toMillis,
+      "z3-rlimit" -> options.findOptionOrDefault(smtlib.optZ3Rlimit),
+      "cvc5-rlimit" -> options.findOptionOrDefault(smtlib.optCVC5Rlimit),
+      "unroll-bound" -> options.findOptionOrDefault(unrolling.optUnrollBound),
+      "unroll-factor" -> options.findOptionOrDefault(unrolling.optUnrollFactor),
+      "feeling-lucky" -> options.findOptionOrDefault(unrolling.optFeelingLucky),
+      "check-models" -> options.findOptionOrDefault(optCheckModels),
+      "function-equality" -> options.findOptionOrDefault(unrolling.optFunctionEquality),
+    ).map((name, value) => s"$name=$value").mkString(";", ";", "")
+  }
+
   object CacheKey{
     def apply(content: Seq[Byte]): CacheKey = CacheKey(content.toArray)
   }
@@ -133,8 +192,12 @@ object VerificationCache {
     def toSeq: Seq[Byte] = content.toSeq
   }
 
-  /** Cache with the ability to save itself to disk. */
-  private class Cache(ctx: inox.Context, cacheFile: File) {
+  /** Cache with the ability to save itself to disk.
+    *
+    * With `withStatus`, each key of the file is followed by the code of its status (see
+    * [[inconclusiveStatuses]]).
+    */
+  private class Cache(ctx: inox.Context, cacheFile: File, withStatus: Boolean) {
     val hashingFunctionName = "SHA-256"
     val hashSize = MessageDigest.getInstance(hashingFunctionName).getDigestLength()
     val hashCache = !ctx.options.findOptionOrDefault(utils.Caches.optBinaryCache)
@@ -148,10 +211,34 @@ object VerificationCache {
         CacheKey(content)
       }
     def contains(key: CacheKey): Boolean = underlying.contains(key)
-    def +=(key: CacheKey) = underlying += key -> unusedCacheValue
-    def addPersistently(key: CacheKey): Unit = {
-      this += key
-      this.synchronized { CacheKeySerializer.serialize(key, out) }
+    def status(key: CacheKey): VCStatus[Nothing] = inconclusiveStatusOfCode(underlying(key))
+    def +=(entry: (CacheKey, Byte)) = underlying += entry
+    def addPersistently(key: CacheKey): Unit = addPersistently(key, noStatus)
+    def addPersistently(key: CacheKey, status: VCStatus[Any]): Unit = addPersistently(key, inconclusiveStatuses(status))
+
+    private def addPersistently(key: CacheKey, code: Byte): Unit = {
+      this += key -> code
+      this.synchronized {
+        CacheKeySerializer.serialize(key, out)
+        if (withStatus) out.write(code.toInt)
+      }
+    }
+
+    /** Removes all the entries, from memory and from the file. */
+    def clear(): Unit = this.synchronized {
+      underlying.clear()
+      // `out` appends, so it writes at the end of the emptied file
+      new FileOutputStream(cacheFile, false).close()
+    }
+
+    /** Reads the next entry of `in`, or throws an [[java.io.EOFException]] at its end. */
+    def readEntry(in: InputStream): (CacheKey, Byte) = {
+      val key = CacheKeySerializer.deserialize(in)
+      if (withStatus) {
+        val code = in.read()
+        if (code < 0 || !inconclusiveStatusOfCode.contains(code.toByte)) throw new java.io.EOFException()
+        key -> code.toByte
+      } else key -> noStatus
     }
 
     object CacheKeySerializer {
@@ -177,8 +264,8 @@ object VerificationCache {
     }
 
     // Implementation details
-    private val underlying = TrieMap[CacheKey, Unit]() // Thread safe
-    private val unusedCacheValue = ()
+    private val underlying = TrieMap[CacheKey, Byte]() // Thread safe
+    private val noStatus: Byte = 0
 
     // output stream used to save verified VCs
     private val out =
@@ -195,6 +282,11 @@ object VerificationCache {
   private object CacheLoader {
 
     private val db = scala.collection.mutable.Map[File, Cache]()
+
+    /** The run (its context) that last emptied each cache: a cache is emptied once per run, as
+      * several checkers of a run load it, and a process can do several runs (`--watch`, tests).
+      */
+    private val resetBy = scala.collection.mutable.Map[File, java.lang.ref.WeakReference[inox.Context]]()
 
     /**
      * Opens an ObjectInputStream and catches corruption errors
@@ -226,19 +318,29 @@ object VerificationCache {
      * NOTE This function assumes the file is not written by another process
      *      while being loaded!
      */
-    def get(ctx: inox.Context): Cache = this.synchronized {
-      val cacheFile: File = utils.Caches.getCacheFile(ctx, utils.Caches.getCacheFilename(ctx))
+    def get(ctx: inox.Context, filename: String, withStatus: Boolean, reset: Boolean): Cache = this.synchronized {
+      val cacheFile: File = utils.Caches.getCacheFile(ctx, filename)
+
+      val alreadyReset = resetBy.get(cacheFile).exists(_.get eq ctx)
+      if (reset && !alreadyReset) {
+        resetBy(cacheFile) = new java.lang.ref.WeakReference(ctx)
+        db.get(cacheFile) match {
+          case Some(cache) => cache.clear()
+          case None =>
+            if (cacheFile.exists && !cacheFile.delete())
+              ctx.reporter.fatalError(s"Could not delete the cache file $cacheFile.")
+        }
+      }
 
       db.getOrElse(cacheFile, {
-        val cache = new Cache(ctx, cacheFile)
+        val cache = new Cache(ctx, cacheFile, withStatus)
 
         if (cacheFile.exists) {
           val in = openStream(ctx, cacheFile)
 
           try {
             while (true) {
-              val ck = cache.CacheKeySerializer.deserialize(in)
-              cache += ck
+              cache += cache.readEntry(in)
             }
           } catch {
             case e: java.io.EOFException => // Silently consume expected exception.
