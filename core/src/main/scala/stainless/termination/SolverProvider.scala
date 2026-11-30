@@ -52,7 +52,7 @@ trait SolverProvider { self =>
       // that the termination checker's work only depends on --termination-work. The timeout then only
       // bounds the time outside of the solver. Otherwise, a query gets a small part of the timeout.
       val (timeout, limits) =
-        if (SolverProvider.resourceLimited(options)) {
+        if (inox.solvers.resourceLimited(options)) {
           import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
           val work = options.findOptionOrDefault(optTerminationWork)
           val bound = inox.solvers.unrolling.optUnrollBound(TerminationWork.unrollBound(work))
@@ -121,20 +121,6 @@ trait SolverProvider { self =>
       )
 
       NoSymbols.withSorts(newSorts).withFunctions(newFunctions)
-    }
-  }
-}
-
-object SolverProvider {
-  /** Whether each selected solver has a resource limit for its checks. */
-  def resourceLimited(options: inox.Options): Boolean = {
-    import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
-    def limited(opt: inox.IntOptionDef) = options.findOptionOrDefault(opt) > 0
-    val solvers = options.findOptionOrDefault(inox.optSelectedSolvers)
-    solvers.nonEmpty && solvers.forall { name =>
-      if (name == "smt-cvc5") limited(optCVC5Rlimit)
-      else if (name.contains("z3")) limited(optZ3Rlimit)
-      else false
     }
   }
 }

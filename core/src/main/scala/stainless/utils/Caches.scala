@@ -39,6 +39,12 @@ object Caches {
     if (ctx.options.findOptionOrDefault(optBinaryCache)) "vccachebin.bin" else "vccachehash.bin" 
 
   /**
+    * Return the filename for the cache of the VCs that the solvers could not decide.
+    */
+  def getInconclusiveCacheFilename(ctx: inox.Context): String =
+    if (ctx.options.findOptionOrDefault(optBinaryCache)) "vccachebin-unknown.bin" else "vccachehash-unknown.bin"
+
+  /**
    * Get the cache file after creating the cache directory.
    *
    * The cache file itself is not created. Return None when the switch if off.
