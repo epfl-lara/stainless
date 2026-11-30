@@ -171,13 +171,6 @@ object Calibration:
   def checksTermination(options: inox.Options): Boolean =
     options.findOptionOrDefault(termination.optCheckMeasures) != stainless.utils.YesNoOnly.No
 
-  /** Whether the benchmark `name` is left out as slow with `solver`: when the pull request builds
-   *  leave out the slow tests (see [[ComponentTestSuite.skipSlowTests]]) and the budget of the suite
-   *  marks it slow with `solver`, or with all solvers.
-   */
-  protected def skippedAsSlow(name: String, solver: Option[String] = None): Boolean =
-    ComponentTestSuite.skipSlowTests && budget.exists(_.isSlow(name, solver))
-
   /** The options of a calibration run besides its limits: every verification condition is checked,
    *  rather than only those that are checked before the first one that fails (`--fail-early`,
    *  `--fail-invalid`). Which ones these are depends on the order in which the verification conditions
@@ -262,6 +255,13 @@ trait Budgeted:
   protected def budgetName: String = getClass.getSimpleName.stripSuffix("$")
 
   private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
+
+  /** Whether the benchmark `name` is left out as slow with `solver`: when the pull request builds
+   *  leave out the slow tests (see [[ComponentTestSuite.skipSlowTests]]) and the budget of the suite
+   *  marks it slow with `solver`, or with all solvers.
+   */
+  protected def skippedAsSlow(name: String, solver: Option[String] = None): Boolean =
+    ComponentTestSuite.skipSlowTests && budget.exists(_.isSlow(name, solver))
 
   /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
   protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options
