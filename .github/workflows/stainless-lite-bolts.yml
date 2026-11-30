@@ -13,17 +13,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  bolts-lite:
+  # The subset of bolts in tctests_lite.txt, and the two heavy projects, QOI and ZipLex. They
+  # reuse the VCs that the nightly run proved valid, unless the change could make the cache hide
+  # something (see the vc-cache-mode action), so most of their VCs skip the solvers.
+  bolts:
+    name: ${{ matrix.name }}
     runs-on: [self-hosted, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The name of the check before the heavy projects were added, which branch protection may require
+          - name: bolts-lite
+            args: --lite-bolts
+          - name: bolts-heavy-qoi
+            args: --bolts-project qoi
+          - name: bolts-heavy-ziplex
+            args: --bolts-project lexers/regex/ziplex
     env:
       # Java options, read by the sbt launcher and the Stainless launcher scripts
-      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M 
-      JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
+      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+      JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}_${{ strategy.job-index }}
+      # Relative to the workspace: actions/cache only restores a cache saved with the same path
+      VC_CACHE_DIR: .vc-cache
     steps:
     - name: Checkout
       uses: actions/checkout@v7
       with:
         submodules: recursive
+    - name: Choose the VC cache mode
+      id: vc-cache-mode
+      continue-on-error: true
+      uses: ./.github/actions/vc-cache-mode
+    - name: Restore the VC cache of the last nightly run
+      if: steps.vc-cache-mode.outputs.mode == 'use'
+      id: vc-cache
+      continue-on-error: true
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ env.VC_CACHE_DIR }}
+        # Never saved: the prefix in restore-keys finds the most recent cache
+        key: vccache-bolts-none
+        restore-keys: vccache-bolts-
+    - name: Use the VC cache
+      if: steps.vc-cache-mode.outputs.mode == 'use'
+      env:
+        RESTORED: ${{ steps.vc-cache.outputs.cache-matched-key }}
+      run: |
+        mkdir -p "$VC_CACHE_DIR"
+        file="$VC_CACHE_DIR/vccachehash.bin"
+        echo "VC cache: $(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 )) VCs from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
+        # Read by bolts' run-one-test.sh
+        echo "STAINLESS_VC_CACHE_DIR=$PWD/$VC_CACHE_DIR" >> "$GITHUB_ENV"
     - name: Setup JDK
       uses: actions/setup-java@v6
       with:
@@ -50,8 +91,13 @@ jobs:
     - name: Build and Package
       run: ./stainless-ci.sh --build-only
     - name: Bolts Tests
-      run: ./stainless-ci.sh --lite-bolts --skip-build --skip-tests --skip-sbt-plugin
+      run: ./stainless-ci.sh ${{ matrix.args }} --skip-build --skip-tests --skip-sbt-plugin
+    - name: VC cache statistics
+      if: ${{ !cancelled() && env.STAINLESS_VC_CACHE_DIR != '' }}
+      run: |
+        file="$STAINLESS_VC_CACHE_DIR/vccachehash.bin"
+        echo "VC cache: $(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 )) VCs after the run" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Clean up
       # Even after a failure, a timeout or a cancellation, so that jobs don't fill the runners' disk
       if: always()
-      run: rm -rf $JAVA_OPTS_TMP_DIR
+      run: rm -rf $JAVA_OPTS_TMP_DIR "$VC_CACHE_DIR"
