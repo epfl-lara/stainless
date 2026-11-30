@@ -13,6 +13,7 @@ object MutableListMap {
 }
 @library
 case class MutableListMap[K, V](var underlying: ListMap[K, V]) {
+  def toList: List[(K, V)] = underlying.toList
   def apply(key: K): V = {
     require(contains(key))
     underlying(key)
@@ -20,8 +21,13 @@ case class MutableListMap[K, V](var underlying: ListMap[K, V]) {
   def get(key: K): Option[V] = underlying.get(key)
   def contains(key: K): Boolean = underlying.contains(key)
   def isEmpty: Boolean = underlying.isEmpty
-  def isize: Int = underlying.size
-  def size: BigInt = underlying.sizeBigInt
+  def isize: Int = {
+    require(toList.size < Integer.MAX_VALUE)
+    underlying.isize
+  }
+  def size: BigInt = {
+    underlying.size
+  }
   def keys(): List[K] = underlying.keys()
   def keysOf(value: V): List[K] = underlying.keysOf(value)
   def update(key: K, value: V): Unit = {

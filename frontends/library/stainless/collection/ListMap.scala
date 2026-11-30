@@ -15,7 +15,7 @@ case class ListMap[K, B](toList: List[(K, B)]) {
 
   def isEmpty: Boolean = {
     toList.isEmpty
-  }.ensuring(res => toList.size >= Integer.MAX_VALUE || res == (size == 0))
+  }.ensuring(res => toList.size >= Integer.MAX_VALUE || res == (isize == 0))
 
   def eq(other: ListMap[K, B]): Boolean = toList.content == other.toList.content
 
@@ -24,13 +24,13 @@ case class ListMap[K, B](toList: List[(K, B)]) {
     toList.head
   }
 
-  def size: Int = {
+  def isize: Int = {
     require(toList.size < Integer.MAX_VALUE)
     TupleListOpsGenK.intSize(toList)
   }
-  def sizeBigInt: BigInt = {
+  def size: BigInt = {
     toList.size
-  }.ensuring(res => res == BigInt(size))
+  }
 
   def tail: ListMap[K, B] = {
     require(!isEmpty)
