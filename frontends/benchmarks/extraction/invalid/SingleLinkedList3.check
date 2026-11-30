@@ -1,0 +1,3 @@
+[ Error  ] SingleLinkedList3.scala:47:32: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+                   case MutableSome(n) => iter(n)
+                                          ^^^^^^^

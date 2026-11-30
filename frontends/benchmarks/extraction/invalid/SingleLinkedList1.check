@@ -1,0 +1,3 @@
+[ Error  ] SingleLinkedList1.scala:45:29: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+                   case first: Cons => iter(first)
+                                       ^^^^^^^^^^^
