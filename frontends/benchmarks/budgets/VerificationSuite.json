@@ -25,9 +25,29 @@
         "rlimit": 44
       }
     },
+    "verification/valid/BigIntMonoidLaws": {
+      "princess": {
+        "slow": true
+      }
+    },
     "verification/valid/BitsTricksSlow": {
       "smt-z3": {
         "rlimit": 53
+      }
+    },
+    "verification/valid/FoldAssociative": {
+      "princess": {
+        "slow": true
+      }
+    },
+    "verification/valid/ForallExistsTest": {
+      "princess": {
+        "slow": true
+      }
+    },
+    "verification/valid/Lists6": {
+      "princess": {
+        "slow": true
       }
     },
     "verification/valid/i1549": {
@@ -35,19 +55,5 @@
         "rlimit": 29
       }
     }
-  },
-  "slow": {
-    "verification/valid/BigIntMonoidLaws": [
-      "princess"
-    ],
-    "verification/valid/FoldAssociative": [
-      "princess"
-    ],
-    "verification/valid/ForallExistsTest": [
-      "princess"
-    ],
-    "verification/valid/Lists6": [
-      "princess"
-    ]
   }
 }

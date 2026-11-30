@@ -229,13 +229,15 @@ def main():
     for suite, budget in sorted(budgets.items()):
         if not budget["overrides"]:
             del budget["overrides"]
-        # Keep the slow benchmarks that the current budget marks, which a calibration doesn't propose
+        # Keep the benchmarks that the current budget marks slow, which a calibration doesn't propose
         path = os.path.join(args.out, f"{suite}.json")
         if os.path.exists(path):
             with open(path) as fh:
-                slow = json.load(fh).get("slow")
-            if slow:
-                budget["slow"] = slow
+                current = json.load(fh).get("overrides", {})
+            for b, by_solver in current.items():
+                for solver, limits in by_solver.items():
+                    if limits.get("slow"):
+                        budget.setdefault("overrides", {}).setdefault(b, {}).setdefault(solver, {})["slow"] = True
         with open(path, "w") as fh:
             json.dump(budget, fh, indent=2, sort_keys=True)
             fh.write("\n")
