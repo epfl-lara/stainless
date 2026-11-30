@@ -21,9 +21,10 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
   /** An extension to the set of registered classes in the `InoxSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 120 to 179.
+    * The new identifiers in the mapping range from 120 to 179. They are all taken, so further ones
+    * such as that of `SizeOf` come from the range of `XLangSerializer`, which registers these classes too.
     *
-    * NEXT ID: 180
+    * NEXT ID: see `XLangSerializer`
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
@@ -109,9 +110,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 274.
+    * The new identifiers in the mapping range from 180 to 277, except 276 which `StainlessSerializer` uses.
     *
-    * NEXT ID: 275
+    * NEXT ID: 278
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
@@ -185,7 +186,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[IsCaseObject.type](229),
       stainlessClassSerializer[IsExtensible.type](274),
       stainlessClassSerializer[IsOpen.type]      (275),
-      stainlessClassSerializer[IsPlaceholder.type](276),
+      stainlessClassSerializer[IsPlaceholder.type](277),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),
