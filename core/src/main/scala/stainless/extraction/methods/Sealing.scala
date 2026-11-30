@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 
 class Sealing(override val s: Trees)(override val t: s.type)
              (using override val context: inox.Context)

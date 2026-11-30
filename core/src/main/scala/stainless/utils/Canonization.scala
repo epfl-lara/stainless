@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 import scala.collection.mutable
 
 class Canonization(val trees: stainless.ast.Trees) { self =>

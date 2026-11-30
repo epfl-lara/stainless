@@ -2,6 +2,8 @@ package stainless
 package transformers
 package lattices
 
+import inox.collections.*
+
 
 import inox.solvers
 import inox.utils.LruCache

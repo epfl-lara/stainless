@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 
 import extraction.xlang.trees as xt
 import inox.utils.{NoPosition, Position}

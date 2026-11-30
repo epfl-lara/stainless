@@ -2,7 +2,8 @@
 
 package stainless.genc
 
-import stainless.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce}
+import inox.collections.*
+
 
 import stainless.extraction.utils._
 

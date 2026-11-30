@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 
 import scala.collection.mutable.Map as MutableMap
 

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 import SymbolIdentifier.unsafeToSymbolIdentifier
 

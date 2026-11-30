@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 
 /** Checks the use of `AbstractMethodBody()`, the body of the abstract methods that have a specification.

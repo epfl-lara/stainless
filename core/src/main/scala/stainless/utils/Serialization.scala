@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 
 import inox.utils._
 

@@ -3,6 +3,8 @@
 package stainless
 package frontends.dotc
 
+import inox.collections.*
+
 import scala.language.implicitConversions
 
 import dotty.tools.dotc.ast.tpd

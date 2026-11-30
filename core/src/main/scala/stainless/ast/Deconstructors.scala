@@ -3,6 +3,8 @@
 package stainless
 package ast
 
+import inox.collections.*
+
 trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
   protected val s: Trees
   protected val t: Trees

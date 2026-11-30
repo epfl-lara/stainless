@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 /** Checks the accesses to `@internallyMutable` fields (this phase does not transform anything).
   *
   * An `@internallyMutable` field of a class `C` may only be read or written on `this`, from a method

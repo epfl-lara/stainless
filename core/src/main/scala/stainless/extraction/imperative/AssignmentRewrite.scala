@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 trait AssignmentRewrites extends HeapApproximationAnalyses {
   import s._

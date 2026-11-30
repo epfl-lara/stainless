@@ -1,6 +1,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 
 import CoqEncoder._
 import CoqExpression._

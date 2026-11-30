@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 import java.util.concurrent.TimeUnit
 import inox.solvers.*
 import stainless.extraction.ExtractionSummary

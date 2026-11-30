@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import inox.collections.*
+
 /** Inlines, in the lifted function of each method, the lifted functions of its overrides, so that a call
   * unfolds once to the implementations, rather than once per level of the class hierarchy.
   *

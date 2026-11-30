@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 
 import io.circe._
 

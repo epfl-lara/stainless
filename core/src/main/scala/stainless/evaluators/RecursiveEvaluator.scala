@@ -3,6 +3,8 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
 
 abstract class RecursiveEvaluator(override val program: Program,
                                   override val context: inox.Context)

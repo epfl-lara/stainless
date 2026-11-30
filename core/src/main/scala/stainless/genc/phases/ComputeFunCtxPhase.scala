@@ -4,6 +4,8 @@ package stainless
 package genc
 package phases
 
+import inox.collections.*
+
 
 import extraction.throwing.trees._
 

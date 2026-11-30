@@ -4,6 +4,8 @@ package stainless
 package codegen
 package runtime
 
+import inox.collections.*
+
 
 import scala.collection.mutable.{Map => MutableMap}
 

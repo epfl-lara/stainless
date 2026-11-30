@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 import scala.concurrent.duration._
 
 object DebugSectionPartialEval extends inox.DebugSection("partial-eval")

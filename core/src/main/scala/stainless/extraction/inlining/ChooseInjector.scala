@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import inox.collections.*
+
 class ChooseInjector(override val s: inlining.Trees,
                      override val t: inlining.Trees)
                     (using override val context: inox.Context)

@@ -1,6 +1,8 @@
 package stainless
 package testgen
 
+import inox.collections.*
+
 import stainless.extraction.throwing.{trees => tt}
 import stainless.extraction.xlang.{trees => xt}
 import stainless.genc._

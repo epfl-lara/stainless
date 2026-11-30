@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 
 class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
   import trees._

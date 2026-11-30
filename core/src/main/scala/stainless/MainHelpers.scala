@@ -2,6 +2,8 @@
 
 package stainless
 
+import inox.collections.*
+
 
 import utils.JsonUtils
 import java.io.File

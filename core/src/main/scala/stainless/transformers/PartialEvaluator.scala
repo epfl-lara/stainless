@@ -3,6 +3,8 @@
 package stainless
 package transformers
 
+import inox.collections.*
+
 
 trait PartialEvaluator extends SimplifierWithPC { self =>
   import trees._

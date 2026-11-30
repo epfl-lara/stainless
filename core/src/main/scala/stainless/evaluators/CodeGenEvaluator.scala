@@ -3,6 +3,8 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
 import codegen._
 
 import inox.utils.UniqueCounter

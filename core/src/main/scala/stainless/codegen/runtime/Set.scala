@@ -2,8 +2,9 @@
 
 package stainless.codegen.runtime
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
-import stainless.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce}
 
 import scala.collection.mutable.{Set => MutableSet}
 

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 class EffectsCheck(override val s: Trees)(override val t: s.type)(using override val context: inox.Context)
   extends oo.CachingPhase
      with SimpleSorts

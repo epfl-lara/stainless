@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import stainless.extraction.xlang.{trees => xt}
 
 import inox.utils.Graphs._

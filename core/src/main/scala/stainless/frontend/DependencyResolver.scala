@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import coursier._
 import coursier.parse.DependencyParser
 

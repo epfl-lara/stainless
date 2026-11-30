@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 class FieldAccessors(override val s: Trees, override val t: oo.Trees)
                     (using override val context: inox.Context)
   extends oo.CachingPhase

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
 
 class FunctionClosure(override val s: Trees, override  val t: ast.Trees)
                      (using override val context: inox.Context)

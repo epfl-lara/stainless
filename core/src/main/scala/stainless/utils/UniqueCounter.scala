@@ -2,7 +2,7 @@
 
 package stainless.utils
 
-import stainless.OrderedMap
+import inox.collections.*
 
 
 class UniqueCounter[K] {

@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import CAST._
 import CPrinterHelpers._
 import ir.PrimitiveTypes._

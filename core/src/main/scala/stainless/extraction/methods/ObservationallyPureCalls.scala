@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 /** Replaces calls to observationally pure methods by their pure reference function.
   *
   * An observationally pure method `m` has a postcondition with a top-level conjunct `sameAs(f(e1, ..., en))`,

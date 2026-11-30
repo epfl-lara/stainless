@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 /** Stores the non-constructor fields of mutable classes whose initialiser reads their mutable state.
   *
   * A non-constructor field (`val x = e` in a class body) is a `@field` method, which holds its initialiser

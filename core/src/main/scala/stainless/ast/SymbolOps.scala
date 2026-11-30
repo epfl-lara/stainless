@@ -3,6 +3,8 @@
 package stainless
 package ast
 
+import inox.collections.*
+
 
 import inox.utils.Position
 import inox.transformers.{TransformerOp, TransformerWithExprOp, TransformerWithTypeOp}

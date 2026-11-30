@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 import scala.util.{Failure, Success, Try}
 

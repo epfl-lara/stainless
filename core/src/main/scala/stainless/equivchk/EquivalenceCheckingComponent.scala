@@ -1,6 +1,8 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
 
 import inox.Context
 import io.circe.Json

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 
 trait Trees extends throwing.Trees { self =>
 

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 import inox.utils.Position
 import inox.transformers.Transformer

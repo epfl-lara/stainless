@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 import scala.collection.mutable.ListBuffer
 
 /** Inspect trees, detecting illegal structures. */

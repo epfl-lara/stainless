@@ -65,11 +65,6 @@ package object stainless {
   type Identifier = inox.Identifier
   val FreshIdentifier = inox.FreshIdentifier
 
-  /** The sets and maps that iterate in insertion order, and the operations that build them, which
-    * Stainless uses instead of hash sets and maps (see [[inox.utils.OrderedSet]]). */
-  export inox.utils.{OrderedSet, OrderedMap, MutableOrderedMap}
-  export inox.utils.OrderedCollections.*
-
   extension (id: Identifier) {
     def fullName: String = id match {
       case ast.SymbolIdentifier(name) => name
@@ -96,7 +91,7 @@ package object stainless {
     object printer extends ast.ScalaPrinter { val trees: stainless.trees.type = stainless.trees }
   }
 
-  val stainlessSemantics: inox.SemanticsProvider { val trees: stainless.trees.type } =
+  lazy val stainlessSemantics: inox.SemanticsProvider { val trees: stainless.trees.type } =
     new inox.SemanticsProvider {
       val trees: stainless.trees.type = stainless.trees
 

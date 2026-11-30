@@ -3,6 +3,8 @@
 package stainless
 package ast
 
+import inox.collections.*
+
 trait Expressions extends inox.ast.Expressions with Types { self: Trees =>
 
   /** Stands for an undefined Expr, similar to `???` or `null`

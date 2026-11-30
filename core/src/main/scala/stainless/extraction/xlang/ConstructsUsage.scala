@@ -2,6 +2,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 
 // This phases collect all constructs for which we should warn about
 // These are then displayed in the final extraction summary report

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 
 /** Lift local classes (ie. class defined within a method body,
   * such as eg. anonymous classes) to the top-level.

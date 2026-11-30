@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 trait TransformerWithType extends TreeTransformer {
   val s: Trees
   val t: Trees

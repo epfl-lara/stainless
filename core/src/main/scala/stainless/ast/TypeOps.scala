@@ -3,6 +3,8 @@
 package stainless
 package ast
 
+import inox.collections.*
+
 
 trait TypeOps extends inox.ast.TypeOps {
   protected val trees: Trees

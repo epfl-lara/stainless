@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 sealed abstract class CheckResult
 object CheckResult {
   case object Ok extends CheckResult

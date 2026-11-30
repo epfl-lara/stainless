@@ -3,6 +3,8 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
 import inox.evaluators.EvaluationResults.{EvaluatorError, RuntimeError, Successful}
 import io.circe.*
 import stainless.extraction.ExtractionSummary

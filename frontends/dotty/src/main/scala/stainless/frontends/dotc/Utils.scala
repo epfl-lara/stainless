@@ -1,6 +1,8 @@
 package stainless
 package frontends.dotc
 
+import inox.collections.*
+
 
 import dotty.tools.dotc
 import dotc._

@@ -1,6 +1,8 @@
 package stainless
 package frontends.dotc
 
+import inox.collections.*
+
 
 import scala.language.implicitConversions
 import scala.annotation.tailrec

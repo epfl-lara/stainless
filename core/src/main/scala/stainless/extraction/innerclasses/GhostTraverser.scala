@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 
 import scala.collection.mutable.{Map => MutableMap}
 

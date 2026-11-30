@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 /** Add `IsMutable` flag to classes that are mutable.
   *
   * Compute a fixpoint of all classes that are mutable by taking into account:

@@ -4,6 +4,8 @@ package stainless
 package genc
 package ir
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import scala.collection.mutable.{ Set => MutableSet }

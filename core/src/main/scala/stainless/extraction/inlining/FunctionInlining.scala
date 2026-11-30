@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import inox.collections.*
+
 
 class FunctionInlining(override val s: Trees, override val t: trace.Trees)
                       (using override val context: inox.Context)

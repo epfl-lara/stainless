@@ -5,6 +5,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import extraction._
 
 class LeonInlining(override val s: oo.Trees, override val t: oo.Trees)(using override val context: inox.Context)

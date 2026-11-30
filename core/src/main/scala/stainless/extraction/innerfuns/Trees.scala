@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
 import inox.utils.{NoPosition, Position}
 
 trait Trees extends inlining.Trees with Definitions { self =>

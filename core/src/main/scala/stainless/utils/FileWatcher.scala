@@ -2,7 +2,7 @@
 
 package stainless.utils
 
-import stainless.MutableOrderedMap
+import inox.collections.*
 
 
 import java.io.{ File, PrintWriter }

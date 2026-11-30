@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import inox.collections.*
+
 
 /** Hides each `choose` of a function body under a fresh function of the variables in its scope, whose body is the
   * `choose`. Unless the `choose` is marked with `DropVCs`, its call asserts that its predicate is satisfiable.

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 /** Cleanup the program after running imperative desugaring.
   *
   * This functions simplifies away typical pattern of expressions

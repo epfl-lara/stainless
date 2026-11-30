@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 
 /** The subterm order on the values of a sort, which is well-founded. Measures of ADT type are compared by
  *  this order where it applies, which avoids unfolding the size function of the sort, as it matches on

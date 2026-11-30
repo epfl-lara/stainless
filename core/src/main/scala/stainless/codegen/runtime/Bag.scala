@@ -2,9 +2,8 @@
 
 package stainless.codegen.runtime
 
-import stainless.MutableOrderedMap
+import inox.collections.*
 
-import stainless.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap, orderedGroupMapReduce}
 
 
 import scala.collection.mutable.{Map => MutableMap}

@@ -3,6 +3,8 @@
 package stainless
 package testgen
 
+import inox.collections.*
+
 
 import stainless.extraction.xlang
 import xlang.{trees => xt}

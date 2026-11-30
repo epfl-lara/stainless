@@ -1,6 +1,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 // Utility for processing counter-examples.
 // The main function is `tryRemapCtex` which attempts to map a counter-example back to the function it originated from
 // by ordering the ctex variables according to the ordering of the function parameters, by instantiating generic types

@@ -1,6 +1,8 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
 
 import stainless.extraction.trace.Trees
 import stainless.{FreshIdentifier, Identifier}

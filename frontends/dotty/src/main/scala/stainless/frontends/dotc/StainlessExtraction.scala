@@ -3,6 +3,8 @@
 package stainless
 package frontends.dotc
 
+import inox.collections.*
+
 import scala.collection.mutable.ArrayBuffer
 
 import dotty.tools.io.AbstractFile

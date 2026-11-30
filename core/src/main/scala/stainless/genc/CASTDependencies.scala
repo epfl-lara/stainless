@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import CAST._
 
 class CASTTraverser(using ctx: inox.Context) {

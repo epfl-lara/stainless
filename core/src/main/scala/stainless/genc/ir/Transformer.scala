@@ -4,6 +4,8 @@ package stainless
 package genc
 package ir
 
+import inox.collections.*
+
 
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._

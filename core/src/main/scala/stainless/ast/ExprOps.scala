@@ -3,6 +3,8 @@
 package stainless
 package ast
 
+import inox.collections.*
+
 
 import scala.collection.mutable.{Map => MutableMap}
 

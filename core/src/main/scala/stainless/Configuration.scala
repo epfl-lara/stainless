@@ -2,6 +2,8 @@
 
 package stainless
 
+import inox.collections.*
+
 import inox.{Reporter, Options, OptionDef, OptionValue}
 
 import java.io.File

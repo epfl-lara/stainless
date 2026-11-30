@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 
 import stainless.ast.SymbolIdentifier
 import scala.collection.mutable.{Map => MutableMap}

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package inlining
 
+import inox.collections.*
+
 
 object DebugSectionFunctionSpecialization extends inox.DebugSection("fun-specialization")
 

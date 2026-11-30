@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 trait OrderingRelation extends SolverProvider {
   val checker: ProcessingPipeline
   import checker.program.trees._

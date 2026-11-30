@@ -3,6 +3,8 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
 
 import inox.utils.Position
 import io.circe.{Json, JsonObject}

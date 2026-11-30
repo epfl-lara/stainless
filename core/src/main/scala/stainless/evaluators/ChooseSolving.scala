@@ -3,6 +3,8 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
 
 import inox.solvers._
 

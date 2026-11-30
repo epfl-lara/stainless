@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 
 import java.io.File
 import java.io.InputStream

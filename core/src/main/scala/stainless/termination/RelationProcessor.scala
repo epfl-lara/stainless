@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 import inox.utils._
 
 class RelationProcessor(override val checker: ProcessingPipeline)

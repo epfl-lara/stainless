@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
 trait Definitions extends extraction.Trees { self: Trees =>
 
   case class LocalFunDef(

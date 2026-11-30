@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 
 class TypeEncoding(override val s: Trees, override val t: Trees)
                   (using override val context: inox.Context)

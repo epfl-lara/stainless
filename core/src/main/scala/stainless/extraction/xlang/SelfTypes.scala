@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 /** Casts `this` to the self type of its class.
  *
  *  The frontend extracts a class `T` with a self type `S`, a subclass of `T`, with the [[SelfType]]`(S)`

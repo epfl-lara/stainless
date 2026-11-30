@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import inox.utils.Position
 
 /** Merge all invariants of a class into a single method */

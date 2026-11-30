@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 /** Lowers the `sameAs` construct of observationally pure functions.
   *
   * The frontend only accepts `sameAs(f(x, ..., z))` as a top-level conjunct of a postcondition, applied to the

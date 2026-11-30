@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import inox.utils.Position
 
 /** Erase value classes (ie. classes which extend [[AnyVal]])

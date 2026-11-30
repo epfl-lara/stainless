@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 class ReturnElimination(override val s: Trees, override val t: Trees)
                        (using override val context: inox.Context)

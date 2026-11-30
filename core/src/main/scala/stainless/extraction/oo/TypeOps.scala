@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 trait TypeOps extends innerfuns.TypeOps { self =>
   protected val trees: Trees
   import trees._

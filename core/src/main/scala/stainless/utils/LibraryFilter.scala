@@ -1,6 +1,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 import stainless.extraction.xlang.{trees => xt}
 
 object LibraryFilter {

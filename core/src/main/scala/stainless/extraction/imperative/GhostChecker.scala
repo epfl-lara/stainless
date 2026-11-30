@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 trait GhostChecker { self: EffectsAnalyzer =>
   import s._

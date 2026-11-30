@@ -4,6 +4,8 @@ package stainless
 package extraction
 package utils
 
+import inox.collections.*
+
 object DebugSectionTrees extends inox.DebugSection("trees")
 object DebugSectionSizes extends inox.DebugSection("sizes")
 

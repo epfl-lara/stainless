@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 
 /** Filter functions for verification purposes. */
 trait CheckFilter {

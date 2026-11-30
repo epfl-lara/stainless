@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 
 trait Trees extends innerclasses.Trees { self =>
 

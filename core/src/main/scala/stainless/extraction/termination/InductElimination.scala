@@ -4,6 +4,8 @@ package stainless
 package extraction
 package termination
 
+import inox.collections.*
+
 class InductElimination(override val s: Trees)(override val t: s.type)
                        (using override val context: inox.Context)
   extends CachingPhase

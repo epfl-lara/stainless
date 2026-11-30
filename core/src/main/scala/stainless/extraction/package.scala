@@ -23,6 +23,8 @@ package stainless
   */
 package object extraction {
 
+import inox.collections.*
+
   val phases: Seq[(String, String)] = Seq(
     "UserFiltering"             -> "Remove all the library functions not used by the user",
     "Preprocessing"             -> "A preprocessing phase before the pipeline",

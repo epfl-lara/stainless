@@ -3,6 +3,8 @@
 package stainless
 package extraction
 
+import inox.collections.*
+
 trait ExtractionCaches { self: ExtractionContext =>
 
   /** A super type for all cache keys.

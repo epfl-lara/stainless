@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 
 /** Finds structural measures: parameters of each function of the problem, of the same sorts for all
  *  functions, that decrease lexicographically in every call between these functions: the callee's

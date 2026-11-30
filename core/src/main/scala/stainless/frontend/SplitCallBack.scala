@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import stainless.utils.LibraryFilter

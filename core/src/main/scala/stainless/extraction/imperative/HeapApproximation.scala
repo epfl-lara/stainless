@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 
 trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   val s: Trees

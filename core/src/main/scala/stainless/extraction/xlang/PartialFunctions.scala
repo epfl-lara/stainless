@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 class PartialFunctions(override val s: Trees)(override val t: s.type)
                       (using override val context: inox.Context)
   extends oo.SimplePhase

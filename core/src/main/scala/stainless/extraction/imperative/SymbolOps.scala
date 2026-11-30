@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 import inox.transformers.{TransformerOp, TransformerWithExprOp, TransformerWithTypeOp}
 
 trait SymbolOps extends TypeOps with oo.SymbolOps { self =>

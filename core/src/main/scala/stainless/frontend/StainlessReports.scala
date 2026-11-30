@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import io.circe._
 import io.circe.syntax._
 import stainless.extraction.ExtractionSummary

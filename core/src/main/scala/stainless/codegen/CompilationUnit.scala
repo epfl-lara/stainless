@@ -3,6 +3,8 @@
 package stainless
 package codegen
 
+import inox.collections.*
+
 
 import inox.utils.UniqueCounter
 import runtime.Monitor

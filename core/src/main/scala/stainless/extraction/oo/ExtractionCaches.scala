@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 trait ExtractionCaches extends extraction.ExtractionCaches { self: oo.ExtractionContext =>
 
   private class ClassKey(private val cd: s.ClassDef) extends CacheKey {

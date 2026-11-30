@@ -1,6 +1,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import utils.{StringUtils, XLangDependenciesFinder}
 import extraction.xlang.trees as xt
 import inox.utils.Position

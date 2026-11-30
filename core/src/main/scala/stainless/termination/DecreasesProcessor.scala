@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 
 import scala.concurrent.duration._
 import scala.annotation.tailrec

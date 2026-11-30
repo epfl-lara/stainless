@@ -1,6 +1,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 trait DefinitionIdFinder extends transformers.DefinitionTraverser {
   val s: trees.Symbols
 

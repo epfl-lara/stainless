@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import extraction.throwing.trees._

@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import ir.Operators._
 import ir.PrimitiveTypes._
 import ir.Literals._

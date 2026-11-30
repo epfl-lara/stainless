@@ -4,6 +4,8 @@ package stainless
 package extraction
 package throwing
 
+import inox.collections.*
+
 import scala.collection.mutable
 
 /** Lifts exceptions into explicit result values.

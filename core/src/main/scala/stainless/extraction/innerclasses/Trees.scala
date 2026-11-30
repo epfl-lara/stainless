@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 trait Trees extends methods.Trees with Definitions with Types { self =>
 
   type Symbols >: Null <: InnerClassesAbstractSymbols

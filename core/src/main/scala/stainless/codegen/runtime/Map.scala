@@ -2,7 +2,7 @@
 
 package stainless.codegen.runtime
 
-import stainless.MutableOrderedMap
+import inox.collections.*
 
 
 import scala.collection.mutable.{Map => MutableMap}

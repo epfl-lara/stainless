@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
 
 trait GhostTraverser extends transformers.GhostTraverser {
   val trees: Trees

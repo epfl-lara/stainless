@@ -3,6 +3,8 @@
 package stainless
 package codegen
 
+import inox.collections.*
+
 
 import cafebabe._
 import cafebabe.AbstractByteCodes._

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 trait Definitions extends methods.Trees { self: Trees =>
 
   case class LocalClassDef(

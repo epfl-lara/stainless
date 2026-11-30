@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 import inox.utils.Position
 
 object optCheckHeapContracts extends inox.FlagOptionDef("check-heap-contracts", true)

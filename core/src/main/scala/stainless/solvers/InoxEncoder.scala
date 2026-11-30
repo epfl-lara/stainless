@@ -3,6 +3,8 @@
 package stainless
 package solvers
 
+import inox.collections.*
+
 import inox.transformers._
 
 class InoxEncoder private(override val t: inox.trees.type)

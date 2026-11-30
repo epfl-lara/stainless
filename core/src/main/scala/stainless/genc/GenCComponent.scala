@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import inox.utils.{ Position, NoPosition }
 import utils.{CheckFilter, DefinitionIdFinder, DependenciesFinder}
 

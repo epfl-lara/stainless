@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 class InvariantInitialization(override val s: Trees, override val t: Trees)
                              (using override val context: inox.Context)
   extends CachingPhase

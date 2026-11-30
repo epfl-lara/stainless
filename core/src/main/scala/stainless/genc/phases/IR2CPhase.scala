@@ -4,6 +4,8 @@ package stainless
 package genc
 package phases
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import ir.IRs.{ TIR }

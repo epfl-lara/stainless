@@ -2,6 +2,8 @@
 
 package stainless
 
+import inox.collections.*
+
 import inox.utils.InterruptManager
 
 object Context {
