@@ -115,6 +115,30 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     case NAryType(tps, _) => tps.exists(isMutableType(_, mutableClasses, visited))
   }
 
+  /** Whether a value of type `tpe` may contain a function value (a lambda), e.g. in one of its fields.
+   *  Conservative: true for `Any` and abstract type members. A type parameter is false: a lambda
+   *  created in a generic function doesn't have the type of one of its type parameters. */
+  def canContainFunction(tpe: Type): Boolean = canContainFunction(tpe, Set())
+
+  private def canContainFunction(tpe: Type, visited: Set[Identifier]): Boolean = tpe match {
+    case _ if tpe == Untyped => true
+    case _: FunctionType | _: PiType => true
+    case _: AnyType => true
+    case _: TypeParameter | _: TypeBounds => false
+    case RefinementType(vd, _) => canContainFunction(vd.tpe, visited)
+    case SigmaType(params, to) => (params.map(_.tpe) :+ to).exists(canContainFunction(_, visited))
+    case ct: ClassType =>
+      // A value of a class type can be of any of its subclasses
+      !visited(ct.id) && (ct.tcd +: ct.tcd.descendants).exists { tcd =>
+        tcd.fields.exists(vd => canContainFunction(vd.getType, visited + ct.id + tcd.id))
+      }
+    case adt: ADTType =>
+      !visited(adt.id) && adt.getSort.constructors.exists(_.fields.exists(vd => canContainFunction(vd.getType, visited + adt.id)))
+    case ta: TypeApply if ta.isAbstract => true
+    case ta: TypeApply => canContainFunction(ta.getType, visited)
+    case NAryType(tps, _) => tps.exists(canContainFunction(_, visited))
+  }
+
   private def isMutableADTType(adt: ADTType, mutableClasses: Set[Identifier], visited: Set[Identifier]): Boolean = {
     !visited(adt.id) &&
     adt.getSort.constructors.exists { cons =>

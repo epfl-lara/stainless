@@ -1,0 +1,3 @@
+[ Error  ] IndirectCaptureOfMutableField.scala:8:7: This lambda reads the var field value of g, and may outlive f (as its result, or stored into a mutable object): it would not see the later mutations of g. Such a lambda can only read the val fields of immutable type of the mutable objects it captures.
+                 x => g.value
+                 ^^^^^^^^^^^^
