@@ -25,7 +25,7 @@ trait SimplifierWithSolver extends inox.transformers.SimplifierWithPC { self =>
   } = inox.Program(trees)(symbols)
 
   /** The solver that decides the conditions of the paths. With a resource limit for each solver
-    * (`--z3-rlimit`, `--cvc5-rlimit`), a query is bounded by the resource limits and the unrolling
+    * (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`), a query is bounded by the resource limits and the unrolling
     * bound of `--partial-eval-work` (see [[verification.PartialEvalWork]]), which don't depend on the load of the machine. They replace
     * those of the verification conditions, so that what the simplifier proves, and thus the
     * conditions that it produces, don't depend on them. The timeout (`--timeout`) then only bounds
@@ -91,14 +91,15 @@ object SimplifierWithSolver {
     * the work of `--partial-eval-work`: they replace the resource limits and the unroll bound of the
     * verification conditions. */
   def limits(options: inox.Options): Seq[inox.OptionValue[?]] = {
-    import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    import inox.solvers.smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
     import verification.{optPartialEvalWork, PartialEvalWork}
     val work = options.findOptionOrDefault(optPartialEvalWork)
-    def replace(opt: inox.IntOptionDef, rlimit: Int) =
+    def replace(opt: inox.solvers.smtlib.RlimitOptionDef, rlimit: Double) =
       opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
     Seq(
       inox.solvers.unrolling.optUnrollBound(PartialEvalWork.unrollBound(work)),
       replace(optZ3Rlimit, PartialEvalWork.z3Rlimit(work)),
+      replace(optCVC4Rlimit, PartialEvalWork.cvc4Rlimit(work)),
       replace(optCVC5Rlimit, PartialEvalWork.cvc5Rlimit(work))
     )
   }

@@ -8,7 +8,7 @@ import scala.concurrent.duration._
 object DebugSectionPartialEval extends inox.DebugSection("partial-eval")
 
 /** How much work the queries of the partial evaluator, which decide the conditions of its paths, may
-  * each do when the solvers have a resource limit (`--z3-rlimit`, `--cvc5-rlimit`), as a factor of a
+  * each do when the solvers have a resource limit (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`), as a factor of a
   * number of millions of resource units per check for each solver and of
   * [[PartialEvalWork.baseUnrollBound]] unrollings, which replace the resource limits and the unroll
   * bound of the verification conditions for these queries, see [[transformers.SimplifierWithSolver]]. */
@@ -17,15 +17,19 @@ object optPartialEvalWork extends inox.DoubleOptionDef("partial-eval-work", 1.0,
 object PartialEvalWork {
   // The path conditions are small: on the benchmarks that partially evaluate calls, their queries
   // need at most 11 thousand resource units of z3 or cvc5 and 3 unrollings.
-  val baseZ3Rlimit: Int = 1
-  val baseCVC5Rlimit: Int = 1
+  val baseZ3Rlimit: Double = 1
+  val baseCVC4Rlimit: Double = 1
+  val baseCVC5Rlimit: Double = 1
   val baseUnrollBound: Int = 8
 
   private def scaled(base: Int, work: Double): Int = (base * work).round.toInt max 1
+  // A limit of 0 would be no limit: the least work still gets a thousand resource units
+  private def scaledRlimit(base: Double, work: Double): Double = base * work max 0.001
 
-  /** The resource limits of each check of z3 and of cvc5, in millions of units, for the given work factor. */
-  def z3Rlimit(work: Double): Int = scaled(baseZ3Rlimit, work)
-  def cvc5Rlimit(work: Double): Int = scaled(baseCVC5Rlimit, work)
+  /** The resource limits of each check of z3, cvc4 and cvc5, in millions of units, for the given work factor. */
+  def z3Rlimit(work: Double): Double = scaledRlimit(baseZ3Rlimit, work)
+  def cvc4Rlimit(work: Double): Double = scaledRlimit(baseCVC4Rlimit, work)
+  def cvc5Rlimit(work: Double): Double = scaledRlimit(baseCVC5Rlimit, work)
 
   /** The unrolling bound of each query for the given work factor. */
   def unrollBound(work: Double): Int = scaled(baseUnrollBound, work)

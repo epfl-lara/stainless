@@ -6,6 +6,8 @@ Usage: stainless-ci.sh [options]
 
   -h | -help               Print this message
   --bolts-dir       <DIR>  Directory where bolts is located (default: clones from GitHub).
+  --bolts-project   <DIR>  Only verify this bolts project, such as qoi (default: all of them).
+  --fast-bolts             Verify all the bolts projects but the heavy ones, QOI and ZipLex.
   --build-only             Only build the project, do not run tests.
   --skip-build             Do not build the project (saves time if the build is already up-to-date).
   --skip-bolts             Do not run the Bolts benchmarks.
@@ -43,7 +45,7 @@ mkdir -p $JAVA_OPTS_TMP_DIR
 chmod 777 $JAVA_OPTS_TMP_DIR
 SBT_DIR=$ROOT_DIR/temp  # make better later
 SBT=${SBT_DIR}/sbt/bin/sbt 
-LITE_BOLTS=false
+FAST_BOLTS=false
 
 # First parse the options
 while [[ $# -gt 0 ]]; do
@@ -54,12 +56,17 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
-    --lite-bolts)
-      LITE_BOLTS=true
+    --fast-bolts)
+      FAST_BOLTS=true
       shift # past argument
       ;;
     --bolts-dir)
       BOLTS_DIR="$2"
+      shift # past argument
+      shift # past value
+      ;;
+    --bolts-project)
+      BOLTS_PROJECT="$2"
       shift # past argument
       shift # past value
       ;;
@@ -178,21 +185,18 @@ fi
 if [ "$SKIP_BOLTS" = true ]; then
   echo "************** Skipping Bolts tests **************"
 else
-  if [ -z "$BOLTS_DIR" ]; then
-    if [ "$LITE_BOLTS" = true ]; then
-      echo "Running with the --lite-bolts flag, only running a subset of the tests"
-      bash bin/external-tests.sh --lite-bolts --skip-build
-    else
-      bash bin/external-tests.sh --skip-build
-    fi
-  else
-    if [ "$LITE_BOLTS" = true ]; then
-      echo "Running with the --lite-bolts flag, only running a subset of the tests"
-      bash bin/external-tests.sh --lite-bolts --skip-build --bolts-dir "$BOLTS_DIR"
-    else
-      bash bin/external-tests.sh --skip-build --bolts-dir "$BOLTS_DIR"
-    fi
+  BOLTS_ARGS=(--skip-build)
+  if [ -n "$BOLTS_DIR" ]; then
+    BOLTS_ARGS+=(--bolts-dir "$BOLTS_DIR")
   fi
+  if [ -n "$BOLTS_PROJECT" ]; then
+    echo "Only verifying the bolts project $BOLTS_PROJECT"
+    BOLTS_ARGS+=(--bolts-project "$BOLTS_PROJECT")
+  elif [ "$FAST_BOLTS" = true ]; then
+    echo "Verifying all the bolts projects but QOI and ZipLex"
+    BOLTS_ARGS+=(--fast-bolts)
+  fi
+  bash bin/external-tests.sh "${BOLTS_ARGS[@]}"
   if [ $? -ne 0 ]; then
     echo "Bolts benchmarks failed"
     exit 1
