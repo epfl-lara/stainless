@@ -153,7 +153,7 @@ object VerificationCache {
   import serializer.{given, _}
 
   /** The statuses that the cache of inconclusive VCs records, with their code in its file. */
-  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = Map(
+  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = OrderedMap(
     1.toByte -> VCStatus.Unknown,
     2.toByte -> VCStatus.Timeout,
     3.toByte -> VCStatus.ResourceLimit,
@@ -286,7 +286,7 @@ object VerificationCache {
     /** The run (its context) that last emptied each cache: a cache is emptied once per run, as
       * several checkers of a run load it, and a process can do several runs (`--watch`, tests).
       */
-    private val resetBy = scala.collection.mutable.Map[File, java.lang.ref.WeakReference[inox.Context]]()
+    private val resetBy = MutableOrderedMap[File, java.lang.ref.WeakReference[inox.Context]]()
 
     /**
      * Opens an ObjectInputStream and catches corruption errors
