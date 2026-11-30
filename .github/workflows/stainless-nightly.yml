@@ -5,7 +5,7 @@ on:
     - cron: '0 1 * * *'
 # The nightly run verifies everything with the solvers, from empty VC caches, and saves the caches
 # for the runs of the following day (see the vc-cache input of stainless-tests.yml and
-# stainless-lite-bolts.yml). The caches are saved even when a test fails: they only hold VCs proven
+# stainless-bolts.yml). The caches are saved even when a test fails: they only hold VCs proven
 # valid.
 jobs:
   tests:

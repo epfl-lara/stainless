@@ -7,7 +7,7 @@ Usage: stainless-ci.sh [options]
   -h | -help               Print this message
   --bolts-dir       <DIR>  Directory where bolts is located (default: clones from GitHub).
   --bolts-project   <DIR>  Only verify this bolts project, such as qoi (default: all of them).
-  --lite-bolts             Only verify the projects of bolts' tctests_lite.txt.
+  --fast-bolts             Verify all the bolts projects but the heavy ones, QOI and ZipLex.
   --build-only             Only build the project, do not run tests.
   --skip-build             Do not build the project (saves time if the build is already up-to-date).
   --skip-bolts             Do not run the Bolts benchmarks.
@@ -45,7 +45,7 @@ mkdir -p $JAVA_OPTS_TMP_DIR
 chmod 777 $JAVA_OPTS_TMP_DIR
 SBT_DIR=$ROOT_DIR/temp  # make better later
 SBT=${SBT_DIR}/sbt/bin/sbt 
-LITE_BOLTS=false
+FAST_BOLTS=false
 
 # First parse the options
 while [[ $# -gt 0 ]]; do
@@ -56,8 +56,8 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
-    --lite-bolts)
-      LITE_BOLTS=true
+    --fast-bolts)
+      FAST_BOLTS=true
       shift # past argument
       ;;
     --bolts-dir)
@@ -192,9 +192,9 @@ else
   if [ -n "$BOLTS_PROJECT" ]; then
     echo "Only verifying the bolts project $BOLTS_PROJECT"
     BOLTS_ARGS+=(--bolts-project "$BOLTS_PROJECT")
-  elif [ "$LITE_BOLTS" = true ]; then
-    echo "Running with the --lite-bolts flag, only running a subset of the tests"
-    BOLTS_ARGS+=(--lite-bolts)
+  elif [ "$FAST_BOLTS" = true ]; then
+    echo "Verifying all the bolts projects but QOI and ZipLex"
+    BOLTS_ARGS+=(--fast-bolts)
   fi
   bash bin/external-tests.sh "${BOLTS_ARGS[@]}"
   if [ $? -ne 0 ]; then

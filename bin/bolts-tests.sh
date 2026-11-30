@@ -2,9 +2,9 @@
 
 set -e
 
-# --lite flag
-if [[ "$1" == "--lite" ]]; then
-  LITE_BOLTS=true
+# --fast: all the projects but the two heavy ones, QOI and ZipLex
+if [[ "$1" == "--fast" ]]; then
+  FAST_BOLTS=true
   shift # past argument
 fi
 # --project <path>: only verify this bolts project (such as qoi)
@@ -33,9 +33,9 @@ fi
 if [[ -n "$PROJECT" ]]; then
   echo "Only verifying the bolts project $PROJECT"
   bash ./run-one-test.sh stainless-dotty "$PROJECT"
-elif [[ "$LITE_BOLTS" = true ]]; then
-  echo "Running with the --lite-bolts flag, only running a subset of the tests"
-  bash ./run-tests.sh --lite stainless-dotty
+elif [[ "$FAST_BOLTS" = true ]]; then
+  echo "Running the fast bolts tests: all the projects but QOI and ZipLex"
+  bash ./run-tests.sh --fast stainless-dotty
 else
   bash ./run-tests.sh stainless-dotty
 fi

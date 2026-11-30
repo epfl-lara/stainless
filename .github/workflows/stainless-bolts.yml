@@ -1,4 +1,4 @@
-name: Stainless Lite Bolts
+name: Stainless Bolts
 on:
   workflow_dispatch:
   pull_request:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The subset of bolts in tctests_lite.txt, and the two heavy projects, QOI and ZipLex. They
+  # All the bolts projects, in three jobs: the two heavy ones, QOI and ZipLex, and the others. They
   # reuse the VCs that the nightly run proved valid, unless the change could make the cache hide
   # something (see the vc-cache-mode action), so most of their VCs skip the solvers.
   bolts:
@@ -23,9 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The name of the check before the heavy projects were added, which branch protection may require
-          - name: bolts-lite
-            args: --lite-bolts
+          - name: bolts-fast
+            args: --fast-bolts
           - name: bolts-heavy-qoi
             args: --bolts-project qoi
           - name: bolts-heavy-ziplex
