@@ -40,7 +40,7 @@ TERMINATION_MARGIN = 2
 
 
 def has_rlimit(solver):
-    return solver == "smt-cvc5" or "z3" in solver
+    return solver in ("smt-cvc4", "smt-cvc5") or "z3" in solver
 
 
 def load_runs(dirs):
