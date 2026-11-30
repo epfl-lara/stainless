@@ -229,7 +229,14 @@ def main():
     for suite, budget in sorted(budgets.items()):
         if not budget["overrides"]:
             del budget["overrides"]
-        with open(os.path.join(args.out, f"{suite}.json"), "w") as fh:
+        # Keep the slow benchmarks that the current budget marks, which a calibration doesn't propose
+        path = os.path.join(args.out, f"{suite}.json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                slow = json.load(fh).get("slow")
+            if slow:
+                budget["slow"] = slow
+        with open(path, "w") as fh:
             json.dump(budget, fh, indent=2, sort_keys=True)
             fh.write("\n")
 

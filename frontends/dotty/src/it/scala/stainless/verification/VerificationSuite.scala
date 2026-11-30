@@ -284,8 +284,8 @@ class VerificationSuite extends VerificationComponentTestSuite {
       case other => fail(s"An unknown solver: $other")
     }
     val ignoredCodegen = ctx.options.findOptionOrDefault(evaluators.optCodeGen) && ignoreCodegen(name)
-    // the benchmarks marked slow in slow-tests.json (see ComponentTestSuite.skippedAsSlow)
-    val slow = ComponentTestSuite.skippedAsSlow("VerificationSuite", name, Some(solvers.head))
+    // the benchmarks that the budget of the suite marks slow (see Budgeted.skippedAsSlow)
+    val slow = skippedAsSlow(name, Some(solvers.head))
     if (ignoredSolver || ignoredCodegen || slow) Ignore else super.filter(ctx, name)
   }
 

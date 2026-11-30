@@ -41,10 +41,10 @@ class EquivChkSuite extends ComponentTestSuite {
   for (Benchmark(benchmarkDir, runs, programSymbols) <- benchmarkData) {
     for (Run(num, conf) <- runs) {
       val testName = s"$benchmarkDir${num.map(n => s" (variant $n)").getOrElse("")}"
-      // The name of the benchmark in the budget of the suite, in its calibration and in slow-tests.json
+      // The name of the benchmark in the budget of the suite and in its calibration
       val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
       if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num } ||
-          ComponentTestSuite.skippedAsSlow("EquivChkSuite", name)) {
+          skippedAsSlow(name)) {
         test(testName, _ => Ignore)(())
       } else {
         test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, testName, ctx0.options) { extra =>

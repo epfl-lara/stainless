@@ -116,20 +116,6 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
     */
   val skipSlowTests: Boolean = sys.props.get("skip-slow-tests").contains("true")
 
-  /** The tests marked slow, in `frontends/benchmarks/slow-tests.json`: for each suite, its slow
-    * benchmarks, named as in its budget (such as `verification/valid/Countable`), with the solvers
-    * that they are slow with, or none for all of them.
-    */
-  private lazy val slowTests: Map[String, Map[String, Seq[String]]] =
-    Option(getClass.getResource("/slow-tests.json")).map { url =>
-      val json = String(url.openStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
-      _root_.io.circe.parser.decode[Map[String, Map[String, Seq[String]]]](json).fold(throw _, identity)
-    }.getOrElse(Map.empty)
-
-  /** Whether the benchmark `name` of `suite`, with `solver`, is left out as slow (see [[skipSlowTests]]). */
-  def skippedAsSlow(suite: String, name: String, solver: Option[String] = None): Boolean =
-    skipSlowTests && slowTests.get(suite).flatMap(_.get(name)).exists(solvers => solvers.isEmpty || solver.exists(solvers.contains))
-
   /** The benchmarks that compare functions, which they need intensional function equality for, as
     * Inox rejects such comparisons by default.
     */

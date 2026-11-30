@@ -35,5 +35,19 @@
         "rlimit": 29
       }
     }
+  },
+  "slow": {
+    "verification/valid/BigIntMonoidLaws": [
+      "princess"
+    ],
+    "verification/valid/FoldAssociative": [
+      "princess"
+    ],
+    "verification/valid/ForallExistsTest": [
+      "princess"
+    ],
+    "verification/valid/Lists6": [
+      "princess"
+    ]
   }
 }

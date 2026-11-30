@@ -31,5 +31,9 @@
         "terminationWork": 1.0
       }
     }
+  },
+  "slow": {
+    "equivalence/cloudSculpting": [],
+    "equivalence/separate/2": []
   }
 }

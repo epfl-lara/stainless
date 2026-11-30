@@ -23,7 +23,8 @@ import inox.solvers.unrolling.optUnrollBound
  *  {{{
  *  {
  *    "budgets": { "smt-z3": { "rlimit": 10, "unrollBound": 24, "terminationWork": 1.0 } },
- *    "overrides": { "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } } }
+ *    "overrides": { "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } } },
+ *    "slow": { "verification/valid/Bar": ["princess"], "verification/valid/Baz": [] }
  *  }
  *  }}}
  *  `rlimit` is the resource limit of each check, in millions of units (`--z3-rlimit`,
@@ -33,6 +34,10 @@ import inox.solvers.unrolling.optUnrollBound
  *  (`--partial-eval-work`); no suite sets it, as the default work of 1.0 gives the queries of the
  *  benchmarks that partially evaluate calls about 100 times what they need. The timeout of the suite
  *  stays as a backstop.
+ *
+ *  `slow` marks the slow benchmarks of the suite, with the solvers that they are slow with, or with
+ *  none for all of them. The pull request builds leave them out (see
+ *  [[ComponentTestSuite.skipSlowTests]]), and the nightly build runs them.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
  *  `scripts/propose-budgets.py`).
@@ -51,7 +56,12 @@ object Budgets:
       Limits(rlimit.orElse(other.rlimit), unrollBound.orElse(other.unrollBound), terminationWork.orElse(other.terminationWork),
         partialEvalWork.orElse(other.partialEvalWork))
 
-  case class Budget(budgets: Map[String, Limits], overrides: Map[String, Map[String, Limits]] = Map.empty):
+  case class Budget(budgets: Map[String, Limits], overrides: Map[String, Map[String, Limits]] = Map.empty,
+                    slow: Map[String, Seq[String]] = Map.empty):
+    /** Whether the benchmark `name` is marked slow with `solver`, or with all solvers when there is none. */
+    def isSlow(name: String, solver: Option[String]): Boolean =
+      slow.get(name).exists(solvers => solvers.isEmpty || solver.exists(solvers.contains))
+
     /** The limits of the benchmark `name` (such as `verification/valid/Countable`) with `solver`. */
     def limits(name: String, solver: String): Option[Limits] =
       val overridden = overrides.get(name).flatMap(_.get(solver))
@@ -62,7 +72,7 @@ object Budgets:
   given Decoder[Limits] = deriveDecoder
   given Encoder[Limits] = deriveEncoder[Limits].mapJson(_.dropNullValues)
   given Decoder[Budget] = deriveDecoder[Budget].prepare(_.withFocus(_.mapObject(obj =>
-    if obj.contains("overrides") then obj else obj.add("overrides", Json.obj()))))
+    Seq("overrides", "slow").foldLeft(obj)((obj, key) => if obj.contains(key) then obj else obj.add(key, Json.obj())))))
   given Encoder[Budget] = deriveEncoder
 
   def parse(json: String): Budget = decode[Budget](json).fold(throw _, identity)
@@ -160,6 +170,13 @@ object Calibration:
   /** Whether the benchmarks of a configuration with `options` run the termination checker. */
   def checksTermination(options: inox.Options): Boolean =
     options.findOptionOrDefault(termination.optCheckMeasures) != stainless.utils.YesNoOnly.No
+
+  /** Whether the benchmark `name` is left out as slow with `solver`: when the pull request builds
+   *  leave out the slow tests (see [[ComponentTestSuite.skipSlowTests]]) and the budget of the suite
+   *  marks it slow with `solver`, or with all solvers.
+   */
+  protected def skippedAsSlow(name: String, solver: Option[String] = None): Boolean =
+    ComponentTestSuite.skipSlowTests && budget.exists(_.isSlow(name, solver))
 
   /** The options of a calibration run besides its limits: every verification condition is checked,
    *  rather than only those that are checked before the first one that fails (`--fail-early`,
