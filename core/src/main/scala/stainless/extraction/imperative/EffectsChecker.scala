@@ -118,14 +118,6 @@ trait EffectsChecker { self: EffectsAnalyzer =>
 
             super.traverse(mt)
 
-          case mt @ MutableMapType(from, _) =>
-            if (isMutableType(from)) {
-              throw ImperativeEliminationException(tpe,
-                s"Cannot instantiate a mutable map ${tpe.asString} with a mutable key type ${from.asString}")
-            }
-
-            super.traverse(mt)
-
           case _ => super.traverse(tpe)
         }
 
@@ -217,26 +209,6 @@ trait EffectsChecker { self: EffectsAnalyzer =>
             }
 
             super.traverse(adt)
-
-          case upd @ MutableMapUpdated(m, k, v) =>
-            m.getType match {
-              case MutableMapType(_, to) if !isMutableType(to) => ()
-              case _ =>
-                throw ImperativeEliminationException(e,
-                  s"Cannot use `updated` on a MutableMap whose range is a mutable type (${m.getType}).")
-            }
-
-            super.traverse(upd)
-
-          case dup @ MutableMapDuplicate(m) =>
-            m.getType match {
-              case MutableMapType(_, to) if !isMutableType(to) => ()
-              case _ =>
-                throw ImperativeEliminationException(e,
-                  s"Cannot use `duplicate` on a MutableMap whose range is a mutable type (${m.getType}).")
-            }
-
-            super.traverse(dup)
 
           case la @ LargeArray(_, default, _, _) =>
             // The `default` expression is the one that is going to be repeated n times, so it must be referentially transparent.

@@ -160,7 +160,6 @@ trait ASTExtractors {
 
   protected lazy val setSym         = classFromName("stainless.lang.Set")
   protected lazy val mapSym         = classFromName("stainless.lang.Map")
-  protected lazy val mutableMapSym  = classFromName("stainless.lang.MutableMap")
   protected lazy val bagSym         = classFromName("stainless.lang.Bag")
   protected lazy val realSym        = classFromName("stainless.lang.Real")
    protected lazy val cellSym       = classFromName("stainless.lang.Cell")
@@ -264,10 +263,6 @@ trait ASTExtractors {
 
   def isMapSym(sym: Symbol) : Boolean = {
     getResolvedTypeSym(sym) == mapSym
-  }
-
-  def isMutableMapSym(sym: Symbol) : Boolean = {
-    getResolvedTypeSym(sym) == mutableMapSym
   }
 
   def isBagSym(sym: Symbol) : Boolean = {
@@ -1654,14 +1649,6 @@ trait ASTExtractors {
       def unapply(tree: tpd.Apply) : Option[tpd.Tree] = tree match {
         case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "forall"), _), List(fun)) =>
           Some(fun)
-        case _ => None
-      }
-    }
-
-    object ExMutableMapWithDefault {
-      def unapply(tree: tpd.Apply): Option[(tpd.Tree, tpd.Tree, tpd.Tree)] = tree match {
-        case Apply(TypeApply(ExSymbol("stainless", "lang", "MutableMap$", "withDefaultValue"), List(tptFrom, tptTo)), List(default)) =>
-          Some(tptFrom, tptTo, default)
         case _ => None
       }
     }

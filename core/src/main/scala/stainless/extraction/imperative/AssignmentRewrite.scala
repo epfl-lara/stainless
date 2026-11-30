@@ -126,11 +126,6 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
             withBindings(bindings, ArrayUpdate(receiver, normalizedIndex, transform(value)).copiedFrom(e))
 
-          case MutableMapUpdate(map, key, value) =>
-            val (bindings, receiver, normalizedKey) = normalizeUpdate(map, key, "key")
-
-            withBindings(bindings, MutableMapUpdate(receiver, normalizedKey, transform(value)).copiedFrom(e))
-
           case ArraySelect(array, index) =>
             val (bindings, normalizedArray, normalizedIndex) = normalizeAccess(array, index, "array", "index")
 
@@ -140,16 +135,6 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
             val (bindings, normalizedArray, normalizedIndex) = normalizeAccess(array, index, "array", "index")
 
             withBindings(bindings, ArrayUpdated(normalizedArray, normalizedIndex, transform(value)).copiedFrom(e))
-
-          case MutableMapUpdated(map, key, value) =>
-            val (bindings, normalizedMap, normalizedKey) = normalizeAccess(map, key, "map", "key")
-
-            withBindings(bindings, MutableMapUpdated(normalizedMap, normalizedKey, transform(value)).copiedFrom(e))
-
-          case MutableMapApply(map, key) =>
-            val (bindings, normalizedMap, normalizedKey) = normalizeAccess(map, key, "map", "key")
-
-            withBindings(bindings, MutableMapApply(normalizedMap, normalizedKey).copiedFrom(e))
 
           case _: ClassSelector | _: TupleSelect =>
             val exprOps.Deconstructor(owner +: rest, rebuild) = e: @unchecked
@@ -162,10 +147,9 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         }
       }
 
-      /** The indices and keys read in `e` that may change while `e` runs. */
+      /** The indices read in `e` that may change while `e` runs. */
       private def changingIndices(e: Expr): Set[Expr] = exprOps.collect[Expr] {
         case ArraySelect(_, index) if !symbols.isImmutableExpression(index) => Set(index)
-        case MutableMapApply(_, key) if !symbols.isImmutableExpression(key) => Set(key)
         case _ => Set.empty
       }(e)
 
@@ -200,12 +184,6 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           val (indexBindings, normalizedIndex) = bindUnlessImmutable(index, "index")
 
           (ownerBindings ++ indexBindings, ArraySelect(normalizedOwner, normalizedIndex).copiedFrom(e))
-
-        case MutableMapApply(owner, key) =>
-          val (ownerBindings, normalizedOwner) = normalizePath(owner)
-          val (keyBindings, normalizedKey) = bindUnlessImmutable(key, "key")
-
-          (ownerBindings ++ keyBindings, MutableMapApply(normalizedOwner, normalizedKey).copiedFrom(e))
 
         case _ =>
           bind(e, "receiver")
@@ -451,10 +429,9 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       }
 
       def refreshesAt(point: ProgramPoint): Option[Seq[Refresh]] = (point.e, functionAnalysis.heapAt.get(point.id)) match {
-        case (_: FieldAssignment | _: ArrayUpdate | _: MutableMapUpdate | WriteBack(_), None) => Some(Seq.empty)
+        case (_: FieldAssignment | _: ArrayUpdate | WriteBack(_), None) => Some(Seq.empty)
         case (e @ FieldAssignment(obj, selector, value), Some(heap)) => Some(mutationRefreshes(e, heap, obj, FieldAccessor(selector), value))
         case (e @ ArrayUpdate(array, index, value), Some(heap)) => Some(mutationRefreshes(e, heap, array, ElementAccessor(index), value))
-        case (e @ MutableMapUpdate(map, key, value), Some(heap)) => Some(mutationRefreshes(e, heap, map, ElementAccessor(key), value))
         case (e @ WriteBack(target), Some(heap)) => Some(writeBackRefreshes(e, heap, target))
         case (e: ApplyLetRec, Some(heap)) if capturedMutations(e.id).nonEmpty => Some(captureRefreshes(e, heap))
         case _ => None
@@ -525,9 +502,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       def assertionsAt(point: ProgramPoint): Option[Seq[Expr]] = (point.e, functionAnalysis.heapAt.get(point.id)) match {
         case (e: ArrayUpdate, Some(heap)) => Some(updateAssertions(e, heap, e.array, e.index))
-        case (e: MutableMapUpdate, Some(heap)) => Some(updateAssertions(e, heap, e.map, e.key))
         case (e: ArrayUpdated, Some(heap)) if !CallResult.isWithin(e.value) => Some(updateAssertions(e, heap, e.array, e.index))
-        case (e: MutableMapUpdated, Some(heap)) if !CallResult.isWithin(e.value) => Some(updateAssertions(e, heap, e.map, e.key))
         case (e: FunctionInvocation, Some(heap)) => Some(argumentAssertions(e, heap, e.args))
         case (e: ApplyLetRec, Some(heap)) => Some(argumentAssertions(e, heap, e.args))
         case (e: Application, Some(heap)) => Some(argumentAssertions(e, heap, e.args))

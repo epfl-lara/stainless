@@ -91,8 +91,6 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
           throw ImperativeEliminationException(tpe, s"Cannot instantiate a bag ${tpe.asString} with a mutable type ${element.asString}")
         case MapType(from, _) if isMutableType(from) =>
           throw ImperativeEliminationException(tpe, s"Cannot instantiate a map ${tpe.asString} with a mutable key type ${from.asString}")
-        case MutableMapType(from, _) if isMutableType(from) =>
-          throw ImperativeEliminationException(tpe, s"Cannot instantiate a mutable map ${tpe.asString} with a mutable key type ${from.asString}")
         case _ =>
       }
 

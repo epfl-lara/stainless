@@ -207,11 +207,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
     def bind(x: ValDef, e: Expr): Accessor = this
   }
 
-  case class MutableMapAccessor(index: Expr) extends Accessor {
-    def asString(using inox.Context) = s"MutableMapAccessor(${index.asString})"
-    def bind(x: ValDef, e: Expr): Accessor = MutableMapAccessor(bindNonValue(x, e, index))
-  }
-
   case class TupleFieldAccessor(index: Int) extends Accessor {
     def asString(using inox.Context) = s"TupleFieldAccessor($index)"
     def bind(x: ValDef, e: Expr): Accessor = this
@@ -230,7 +225,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
     def bind(x: ValDef, e: Expr) = Path(path.map(_.bind(x, e)))
 
     // can return `true` even if `this` is not really a prefix of `that`
-    // (because of array and mutable map accessors)
+    // (because of array accessors)
     def maybePrefixOf(that: Path): Boolean = {
       // TODO: more expressions can be added to be "provably different"
       def provablyDifferent(index1: Expr, index2: Expr): Boolean = (index1, index2) match {
@@ -253,8 +248,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           rec(xs1, xs2)
         case (TupleFieldAccessor(id1) +: xs1, TupleFieldAccessor(id2) +: xs2) if id1 == id2 =>
           rec(xs1, xs2)
-        case (MutableMapAccessor(_) +: xs1, MutableMapAccessor(_) +: xs2) =>
-          rec(xs1, xs2)
         case _ => false
       }
 
@@ -275,8 +268,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           rec(xs1, xs2)
         case (TupleFieldAccessor(id1) +: xs1, TupleFieldAccessor(id2) +: xs2) if id1 == id2 =>
           rec(xs1, xs2)
-        case (MutableMapAccessor(k1) +: xs1, MutableMapAccessor(k2) +: xs2) if k1 == k2 =>
-          rec(xs1, xs2)
         case _ => false
       }
 
@@ -292,7 +283,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         case TupleFieldAccessor(idx) => s"._$idx"
         case ArrayAccessor(idx) => s"(${idx.asString})"
         case UnknownArrayAccessor => s"(???)"
-        case MutableMapAccessor(idx) => s"(${idx.asString})"
       }.mkString("")
 
     override def toString: String = asString
@@ -326,9 +316,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
 
       case ArrayAccessor(idx) +: xs =>
         wrap(ArraySelect(expr, idx), xs)
-
-      case MutableMapAccessor(idx) +: xs =>
-        wrap(MutableMapApply(expr, idx), xs)
 
       case Seq() =>
         Some(expr)
@@ -538,8 +525,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       getTargets(e, kind, ClassFieldAccessor(field) +: path)
     case TupleSelect(e, idx) => getTargets(e, kind, TupleFieldAccessor(idx) +: path)
     case ArraySelect(a, idx) => getTargets(a, kind, ArrayAccessor(idx) +: path)
-    case MutableMapApply(a, idx) => getTargets(a, kind, MutableMapAccessor(idx) +: path)
-    case MutableMapDuplicate(m) => getTargets(m, kind, path)
 
     case ADT(id, _, args) => path match {
     case ADTFieldAccessor(fid) +: rest =>
@@ -737,10 +722,6 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       // ArrayUpdated returns a mutable array, which by definition is a clone of the original
       case ArrayUpdated(IsTyped(_, ArrayType(base)), _, _) => !isMutableType(base)
 
-      // MutableMapDuplicate returns a fresh duplicate by definition
-      case MutableMapDuplicate(IsTyped(_, MutableMapType(from, to))) =>
-        !isMutableType(from) && !isMutableType(to)
-
       // snapshots & fresh copies are fresh
       case Snapshot(_) => true
       case FreshCopy(_) => true
@@ -794,10 +775,10 @@ trait EffectsAnalyzer extends oo.CachingPhase {
     case ClassSelector(expr, field) =>
       val c @ ClassType(_, _) = expr.getType: @unchecked
       !c.getField(field).get.flags.contains(IsVar) && isReferentiallyTransparent(expr)
-    case _: (ArraySelect | MutableMapApply) => false
+    case _: ArraySelect => false
     case _: (Literal[t] | Lambda) => true
     case fi @ FunctionInvocation(_, _, _) => functionTypeEffects(fi.tfd.functionType).isEmpty
-    case _: (Application | ApplyLetRec | Swap | CellSwap | ArrayUpdate | MutableMapUpdate | FieldAssignment | Assignment) => false
+    case _: (Application | ApplyLetRec | Swap | CellSwap | ArrayUpdate | FieldAssignment | Assignment) => false
     case Operator(es, _) => es.forall(isReferentiallyTransparent)
   }
 
@@ -873,18 +854,8 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         rec(o, env) ++ rec(idx, env) ++ rec(v, env) ++
         effect(o, env).map(_.precise(ArrayAccessor(idx)))
 
-      case MutableMapUpdate(map, key, value) =>
-        rec(map, env) ++ rec(key, env) ++ rec(value, env) ++
-        effect(map, env).map(_.precise(MutableMapAccessor(key)))
-
-      case MutableMapUpdated(map, key, value) =>
-        rec(map, env) ++ rec(key, env) ++ rec(value, env)
-
       case ArrayUpdated(arr, key, value) =>
         rec(arr, env) ++ rec(key, env) ++ rec(value, env)
-
-      case MutableMapDuplicate(map) =>
-        rec(map, env)
 
       case fa @ FieldAssignment(o, id, v) =>
         val field = fa.getField.getOrElse(throw MalformedStainlessCode(expr, s"Couldn't find field ${id.asString} in field assignment ${expr.asString}"))

@@ -88,7 +88,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
     private def computeLiveness(using Symbols): HeapApproximationGraph = {
       def readsCollection(value: Expr): Boolean = value match {
         case _: Snapshot | _: FreshCopy => false
-        case _: ArraySelect | _: MutableMapApply => true
+        case _: ArraySelect => true
         case _ =>
           val Deconstructor(operands, _) = value: @unchecked
           operands.exists(readsCollection)
@@ -104,7 +104,6 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
           case LetVar(vd, value, _) => Seq(vd.id -> sourcesOf(value))
           case Assignment(v, value) => Seq(v.id -> sourcesOf(value))
           case ArrayUpdate(array, _, value) => exprOps.variablesOf(value).toSeq.map(_.id -> exprOps.variablesOf(array).map(_.id))
-          case MutableMapUpdate(map, _, value) => exprOps.variablesOf(value).toSeq.map(_.id -> exprOps.variablesOf(map).map(_.id))
           case _ => Seq.empty
         })
         .groupMapReduce(_._1)(_._2)(_ ++ _)
@@ -245,18 +244,6 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
             .withTransitions(newPoint, next)
 
           (arrayPoint, graph4)
-
-        case e @ MutableMapUpdate(map, key, value) =>
-          val newPoint = ExpressionID(e)
-          val (valuePoint, graph1) = buildRec(graph, scope, Set(newPoint), value)
-          val (keyPoint, graph2) = buildRec(graph1, scope, Set(valuePoint), key)
-          val (mapPoint, graph3) = buildRec(graph2, scope, Set(keyPoint), map)
-
-          val graph4 = graph3
-            .withProgramPoint(scope, e)
-            .withTransitions(newPoint, next)
-
-          (mapPoint, graph4)
 
         case e @ IfExpr(cond, thn, els) =>
           val newPoint = ExpressionID(e)

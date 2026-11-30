@@ -107,7 +107,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** Whether this value is the original content of a parameter or a slot, rather than an object created by the code. */
     def isOriginal: Boolean = site.expr match {
-      case _: ClassSelector | _: TupleSelect | _: ArraySelect | _: MutableMapApply | _: Variable => true
+      case _: ClassSelector | _: TupleSelect | _: ArraySelect | _: Variable => true
       case _ => false
     }
 
@@ -119,7 +119,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** The value produced at `site`, of the kind given by its type. */
     def apply(site: ExpressionID, tpe: Type)(using Symbols): HeapValue = tpe.getType match {
       case _: TupleType => HeapTuple(site)
-      case _: ArrayType | _: MutableMapType => HeapCollection(site)
+      case _: ArrayType => HeapCollection(site)
       case _ => HeapInstance(site)
     }
   }
@@ -167,7 +167,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def hasSlot(accessor: HeapAccessor)(using Symbols): Boolean = accessor.isInstanceOf[TupleAccessor]
   }
 
-  /** An array or a mutable map. */
+  /** An array. */
   case class HeapCollection(site: ExpressionID) extends HeapValue {
     /** The elements of this collection, a node that collections sharing their elements point to. */
     def elements: HeapElements = HeapElements(this)
@@ -192,11 +192,11 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   /** The elements of a collection, kept apart so that several collections can share them. */
   case class HeapElements(owner: HeapCollection) extends HeapObject
 
-  /** The element of a collection at a given index or key. */
+  /** The element of a collection at a given index. */
   case class HeapElement(owner: HeapCollection, accessor: ElementAccessor) extends HeapSlot {
     def parent: HeapObject = owner.elements
 
-    /** The index or key of this element. */
+    /** The index of this element. */
     def index: Expr = accessor.index
 
     /** Whether the index of this element mentions one of `identifiers`. */
@@ -570,7 +570,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   /** A tuple component, counted from 1. */
   case class TupleAccessor(index: Int) extends HeapAccessor
 
-  /** A collection element, at an index or key. */
+  /** A collection element, at an index. */
   case class ElementAccessor(index: Expr) extends HeapAccessor
 
   object HeapAccessor {
@@ -579,7 +579,6 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case ClassSelector(owner, field) => appended(owner, FieldAccessor(field))
       case TupleSelect(owner, index) => appended(owner, TupleAccessor(index))
       case ArraySelect(owner, index) => appended(owner, ElementAccessor(index))
-      case MutableMapApply(owner, key) => appended(owner, ElementAccessor(key))
       case AsInstanceOf(owner, _) => fromExpression(owner)
       case Annotated(owner, _) => fromExpression(owner)
       case _ => (e, Seq.empty)
@@ -591,7 +590,6 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case (owner, TupleAccessor(index)) => TupleSelect(owner, index).copiedFrom(owner)
       case (owner, ElementAccessor(index)) => owner.getType.getType match {
         case _: ArrayType => ArraySelect(owner, index).copiedFrom(owner)
-        case _: MutableMapType => MutableMapApply(owner, index).copiedFrom(owner)
         case _ => throw AliasingRewriteException.unrebuildableValue(owner)
       }
     }
@@ -646,7 +644,6 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         case TupleAccessor(index) +: rest => updatedTuple(base, index, updated(TupleSelect(base, index).copiedFrom(base), rest, value))
         case ElementAccessor(index) +: rest => base.getType.getType match {
           case _: ArrayType => ArrayUpdated(base, index, updated(ArraySelect(base, index).copiedFrom(base), rest, value)).copiedFrom(base)
-          case _: MutableMapType => MutableMapUpdated(base, index, updated(MutableMapApply(base, index).copiedFrom(base), rest, value)).copiedFrom(base)
           case _ => throw AliasingRewriteException.unrebuildableValue(base)
         }
       }

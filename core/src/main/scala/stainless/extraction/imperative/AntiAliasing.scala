@@ -220,9 +220,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           case (ArrayType(base), ArrayAccessor(idx) +: xs) =>
             select(pos, base, ArraySelect(expr, idx).setPos(pos), xs)
 
-          case (MutableMapType(from, to), MutableMapAccessor(idx) +: xs) =>
-            select(pos, to, MutableMapApply(expr, idx).setPos(pos), xs)
-
           case (_, Nil) => (BooleanLiteral(true).setPos(pos), expr)
           
           case (_, _) => throw MatchError(s"Cannot select $path on type $tpe", pos)
@@ -857,16 +854,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
             val updates = updatedTargetsAndAliases(targets, recV, env, up.getPos)
             Block(updates, UnitLiteral().copiedFrom(up)).copiedFrom(up)
 
-          case up @ MutableMapUpdate(map, k, v) =>
-            assertReferentiallyTransparent(k)
-            val recK = transform(k, env)
-            val recV = transform(v, env)
-            val targets = getDirectTargetsDealiased(map, MutableMapAccessor(recK), env)
-              .getOrElse(throw MalformedStainlessCode(up, "Unsupported form of map updated"))
-
-            val updates = updatedTargetsAndAliases(targets, recV, env, up.getPos)
-            Block(updates, UnitLiteral().copiedFrom(up)).copiedFrom(up)
-
           case as @ FieldAssignment(o, id, v) =>
             val field = as.getField.getOrElse(throw MalformedStainlessCode(as, s"Unknown field ${id.name}"))
             val accessor = typeToAccessor(o.getType, field)
@@ -1141,10 +1128,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           val r = freshenLocals(rec(Annotated(ArraySelect(receiver, index).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), fs))
           freshenLocals(ArrayUpdated(receiver, index, r).copiedFrom(newValue))
 
-        case MutableMapAccessor(index) :: fs =>
-          val r = freshenLocals(rec(Annotated(MutableMapApply(receiver, index).copiedFrom(newValue), Seq(DropVCs)).copiedFrom(newValue), fs))
-          freshenLocals(MutableMapUpdated(receiver, freshenLocals(index), r).copiedFrom(newValue))
-
         case Nil => newValue
       }
 
@@ -1365,9 +1348,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
         case ma @ MapApply(_, _) =>
           normalizeForTarget(ma)
 
-        case ma @ MutableMapApply(_, _) =>
-          normalizeForTarget(ma)
-
         case asgn @ Assignment(vr, value) =>
           val (ctxValue, normValue) = doNormalize(value)
           (ctxValue, Assignment(vr, normValue).copiedFrom(asgn))
@@ -1388,18 +1368,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           val (ctxI, normI) = normalizeSelector(i)
           val (ctxV, normV) = doNormalize(v)
           (ctxArr compose ctxI compose ctxV, ArrayUpdated(normArr, normI, normV).copiedFrom(up))
-
-        case up @ MutableMapUpdate(map, k, v) =>
-          val (ctxMap, normMap) = normalizeForTarget(map)
-          val (ctxK, normK) = normalizeSelector(k)
-          val (ctxV, normV) = doNormalize(v)
-          (ctxMap compose ctxK compose ctxV, MutableMapUpdate(normMap, normK, normV).copiedFrom(up))
-
-        case up @ MutableMapUpdated(map, k, v) =>
-          val (ctxMap, normMap) = normalizeForTarget(map)
-          val (ctxK, normK) = normalizeSelector(k)
-          val (ctxV, normV) = doNormalize(v)
-          (ctxMap compose ctxK compose ctxV, MutableMapUpdated(normMap, normK, normV).copiedFrom(up))
 
         case swp @ Swap(arr1, i1, arr2, i2) =>
           val (ctxArr1, normArr1) = normalizeForTarget(arr1)
@@ -1533,7 +1501,7 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           (ctxArgs, recons(normArgs).copiedFrom(e))
       }
 
-      // For indices and keys
+      // For indices
       def normalizeSelector(sel: Expr)(using BlockNorm): (Expr => Expr, Expr) = {
         assert(!isMutableType(sel.getType))
         if (!isReferentiallyTransparent(sel)) {
@@ -1572,10 +1540,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           val (ctxRecv, normRecv) = normalizeForTarget(recv)
           val (ctxK, normK) = normalizeSelector(k)
           (ctxRecv compose ctxK, MapApply(normRecv, normK).copiedFrom(ma))
-        case ma @ MutableMapApply(recv, k) =>
-          val (ctxRecv, normRecv) = normalizeForTarget(recv)
-          val (ctxK, normK) = normalizeSelector(k)
-          (ctxRecv compose ctxK, MutableMapApply(normRecv, normK).copiedFrom(ma))
         case ann @ Annotated(recv, anns) =>
           val (ctxRecv, normRecv) = normalizeForTarget(recv)
           (ctxRecv, Annotated(normRecv, anns).copiedFrom(ann))
@@ -1594,7 +1558,6 @@ class AntiAliasing(override val s: Trees)(override val t: s.type)(using override
           case Assignment(v, e) => vs.contains(v) || occurInAssignment(vs, e)
           case FieldAssignment(recv, _, e) => (exprOps.variablesOf(recv) & vs).nonEmpty || occurInAssignment(vs, e)
           case ArrayUpdate(arr, i, e) => (exprOps.variablesOf(arr) & vs).nonEmpty || occurInAssignment(vs, i) || occurInAssignment(vs, e)
-          case MutableMapUpdate(map, k, e) => (exprOps.variablesOf(map) & vs).nonEmpty || occurInAssignment(vs, k) || occurInAssignment(vs, e)
           case Operator(es, _) => es.exists(occurInAssignment(vs, _))
         }
 

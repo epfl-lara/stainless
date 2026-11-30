@@ -126,7 +126,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       def resolveMutated(heap: HeapPointApproximation, e: Expr): HeapTargetSet = e match {
         case FieldAssignment(receiver, _, _) => resolveReceiver(heap, receiver)
         case ArrayUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
-        case MutableMapUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
         case assignment @ WriteBack(_) => heap.resolveAllTargets(HeapVariable(assignment.v.id))
         case ApplyLetRec(id, _, _, _, _) => resolveCalleeCaptures(heap, id)
         case _ => HeapTargetSet(Set.empty)
@@ -421,7 +420,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case e: Assignment       => refineAssignment(analysis, point, e)
         case e: FieldAssignment  => refineFieldAssignment(analysis, point, e)
         case e: ArrayUpdate      => refineArrayUpdate(analysis, point, e)
-        case e: MutableMapUpdate => refineMutableMapUpdate(analysis, point, e)
 
         case e: Block  => refineBlock(analysis, point, e)
         case e: Lambda => refineLambda(analysis, point, e)
@@ -432,7 +430,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case e: ApplyLetRec        => refineApplyLetRec(analysis, point, e)
         case e: Application        => refineApplication(analysis, point, e)
         case e: ArraySelect        => refineArraySelect(analysis, point, e)
-        case e: MutableMapApply    => refineMutableMapApply(analysis, point, e)
 
         case e if isImmutableCollection(e.getType) => refineUntracked(analysis, point)
         case e if !symbols.isMutableType(e.getType) => refineUntracked(analysis, point)
@@ -450,10 +447,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case e: FiniteArray  => refineFiniteArray(analysis, point, e)
         case e: LargeArray   => refineLargeArray(analysis, point, e)
         case e: ArrayUpdated => refineArrayUpdated(analysis, point, e)
-
-        case e: MutableMapWithDefault => refineMutableMapWithDefault(analysis, point, e)
-        case e: MutableMapUpdated     => refineMutableMapUpdated(analysis, point, e)
-        case e: MutableMapDuplicate   => refineMutableMapDuplicate(analysis, point, e)
 
         case e: Annotated    => refineAnnotated(analysis, point, e)
         case e: AsInstanceOf => refineAsInstanceOf(analysis, point, e)
@@ -901,17 +894,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       refineSlotSelect(analysis, point, e.array, ElementAccessor(e.index))
     }
 
-    /** `m(k)`: see `refineSlotSelect`. */
-    private def refineMutableMapApply(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapApply)(using symbols: Symbols): HeapApproximationAnalysis = {
-      ensureUnshared(analysis, point, e.map)
-
-      if (!symbols.isMutableType(e.getType)) {
-        return refineUntracked(analysis, point)
-      }
-
-      refineSlotSelect(analysis, point, e.map, ElementAccessor(e.key))
-    }
-
     /** Reads a slot of the receiver, giving a name to its original content the first time it is read.
      *
      * {{{
@@ -966,13 +948,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       refineSlotAssignment(analysis, point, e.array, ElementAccessor(e.index), e.value)
     }
 
-    /** `m(k) = e`: see `refineSlotAssignment`. */
-    private def refineMutableMapUpdate(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapUpdate)(using symbols: Symbols): HeapApproximationAnalysis = {
-      ensureUnshared(analysis, point, e.map)
-
-      refineSlotAssignment(analysis, point, e.map, ElementAccessor(e.key), e.value)
-    }
-
     /** Writes a slot of the receiver; when the receiver is conditional, each candidate is written only on its branch.
      *
      * {{{
@@ -1016,10 +991,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       refineConstructor(analysis, point, e.elems.toSeq.map((index, element) => ElementAccessor(Int32Literal(index)) -> element))
     }
 
-    /** A new map with a default: see `refineExternal`. */
-    private def refineMutableMapWithDefault(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapWithDefault)(using symbols: Symbols): HeapApproximationAnalysis =
-      refineExternal(analysis, point)
-
     /** Creates a fresh value whose slots point to the results of `components`.
      *
      * {{{
@@ -1042,10 +1013,6 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     /** `a.updated(i, e)`: see `refineCollectionUpdated`. */
     private def refineArrayUpdated(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: ArrayUpdated)(using symbols: Symbols): HeapApproximationAnalysis =
       refineCollectionUpdated(analysis, point, e.array, e.index, e.value)
-
-    /** `m.updated(k, e)`: see `refineCollectionUpdated`. */
-    private def refineMutableMapUpdated(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapUpdated)(using symbols: Symbols): HeapApproximationAnalysis =
-      refineCollectionUpdated(analysis, point, e.map, e.key, e.value)
 
     /** Creates a fresh collection sharing its elements with the source, then writes one element.
      *
@@ -1079,44 +1046,9 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       analysis.withHeap(point, updated.withExpressionResult(e, ExactHeapReference(collection)))
     }
 
-    /** Creates a fresh map sharing its elements with the source, with a copy of each known element.
-     *
-     * {{{
-     *   m --> m*,  m[k] --> w    ==>    m --> m* | n*,  n --> m* | n*,  n[k] --> w,  @e --> n    (n fresh)
-     * }}}
-     */
-    private def refineMutableMapDuplicate(analysis: HeapApproximationAnalysis, point: ProgramPoint, e: MutableMapDuplicate)(using symbols: Symbols): HeapApproximationAnalysis = {
-      val heap = analysis.resolveParentHeap(point)
-
-      val (collection, registered) = heap.withCollection(e)
-
-      if (!hasMutableElements(e)) {
-        return analysis.withHeap(point, registered.withExpressionResult(e, ExactHeapReference(collection)))
-      }
-
-      val sources = heap.resolveValues[HeapCollection](analysis.resolveLocation(heap, e.map))
-      val elements = sources.foldLeft(registered.references(collection))((elements, source) => elements.union(registered.references(source)))
-      val shared = (sources + collection).foldLeft(registered)((heap, shared) => heap.withReference(shared, elements))
-
-      val slots = sources.toSeq
-        .flatMap(shared.resolveSlots)
-        .collect { case slot: HeapElement => slot }
-
-      val copied = slots.foldLeft(shared) { (heap, slot) =>
-        val element = heap.references
-          .get(collection.resolveSlot(slot.accessor))
-          .fold(heap.references(slot))(_.union(heap.references(slot)))
-
-        heap.withAssignElement(collection, slot.index, element)
-      }
-
-      analysis.withHeap(point, copied.withExpressionResult(e, ExactHeapReference(collection)))
-    }
-
     /** Whether the elements of the collection `e` are mutable. */
     private def hasMutableElements(e: Expr)(using symbols: Symbols): Boolean = e.getType.getType match {
       case ArrayType(base) => symbols.isMutableType(base)
-      case MutableMapType(_, to) => symbols.isMutableType(to)
       case _ => false
     }
 
