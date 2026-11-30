@@ -13,7 +13,7 @@ trait Trees extends extraction.Trees { self =>
     case _ => super.extractFlag(name, args)
   }
 
-  override def getDeconstructor(
+  override protected def getDeconstructor(
       that: inox.ast.Trees
   ): inox.ast.TreeDeconstructor { val s: self.type; val t: that.type } = that match {
     case tree: (Trees & that.type) => // The `& that.type` trick allows to convince scala that `tree` and `that` are actually equal...
