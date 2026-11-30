@@ -120,7 +120,7 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
   /** Whether a value of type `tpe` may contain a function value (a lambda), e.g. in one of its fields.
    *  Conservative: true for `Any` and abstract type members. A type parameter is false: a lambda
    *  created in a generic function doesn't have the type of one of its type parameters. */
-  def canContainFunction(tpe: Type): Boolean = canContainFunction(tpe, Set())
+  def canContainFunction(tpe: Type): Boolean = canContainFunction(tpe, OrderedSet())
 
   private def canContainFunction(tpe: Type, visited: Set[Identifier]): Boolean = tpe match {
     case _ if tpe == Untyped => true

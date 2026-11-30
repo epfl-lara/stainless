@@ -120,7 +120,7 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
   private def ensureNoEscapingStaleCapture(fd: FunAbstraction)(using analysis: TransformerContext): Unit = {
     import analysis.symbols.{isMutableType, canContainFunction, given}
 
-    val params = fd.params.map(_.toVariable).toSet
+    val params = fd.params.map(_.toVariable).toOrderedSet
     val captured = exprOps.variablesOf(fd.fullBody) -- params
     val mayEscape = canContainFunction(fd.returnType) ||
       (params ++ captured).exists(v => isMutableType(v.tpe) && canContainFunction(v.tpe))
@@ -129,17 +129,17 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
     // The specifications of `fd` (its pre- and postconditions) are left out
     val (_, body) = exprOps.deconstructSpecs(fd.fullBody)
     val ignored = exprOps.collect[Expr] {
-      case LetRec(fds, _) => fds.map(_.fullBody).toSet
-      case Assert(pred, _, _) => Set(pred)
-      case Forall(_, pred) => Set(pred)
-      case While(_, _, invariant, weakInvariant, _) => (invariant.toSet ++ weakInvariant)
-      case Decreases(measure, _) => Set(measure)
-      case _ => Set.empty
+      case LetRec(fds, _) => fds.map(_.fullBody).toOrderedSet
+      case Assert(pred, _, _) => OrderedSet(pred)
+      case Forall(_, pred) => OrderedSet(pred)
+      case While(_, _, invariant, weakInvariant, _) => (invariant.toOrderedSet ++ weakInvariant)
+      case Decreases(measure, _) => OrderedSet(measure)
+      case _ => OrderedSet.empty
     }(body.getOrElse(UnitLiteral()))
 
     // The local functions that `e` calls, transitively
-    def calledLocals(e: Expr, seen: Set[Identifier] = Set.empty): Seq[FunAbstraction] = {
-      val calls = exprOps.collect[Identifier] { case ApplyLetRec(id, _, _, _, _) => Set(id) case _ => Set.empty }(e) -- seen
+    def calledLocals(e: Expr, seen: Set[Identifier] = OrderedSet.empty): Seq[FunAbstraction] = {
+      val calls = exprOps.collect[Identifier] { case ApplyLetRec(id, _, _, _, _) => OrderedSet(id) case _ => OrderedSet.empty }(e) -- seen
       calls.toSeq.map(analysis.local).flatMap(fun => fun +: calledLocals(fun.fullBody, seen ++ calls))
     }
     
