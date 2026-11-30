@@ -4,40 +4,43 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
+
 class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
   import trees._
 
   def freeVariablesOf(lcd: LocalClassDef): Set[Variable] = {
-    lcd.methods.flatMap(fd => freeVariablesOf(fd.toFunDef)).toSet
+    lcd.methods.flatMap(fd => freeVariablesOf(fd.toFunDef)).toOrderedSet
   }
 
   def freeVariablesOf(fd: FunDef): Set[Variable] = {
-    exprOps.variablesOf(fd.fullBody) -- fd.params.map(_.toVariable).toSet
+    exprOps.variablesOf(fd.fullBody) -- fd.params.map(_.toVariable).toOrderedSet
   }
 
   def freeTypeParamsOf(fd: FunDef): Set[TypeParameter] = {
     val typeParams = typeOps.typeParamsOf(FunctionType(fd.params.map(_.tpe), fd.returnType))
-    typeParams -- fd.tparams.map(_.tp).toSet
+    typeParams -- fd.tparams.map(_.tp).toOrderedSet
   }
 
   def freeTypeParamsOf(lcd: LocalClassDef): Set[TypeParameter] = {
     val typeParams = {
-      lcd.fields.map(_.tpe).flatMap(typeOps.typeParamsOf(_)).toSet ++
-      lcd.parents.flatMap(typeOps.typeParamsOf(_)).toSet ++
+      lcd.fields.map(_.tpe).flatMap(typeOps.typeParamsOf(_)).toOrderedSet ++
+      lcd.parents.flatMap(typeOps.typeParamsOf(_)).toOrderedSet ++
       lcd.methods.flatMap(fd => freeTypeParamsOf(fd.toFunDef))
     }
 
-    typeParams -- lcd.tparams.map(_.tp).toSet
+    typeParams -- lcd.tparams.map(_.tp).toOrderedSet
   }
 
   def outerThisReferences(lcd: LocalClassDef): Set[This] = {
     lcd.methods.flatMap { fd =>
       exprOps.collect[This] {
-        case t @ This(tp) if tp.id != lcd.id => Set(t)
-        case t @ LocalThis(tp) if tp.id != lcd.id => Set(This(tp.toClassType))
-        case _ => Set.empty
+        case t @ This(tp) if tp.id != lcd.id => OrderedSet(t)
+        case t @ LocalThis(tp) if tp.id != lcd.id => OrderedSet(This(tp.toClassType))
+        case _ => OrderedSet.empty
       } (fd.fullBody)
-    }.toSet
+    }.toOrderedSet
   }
 
   /* =============================
@@ -76,7 +79,7 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
 
       override def transform(expr: Expr, env: Env): Expr = expr match {
         case LetClass(classes, rest) =>
-          val freshIds = classes.map(lc => lc.id -> lc.id.freshen).toMap
+          val freshIds = classes.map(lc => lc.id -> lc.id.freshen).toOrderedMap
           val newClasses = for (LocalClassDef(id, tparams, parents, fields, methods, typeMembers, flags) <- classes) yield {
             val newId = freshIds(id)
             val newTypeParams = tparams.map(tpd => transform(tpd.freshen, env))
@@ -89,9 +92,9 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
                 val freshVd = transform(vd.freshen, env)
                 (currentParams :+ freshVd, currentEnv.updated(vd.id, freshVd.id))
             }
-            val typesEnv = typeMembers.map(ltd => ltd.id -> ltd.id.freshen).toMap
+            val typesEnv = typeMembers.map(ltd => ltd.id -> ltd.id.freshen).toOrderedMap
             val newTypeMembers = typeMembers.map(transform(_, env ++ freshIds, typesEnv))
-            val methodsEnv = methods.map(lmd => lmd.id -> lmd.id.freshen).toMap
+            val methodsEnv = methods.map(lmd => lmd.id -> lmd.id.freshen).toOrderedMap
             val newMethods = methods.map(transform(_, fieldsEnv ++ freshIds ++ typesEnv, methodsEnv))
             val newFlags = flags.map(transform(_, env))
 
@@ -105,7 +108,7 @@ class ExprOps(override val trees: Trees) extends methods.ExprOps(trees) {
   }
 
   override def freshenLocals(expr: Expr): Expr = {
-    new InnerClassesFreshener().transform(expr, Map.empty[Identifier, Identifier])
+    new InnerClassesFreshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
 }

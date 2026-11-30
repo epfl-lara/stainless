@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+
 import scala.collection.mutable.{Map => MutableMap, HashSet => MutableSet, ListBuffer => MutableList}
 
 object DebugSectionMeasureInference extends inox.DebugSection("measure-inference")
@@ -36,7 +39,7 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
     new SizeFunctionsImpl(s)
   }
 
-  override protected def getContext(symbols: s.Symbols) = TransformerContext(symbols, MutableMap.empty, MutableMap.empty, MutableMap.empty)
+  override protected def getContext(symbols: s.Symbols) = TransformerContext(symbols, MutableOrderedMap.empty, MutableOrderedMap.empty, MutableOrderedMap.empty)
 
   protected case class TransformerContext(symbols: Symbols,
                                           measureCache:       MutableMap[FunDef, Expr],
@@ -58,7 +61,7 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
     }
 
     def getPosts(id: Identifier): Postconditions =
-      postconditionCache.getOrElse(id, MutableMap())
+      postconditionCache.getOrElse(id, MutableOrderedMap())
 
     def annotateApps(original: FunDef) = {
       class Injector(override val s: self.s.type, override val t: self.s.type)
@@ -120,7 +123,7 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
           case pipeline.Terminates(reason, Some(measure), Some(lemmas)) =>
             reporter.debug(s" => Found measure for ${original.id.asString}.")
             measureCache ++= pipeline.measureCache.get
-            pipeline.measureCache.get.keys.map{ fd =>
+            pipeline.measureCache.get.keySet.map{ fd =>
               postconditionCache(fd.id) = lemmas._1
             }
             applicationCache ++= lemmas._2
@@ -172,12 +175,12 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
       // Only the measures of user functions are reported, as the library is not verified
       ((tfd, posts), inferredBy.filterNot(_ => fd.flags.contains(Library)).map(_ -> fd.id))
     } else {
-      ((context.transformer.transform(fd), MutableMap.empty), None)
+      ((context.transformer.transform(fd), MutableOrderedMap.empty), None)
     }
   }
 
   override protected def combineSummaries(summaries: AllSummaries): extraction.ExtractionSummary = {
-    val inferred = summaries.fnsSummary.flatten.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
+    val inferred = summaries.fnsSummary.flatten.orderedGroupMap(_._1)(_._2).view.mapValues(_.toOrderedSet).toOrderedMap
     extraction.ExtractionSummary.Leaf(MeasureInference)(MeasureInference.SummaryData(inferred))
   }
 
@@ -194,7 +197,7 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
         funCache.cached(fd, context)(extractFunction(context,fd))
       ).unzip
 
-    val posts: Map[Identifier, s.Lambda] = results.flatMap{ case (tfd,post) => post }.toMap
+    val posts: Map[Identifier, s.Lambda] = results.flatMap{ case (tfd,post) => post }.toOrderedMap
 
     def annotatePosts(original: t.FunDef) = {
       class PostTransformer(override val s: self.s.type, override val t: self.t.type)
@@ -204,11 +207,11 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
       val postCache: Map[Identifier, t.Lambda] =
         posts.view.mapValues{ (v: s.Lambda) =>
           postTransformer.transform(v).asInstanceOf[t.Lambda]
-        }.toMap
+        }.toOrderedMap
       postCache.get(original.id) match {
         case Some(post@t.Lambda(Seq(nlarg), nbody)) =>
           val newVd = t.ValDef.fresh("arg", original.returnType)
-          val newMap: Map[t.ValDef, t.Expr] = Map((nlarg, newVd.toVariable))
+          val newMap: Map[t.ValDef, t.Expr] = OrderedMap((nlarg, newVd.toVariable))
           val newNBody: t.Expr = t.exprOps.replaceFromSymbols(newMap, nbody)(using t.convertToVal)
           val refinement = t.RefinementType(newVd, newNBody)
           original.copy(returnType = refinement).copiedFrom(original)
@@ -235,11 +238,11 @@ class MeasureInference(override val s: Trees, override val t: Trees)(using overr
 
 object MeasureInference extends extraction.ExtractionPipelineCreator { self =>
   /** The user functions whose measure was inferred, by the name in reports of the processor that inferred it. */
-  case class SummaryData(inferred: Map[String, Set[Identifier]] = Map.empty) {
+  case class SummaryData(inferred: Map[String, Set[Identifier]] = OrderedMap.empty) {
     def ++(other: SummaryData): SummaryData = SummaryData(
       (inferred.keySet ++ other.inferred.keySet).map { by =>
-        by -> (inferred.getOrElse(by, Set.empty) ++ other.inferred.getOrElse(by, Set.empty))
-      }.toMap)
+        by -> (inferred.getOrElse(by, OrderedSet.empty) ++ other.inferred.getOrElse(by, OrderedSet.empty))
+      }.toOrderedMap)
 
     def hasRun: Boolean = inferred.nonEmpty
     def count: Int = inferred.values.map(_.size).sum

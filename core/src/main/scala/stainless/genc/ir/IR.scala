@@ -4,6 +4,10 @@ package stainless
 package genc
 package ir
 
+import inox.collections.*
+
+import scala.collection.mutable.LinkedHashSet
+
 import scala.collection.mutable.{ Set => MutableSet }
 
 /*
@@ -51,7 +55,7 @@ private[genc] sealed trait IR { ir =>
     def size(using inox.Context): Int = {
       var result = 0
       new Visitor[ir.type](ir) {
-        private val classCache = MutableSet[ClassDef]()
+        private val classCache = LinkedHashSet[ClassDef]()
         override def visit(prog: Prog): Unit = { result += 1; super.visit(prog) }
         override def visit(fd: FunDef): Unit = { result += 1; super.visit(fd) }
         override def visit(cd: ClassDef): Unit = { result += 1; super.visit(cd) }
@@ -102,7 +106,7 @@ private[genc] sealed trait IR { ir =>
     // The list of children is kept directly here, in a mutable manner,
     // so that we can easily refine all the classes from a class hierarchy
     // at once, plus actually keep track of all of them.
-    private var _children = Set[ClassDef]()
+    private var _children = OrderedSet[ClassDef]()
 
     private def addChild(child: ClassDef): Unit = {
       require(isAbstract)

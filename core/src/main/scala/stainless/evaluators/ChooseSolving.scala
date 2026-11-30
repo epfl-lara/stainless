@@ -3,6 +3,9 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
+
 import inox.solvers._
 
 import scala.collection.mutable.{Map => MutableMap}
@@ -19,14 +22,14 @@ trait ChooseSolving extends inox.evaluators.SolvingEvaluator { self =>
   import program.trees._
   import program.symbols.{given, _}
 
-  private val chooseCache: MutableMap[Choose, Expr] = MutableMap.empty
+  private val chooseCache = new scala.collection.concurrent.TrieMap[Choose, Expr]  // scalafix:ok NoHashCollections; lookups only (thread safe)
 
   private def hasRefinement(tpe: Type): Boolean =
     typeOps.exists { case _: RefinementType => true case _ => false } (tpe)
 
   /** A value that satisfies the predicate of `choose`, whose free variables are bound to values,
     * under the interpretations of the model. */
-  def onChooseInvocation(choose: Choose, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = Map.empty): Expr = {
+  def onChooseInvocation(choose: Choose, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = OrderedMap.empty): Expr = {
     val Choose(res, pred) = choose
     if (!evalQuantifiers) {
       throw new RuntimeException(s"Evaluation of 'choose' expressions disabled @ ${choose.getPos}")

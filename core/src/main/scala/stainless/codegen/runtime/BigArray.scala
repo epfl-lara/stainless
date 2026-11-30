@@ -4,11 +4,14 @@ package stainless
 package codegen
 package runtime
 
+import inox.collections.*
+
+
 import scala.collection.mutable.{Map => MutableMap}
 
 final class BigArray(private val underlying: MutableMap[Int, AnyRef], val size: Int, val default: AnyRef) {
-  def this(size: Int) = this(MutableMap.empty, size, null)
-  def this(size: Int, default: AnyRef) = this(MutableMap.empty, size, default)
+  def this(size: Int) = this(MutableOrderedMap.empty, size, null)
+  def this(size: Int, default: AnyRef) = this(MutableOrderedMap.empty, size, default)
 
   // Uses mutation! Useful at building time.
   def insert(index: Int, value: AnyRef): Unit = {

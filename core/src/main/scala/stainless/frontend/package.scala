@@ -6,6 +6,8 @@ import stainless.extraction.xlang.{trees => xt}
 
 package object frontend {
 
+import inox.collections.*
+
   /** An exception thrown when non-purescala compatible code is encountered. */
   sealed case class UnsupportedCodeException(pos: inox.utils.Position, msg: String)
     extends Exception(msg)
@@ -86,7 +88,7 @@ package object frontend {
 
   private def batchSymbols(activeComponents: Seq[Component])(using ctx: inox.Context): Boolean = {
     ctx.options.findOptionOrDefault(optBatchedProgram) ||
-    activeComponents.exists(Set(genc.GenCComponent, testgen.ScalaTestGenComponent, testgen.GenCTestGenComponent).contains) ||
+    activeComponents.exists(OrderedSet(genc.GenCComponent, testgen.ScalaTestGenComponent, testgen.GenCTestGenComponent).contains) ||
     ctx.options.findOptionOrDefault(optKeep).nonEmpty
   }
 

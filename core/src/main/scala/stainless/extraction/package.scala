@@ -23,6 +23,8 @@ package stainless
   */
 package object extraction {
 
+import inox.collections.*
+
   val phases: Seq[(String, String)] = Seq(
     "UserFiltering"             -> "Remove all the library functions not used by the user",
     "Preprocessing"             -> "A preprocessing phase before the pipeline",
@@ -93,7 +95,7 @@ package object extraction {
   // The tag used when printing progress about which phase is currently running
   case object PhaseExtractionTag
 
-  val phaseNames: Set[String] = phases.map(_._1).toSet
+  val phaseNames: Set[String] = phases.map(_._1).toOrderedSet
 
   /** Unifies all stainless tree definitions */
   trait Trees extends ast.Trees { self =>

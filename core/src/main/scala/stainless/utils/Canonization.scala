@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 import scala.collection.mutable
 
 class Canonization(val trees: stainless.ast.Trees) { self =>
@@ -25,7 +27,7 @@ class Canonization(val trees: stainless.ast.Trees) { self =>
 
     private var localCounter = 0
     // Maps an original identifier to a normalized identifier
-    protected final val ids: mutable.Map[Identifier, Identifier] = mutable.Map.empty
+    protected final val ids: mutable.Map[Identifier, Identifier] = MutableOrderedMap.empty
 
     protected final def freshId(): Identifier = {
       localCounter = localCounter + 1
@@ -106,7 +108,7 @@ class Canonization(val trees: stainless.ast.Trees) { self =>
 
     private var localCounter = 0
     // Maps an original identifier to a normalized identifier
-    protected final val ids: mutable.Map[Identifier, Identifier] = mutable.Map.empty
+    protected final val ids: mutable.Map[Identifier, Identifier] = MutableOrderedMap.empty
 
     final def registerId(id: Identifier): Identifier = ids.getOrElse(id, {
       localCounter = localCounter + 1

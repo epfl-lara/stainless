@@ -3,6 +3,9 @@
 package stainless
 package verification
 
+import inox.collections.*
+
+
 import inox.solvers.*
 import TypeCheckerUtils.*
 import TypeCheckerDerivation.*
@@ -28,12 +31,12 @@ object VCFilter {
   val none: VCFilter = vc => false
 
   def only(kinds: VCKind*): VCFilter = {
-    val set = kinds.toSet
+    val set = kinds.toOrderedSet
     vc => set.contains(vc.kind)
   }
 
   def except(kinds: VCKind*): VCFilter = {
-    val set = kinds.toSet
+    val set = kinds.toOrderedSet
     vc => !set.contains(vc.kind)
   }
 
@@ -182,7 +185,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     def polarity(polarities: mutable.Map[(Identifier,Identifier),Polarity]) = polarities((sortId, tpId))
   }
 
-  var paths = collection.mutable.Map[(Identifier,Identifier),Set[Seq[Edge]]]()
+  var paths = MutableOrderedMap[(Identifier,Identifier),Set[Seq[Edge]]]()
 
   for ((id,sort) <- sorts) {
     for (cons <- sort.constructors) {
@@ -220,16 +223,16 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             types.map(tpe => explore(tpe, currentPath))
 
           case tp@TypeParameter(tpId, _) =>
-            paths((id, tpId)) = paths.getOrElse((id, tpId), Set()) + currentPath
+            paths((id, tpId)) = paths.getOrElse((id, tpId), OrderedSet()) + currentPath
 
           case ADTType(id2, tps) =>
-            paths((id, id2)) = paths.getOrElse((id, id2), Set()) + currentPath
+            paths((id, id2)) = paths.getOrElse((id, id2), OrderedSet()) + currentPath
             getSort(id2).tparams.zip(tps).map {
               case (tp, tpe) => explore(tpe, currentPath :+ TypeParameterEdge(id2, tp.id))
             }
 
           case RecursiveType(id2, tps, _) =>
-            paths((id, id2)) = paths.getOrElse((id, id2), Set()) + currentPath
+            paths((id, id2)) = paths.getOrElse((id, id2), OrderedSet()) + currentPath
             getSort(id2).tparams.zip(tps).map {
               case (tp, tpe) => explore(tpe, currentPath :+ TypeParameterEdge(id2, tp.id))
             }
@@ -244,7 +247,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
   // Initialization of polarities for every pair of ADTs (A, B), and for every
   // pair ADT (A,T) where T is a type parameter of A
-  var polarities = collection.mutable.Map[(Identifier,Identifier), Polarity]()
+  var polarities = MutableOrderedMap[(Identifier,Identifier), Polarity]()
   for ((id1, sort) <- sorts) {
     for (tp <- sort.tparams)
       polarities((id1,tp.id)) = Unused
@@ -285,7 +288,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
   /** The size function of each sort, introduced by measure inference */
   private lazy val sizeFunctions: Map[Identifier, Identifier] =
-    functions.values.flatMap(fd => fd.flags.collectFirst { case SizeOf(sort) => sort -> fd.id }).toMap
+    functions.values.flatMap(fd => fd.flags.collectFirst { case SizeOf(sort) => sort -> fd.id }).toOrderedMap
 
   /** The condition under which the measure `callee` of a call is smaller than the current measure, with
    *  the values that the path binds to variables. Values of a sort are compared by the subterm order when
@@ -337,7 +340,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   }
 
   def areDependentTypes(tc: TypingContext, types: Seq[ValDef]): TyperResult = {
-    types.foldLeft((tc, new Substituter(immutable.Map()), TyperResult.valid)) {
+    types.foldLeft((tc, new Substituter(OrderedMap()), TyperResult.valid)) {
       case ((tcAcc, freshener, tr), vd) =>
         val freshVd = freshener.transform(vd)
         val (newTc, newId) = tcAcc.freshBind(freshVd)
@@ -348,7 +351,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   }
 
   def checkDependentTypes(tc: TypingContext, exprs: Seq[Expr], types: Seq[ValDef]): TyperResult = {
-    exprs.zip(types).foldLeft((tc, new Substituter(immutable.Map()), TyperResult.valid)) {
+    exprs.zip(types).foldLeft((tc, new Substituter(OrderedMap()), TyperResult.valid)) {
       case ((tcAcc, freshener, tr), (e, vd)) =>
         val freshVd = freshener.transform(vd)
         val (newTc, newId) = tcAcc.freshBindWithValue(freshVd, e)
@@ -360,7 +363,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
   def areSubtypes(tc: TypingContext, types1: Seq[ValDef], types2: Seq[ValDef]): (TypingContext, Substituter, TyperResult) = {
     assert(types1.length == types2.length, "Function `areSubtypes` expects sequences of the same size")
-    types1.zip(types2).foldLeft((tc, new Substituter(immutable.Map()), TyperResult.valid)) {
+    types1.zip(types2).foldLeft((tc, new Substituter(OrderedMap()), TyperResult.valid)) {
       case ((tcAcc, freshener, tr), (vd1, vd2)) =>
         val freshVd1 = freshener.transform(vd1)
         val freshVd2 = freshener.transform(vd2)
@@ -369,7 +372,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         if (freshVd2.id != vd2.id)
           reporter.internalError("In `areSubtypes', the freshener should not affect the id of the current `vd`.")
         val (newTc, newId) = tcAcc.freshBind(freshVd1)
-        val newFreshener = freshener.enrich(collection.immutable.Map(vd1.id -> newId, vd2.id -> newId))
+        val newFreshener = freshener.enrich(OrderedMap(vd1.id -> newId, vd2.id -> newId))
         (newTc, newFreshener, tr ++ isSubtype(tcAcc, freshVd1.tpe, freshVd2.tpe))
     }
   }
@@ -411,7 +414,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case AnnotatedType(tpe, _) => isType(tc, tpe)
       case RefinementType(vd, prop) =>
         val (tc2, id2) = tc.freshBind(vd)
-        val freshProp: Expr = Substituter(immutable.Map(vd.id -> id2)).transform(prop)
+        val freshProp: Expr = Substituter(OrderedMap(vd.id -> id2)).transform(prop)
         isType(tc, vd.tpe) ++ checkType(tc2, freshProp, BooleanType())
 
       case FunctionType(ts, returnType) =>
@@ -920,7 +923,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case Let(vd, value, body) =>
         val trValue = checkType(tc.setPos(value).withVCKind(VCKind.CheckType), value, vd.tpe)
         val (tc2, id2) = tc.freshBindWithValue(vd, value)
-        val freshBody: Expr = Substituter(immutable.Map(vd.id -> id2)).transform(body)
+        val freshBody: Expr = Substituter(OrderedMap(vd.id -> id2)).transform(body)
         val (tpe, trBody) = inferType(tc2.withLastPos(body), freshBody)
         (insertFreshLets(Seq(vd), Seq(value), tpe), trValue ++ trBody)
 
@@ -989,7 +992,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
               tc.withVCKind(VCKind.MeasureDecreases).setPos(e),
               decreases(tc.measureType.get, calleeMeasureValue, currentMeasure, tc.termVariables.collect {
                 case LetEquality(v, value) => v -> value
-              }.toMap, e.getPos)
+              }.toOrderedMap, e.getPos)
             )
           } else {
             TyperResult.valid
@@ -1018,7 +1021,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
                   val fields = cons.fields.takeWhile(_.id != selector)
                   val tpe = cons.fields.find(_.id == selector).get.tpe
                   if (fields.isEmpty) tpe
-                  else typeOps.replaceFromSymbols(fields.map(f => f -> (ADTSelector(expr, f.id).setPos(e): Expr)).toMap, tpe)
+                  else typeOps.replaceFromSymbols(fields.map(f => f -> (ADTSelector(expr, f.id).setPos(e): Expr)).toOrderedMap, tpe)
                 }.getOrElse(
                   reporter.fatalError(e.getPos, s"Unexpected type ${tpe.asString} for selector ${selector.asString}")
                 )
@@ -1284,7 +1287,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         checkType(tc.bindWithValues(from, es.init), es.last, to)
 
       case (Lambda(params1, body), FunctionType(params2, to)) =>
-        val (vds, retyped) = params1.zip(params2).foldLeft((Seq.empty[ValDef], Map.empty[Variable, Type])) {
+        val (vds, retyped) = params1.zip(params2).foldLeft((Seq.empty[ValDef], OrderedMap.empty[Variable, Type])) {
           case ((accVds, accRetyped), (vd, tp)) =>
             if (vd.tpe == tp) (accVds :+ vd, accRetyped)
             else (accVds :+ vd.copy(tpe = tp), accRetyped + (vd.toVariable -> tp)) // May happen for refined types
@@ -1293,12 +1296,12 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         checkType(tc.bind(vds), body2, to)
 
       case (Lambda(params1, body), PiType(params2, to)) =>
-        val freshener = Substituter(params1.map(_.id).zip(params2.map(_.id)).toMap)
+        val freshener = Substituter(params1.map(_.id).zip(params2.map(_.id)).toOrderedMap)
         checkType(tc.bind(params2), freshener.transform(body), to)
 
       case (Let(vd, value, body), _) =>
         val (tc2, id2) = tc.freshBindWithValue(vd, value)
-        val freshBody: Expr = Substituter(immutable.Map(vd.id -> id2)).transform(body)
+        val freshBody: Expr = Substituter(OrderedMap(vd.id -> id2)).transform(body)
         checkType(tc.setPos(value).withVCKind(VCKind.CheckType), value, vd.tpe) ++
         checkType(tc2.withLastPos(body), freshBody, tpe)
 
@@ -1516,7 +1519,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
     val toFreshen = fd.tparams.map(tpd => tpd.tp.id) ++ fd.params.map(vd => vd.id)
 
-    val freshener = Substituter(toFreshen.map(id => id -> id.freshen).toMap)
+    val freshener = Substituter(toFreshen.map(id => id -> id.freshen).toOrderedMap)
 
     val specced = BodyWithSpecs(fd.fullBody)
 
@@ -1525,7 +1528,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     val nonMutuallyRecursiveContext: TypingContext =
       TypingContext.empty.
         withIdentifiers(deps -- mutuallyRecursiveDeps).
-        withTypeVariables(fd.tparams.map(tpd => freshener.transformTp(tpd.tp)).toSet).
+        withTypeVariables(fd.tparams.map(tpd => freshener.transformTp(tpd.tp)).toOrderedSet).
         inFunction(id).
         setPos(fd)
 
@@ -1726,7 +1729,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     *
     * `calling` holds the functions whose bodies are being checked, so that recursion is rejected.
     */
-  def onlyInspects(e: Expr, sortId: Identifier, calling: Set[Identifier] = Set.empty): Boolean = {
+  def onlyInspects(e: Expr, sortId: Identifier, calling: Set[Identifier] = OrderedSet.empty): Boolean = {
     def overSort(id: Identifier): Boolean =
       lookupFunction(id).exists(!_.flags.contains(Synthetic)) && dependencies(id).contains(sortId)
 
@@ -1739,7 +1742,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   }
 
   /** Whether `fd`, a function over the sort `sortId`, only inspects the values of the sort (see above). */
-  def onlyInspects(fd: FunDef, sortId: Identifier): Boolean = onlyInspects(fd.fullBody, sortId, Set(fd.id))
+  def onlyInspects(fd: FunDef, sortId: Identifier): Boolean = onlyInspects(fd.fullBody, sortId, OrderedSet(fd.id))
 
   // NOTE: We currently trust that synthetic sorts with mutual
   // recursion with a function are sound (eg. those generated by TypeEncoding).
@@ -1748,8 +1751,8 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       // The refinements of the fields, and the functions they call, are checked the same way
       for (cons <- sort.constructors; vd <- cons.fields) {
         val preds = typeOps.collect[Expr] {
-          case RefinementType(_, pred) => Set(pred)
-          case _ => Set.empty
+          case RefinementType(_, pred) => OrderedSet(pred)
+          case _ => OrderedSet.empty
         } (vd.tpe)
         if (!preds.forall(onlyInspects(_, sort.id))) {
           reporter.fatalError(vd.getPos, s"The type of field ${vd.id.asString} of ${sort.id.asString} may only inspect the values of ${sort.id.asString}: it must not construct them or call recursive functions over them")
@@ -1778,7 +1781,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     val owner = sort.invariant.map(_.id)
     val tc0 = TypingContext.empty.
       withIdentifiers(deps).
-      withTypeVariables(sort.tparams.map(_.tp).toSet).
+      withTypeVariables(sort.tparams.map(_.tp).toOrderedSet).
       inADT(id).
       setPos(sort)
     val tc = owner.fold(tc0)(fid => tc0.inFunction(fid).withEmitVCs(funs(fid)).setPos(sort))
@@ -1801,7 +1804,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   }
 
   def checkFunctionsAndADTs(funs: Seq[Identifier]): Seq[StainlessVC] = {
-    wellFormedADTs(funs.toSet) ++ checkType(funs)
+    wellFormedADTs(funs.toOrderedSet) ++ checkType(funs)
   }
 }
 

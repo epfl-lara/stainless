@@ -3,6 +3,9 @@
 package stainless
 package ast
 
+import inox.collections.*
+
+
 trait TypeOps extends inox.ast.TypeOps {
   protected val trees: Trees
   import trees._
@@ -146,7 +149,7 @@ trait TypeOps extends inox.ast.TypeOps {
     case Nil => Nil
     case (tp: TypeParameter, t) :: tl =>
       val replaced = tl map { case (t1, t2) =>
-        (typeOps.instantiateType(t1, Map(tp -> t)), typeOps.instantiateType(t2, Map(tp -> t)))
+        (typeOps.instantiateType(t1, OrderedMap(tp -> t)), typeOps.instantiateType(t2, OrderedMap(tp -> t)))
       }
       (tp -> t) :: unificationSolution(replaced)
     case (adt: ADTType, _) :: tl if adt.lookupSort.isEmpty => unsolvable

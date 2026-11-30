@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 import scala.concurrent.duration._
 
 object DebugSectionPartialEval extends inox.DebugSection("partial-eval")
@@ -83,10 +85,10 @@ class PartialEvaluation(override val s: extraction.Trees)
       new SolvingSimplifier(s, self0.symbols, s, s, self.context, self.semantics)(using inox.solvers.PurityOptions.assumeChecked)
 
     private val hasPartialEvalFlag: Set[Identifier] =
-      symbols.functions.values.filter(_.flags contains s.PartialEval).map(_.id).toSet
+      symbols.functions.values.filter(_.flags contains s.PartialEval).map(_.id).toOrderedSet
 
     private val isSynthetic: Set[Identifier] =
-      symbols.functions.values.filter(_.flags contains s.Synthetic).map(_.id).toSet
+      symbols.functions.values.filter(_.flags contains s.Synthetic).map(_.id).toOrderedSet
 
     private def invocationsToEval(id: Identifier): Set[Identifier] =
       symbols.callees(id) & hasPartialEvalFlag

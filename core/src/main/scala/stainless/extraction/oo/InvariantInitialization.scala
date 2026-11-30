@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 class InvariantInitialization(override val s: Trees, override val t: Trees)
                              (using override val context: inox.Context)
   extends CachingPhase
@@ -21,14 +23,14 @@ class InvariantInitialization(override val s: Trees, override val t: Trees)
         sort.constructors.map { constructor =>
           constructor -> symbols.paramInits(constructor.id)
         }
-      }.toMap
+      }.toOrderedMap
     }
   }
 
   override protected final val sortCache = new ExtractionCache[s.ADTSort, (SortResult, SortSummary)]({
     (sort, context) => SortKey(sort) + SetKey(sort.constructors.flatMap { constructor =>
-      context.paramInitsMap(constructor).toSet
-    }.toSet)
+      context.paramInitsMap(constructor).toOrderedSet
+    }.toOrderedSet)
   })
 
   override protected final type SortResult = (t.ADTSort, Seq[t.FunDef])

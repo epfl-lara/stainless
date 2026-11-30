@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 import SymbolIdentifier.unsafeToSymbolIdentifier
 
@@ -28,13 +30,13 @@ class Laws(override val s: Trees, override val t: Trees)
     override def initEnv: Env = None
 
     def missingLaws(cd: s.ClassDef): Seq[(s.TypedClassDef, s.FunDef)] = {
-      val lawSymbols = (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(Set.empty[Symbol]) {
+      val lawSymbols = (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(OrderedSet.empty[Symbol]) {
         case (lawSymbols, cd) =>
           val methods = cd.methods
-          val methodSymbols = methods.map(_.symbol).toSet
+          val methodSymbols = methods.map(_.symbol).toOrderedSet
           val newSymbols = methods
             .filter(id => symbols.getFunction(id).flags contains s.Law)
-            .map(_.symbol).toSet
+            .map(_.symbol).toOrderedSet
 
           lawSymbols -- methodSymbols ++ newSymbols
       }
@@ -78,9 +80,9 @@ class Laws(override val s: Trees, override val t: Trees)
   override protected final val funCache = new ExtractionCache[s.FunDef, (FunctionResult, FunctionSummary)]({ (fd, context) =>
     FunctionKey(fd) + new ValueKey(
       if ((fd.flags exists { case s.IsMethodOf(_) => true case _ => false }) && (fd.flags contains s.Law)) {
-        context.symbols.firstSuperMethod(fd.id.unsafeToSymbolIdentifier).toSet[Identifier]
+        context.symbols.firstSuperMethod(fd.id.unsafeToSymbolIdentifier).toOrderedSet[Identifier]
       } else {
-        Set.empty[Identifier]
+        OrderedSet.empty[Identifier]
       }
     )
   })
@@ -211,10 +213,10 @@ class Laws(override val s: Trees, override val t: Trees)
 
   override protected final val classCache = new ExtractionCache[s.ClassDef, (ClassResult, ClassSummary)]({ (cd, context) =>
     ClassKey(cd) + SetKey(
-      if (cd.flags contains s.IsAbstract) Set.empty[CacheKey]
+      if (cd.flags contains s.IsAbstract) OrderedSet.empty[CacheKey]
       else context.missingLaws(cd).map { case (acd, fd) =>
         ClassKey(acd.cd) + FunctionKey(fd) + ValueKey(acd.tpSubst)
-      }.toSet[CacheKey]
+      }.toOrderedSet[CacheKey]
     )
   })
 

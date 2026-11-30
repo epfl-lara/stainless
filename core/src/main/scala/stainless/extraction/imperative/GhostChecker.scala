@@ -4,6 +4,9 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
+
 trait GhostChecker { self: EffectsAnalyzer =>
   import s._
 
@@ -131,7 +134,7 @@ trait GhostChecker { self: EffectsAnalyzer =>
 
         case Let(vd, e, b) if !(vd.flags contains Ghost) && inGhost =>
           val newVd = vd.copy(flags = vd.flags :+ Ghost)
-          traverse(Let(newVd, e, exprOps.replaceFromSymbols(Map(vd -> newVd.toVariable), b)).copiedFrom(expr))
+          traverse(Let(newVd, e, exprOps.replaceFromSymbols(OrderedMap(vd -> newVd.toVariable), b)).copiedFrom(expr))
 
         case Let(vd, e, _) if !(vd.flags contains Ghost) && isGhostExpression(e) =>
           throw ImperativeEliminationException(expr,
@@ -150,7 +153,7 @@ trait GhostChecker { self: EffectsAnalyzer =>
 
         case LetVar(vd, e, b) if !(vd.flags contains Ghost) && inGhost =>
           val newVd = vd.copy(flags = vd.flags :+ Ghost)
-          traverse(LetVar(newVd, e, exprOps.replaceFromSymbols(Map(vd -> newVd.toVariable), b)).copiedFrom(expr))
+          traverse(LetVar(newVd, e, exprOps.replaceFromSymbols(OrderedMap(vd -> newVd.toVariable), b)).copiedFrom(expr))
 
         case LetVar(vd, e, _) if !(vd.flags contains Ghost) && isGhostExpression(e) =>
           throw ImperativeEliminationException(expr,

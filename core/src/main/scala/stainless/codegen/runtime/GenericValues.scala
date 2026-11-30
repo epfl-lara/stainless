@@ -8,8 +8,8 @@ import scala.collection.immutable.{Map => ScalaMap}
 object GenericValues {
   private var counter = 0
 
-  private var gvToI = ScalaMap[ast.Trees#GenericValue, Int]()
-  private var iTogv = ScalaMap[Int, ast.Trees#GenericValue]()
+  private var gvToI = ScalaMap[ast.Trees#GenericValue, Int]()  // scalafix:ok NoHashCollections; lookups only
+  private var iTogv = ScalaMap[Int, ast.Trees#GenericValue]()  // scalafix:ok NoHashCollections; lookups only
 
   def register(gv: ast.Trees#GenericValue): Int = synchronized {
     if (gvToI contains gv) {

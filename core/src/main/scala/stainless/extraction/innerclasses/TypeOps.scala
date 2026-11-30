@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerclasses
 
+import inox.collections.*
+
 trait TypeOps extends methods.TypeOps {
   protected val trees: Trees
   import trees._
@@ -33,8 +35,8 @@ trait TypeOps extends methods.TypeOps {
   }
 
   private def lub(ct1: ClassTypeAbs, ct2: ClassTypeAbs): Option[ClassTypeAbs] = {
-    val cd1Ans = ct1.ancestors.map(_.id).toSet + ct1.id
-    val cd2Ans = ct2.ancestors.map(_.id).toSet + ct2.id
+    val cd1Ans = ct1.ancestors.map(_.id).toOrderedSet + ct1.id
+    val cd2Ans = ct2.ancestors.map(_.id).toOrderedSet + ct2.id
     val ans1 = (ct1 +: ct1.ancestors).find(ct => cd2Ans contains ct.id)
     val ans2 = (ct2 +: ct2.ancestors).find(ct => cd1Ans contains ct.id)
 
@@ -53,8 +55,8 @@ trait TypeOps extends methods.TypeOps {
   }
 
   private def glb(ct1: ClassTypeAbs, ct2: ClassTypeAbs): Option[ClassTypeAbs] = {
-    val cd1Ans = ct1.ancestors.map(_.id).toSet + ct1.id
-    val cd2Ans = ct2.ancestors.map(_.id).toSet + ct2.id
+    val cd1Ans = ct1.ancestors.map(_.id).toOrderedSet + ct1.id
+    val cd2Ans = ct2.ancestors.map(_.id).toOrderedSet + ct2.id
     val (desc1, desc2) = {
       if (cd2Ans.contains(ct1.id)) (Some(ct2), Some(ct1))
       else if (cd1Ans.contains(ct2.id)) (Some(ct1), Some(ct2))

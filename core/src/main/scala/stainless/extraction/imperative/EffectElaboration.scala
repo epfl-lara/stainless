@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 import inox.utils.Position
 
 object optCheckHeapContracts extends inox.FlagOptionDef("check-heap-contracts", true)
@@ -541,7 +543,7 @@ trait RefTransform
           val newSpec = spec.transform(expr =>
             funRefTransformer.transform(expr, specEnv(heapVdOpt0)))
           (spec.kind, newSpec)
-      } .toMap
+      } .toOrderedMap
 
       // Transform reads spec in a way that doesn't depend on the final `readsVdOpt`
       val newIndependentReadsExpr = specced.specs.collectFirst {

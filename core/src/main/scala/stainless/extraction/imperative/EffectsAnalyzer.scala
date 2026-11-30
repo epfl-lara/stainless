@@ -4,6 +4,9 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
+
 import inox.FatalError
 
 /** Provides effect analysis for full Stainless language
@@ -78,7 +81,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   }
 
   protected object Result {
-    def empty: Result = Result(Map.empty, Map.empty)
+    def empty: Result = Result(OrderedMap.empty, OrderedMap.empty)
   }
 
   protected type TransformerContext <: EffectsAnalysis
@@ -96,9 +99,9 @@ trait EffectsAnalyzer extends oo.CachingPhase {
             .filter(vd => symbols.isMutableType(vd.getType) && !vd.flags.contains(IsPure))
             .map(_.toVariable)
             .map(ModifyingEffect(_, Path(Seq.empty)))
-            .toSet
+            .toOrderedSet
         case _ =>
-          Set.empty
+          OrderedSet.empty
       }
 
     private val result: Result = symbols.functions.values.foldLeft(Result.empty) {
@@ -113,13 +116,13 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         } else {
           val inners = newFds.map { fd =>
             fd -> collect[FunAbstraction] {
-              case LetRec(fds, _) => fds.map(Inner(_)).toSet
-              case _ => Set.empty
+              case LetRec(fds, _) => fds.map(Inner(_)).toOrderedSet
+              case _ => OrderedSet.empty
             } (fd.fullBody)
-          }.toMap
+          }.toOrderedMap
 
           val baseResult = Result(
-            inners.flatMap { case (fd, inners) => inners + Outer(fd) }.map(_ -> Set.empty[Effect]).toMap,
+            inners.flatMap { case (fd, inners) => inners + Outer(fd) }.map(_ -> OrderedSet.empty[Effect]).toOrderedMap,
             inners.flatMap { case (_, inners) => inners.map(fun => fun.id -> fun) })
 
           val result = inox.utils.fixpoint[Result] { case res @ Result(effects, locals) =>
@@ -161,7 +164,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         val freshParams = aliasedParams.map(vd => vd.freshen)
         val subst = aliasedParams.zip(freshParams).map { case (orig, fresh) =>
           (orig.toVariable, fresh.toVariable)
-        }.toMap
+        }.toOrderedMap
         val substBody = typeOps.replaceFromSymbols(subst, fd.returnType)
         sigmaTypeWrap(freshParams, substBody)
       }
@@ -350,7 +353,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   }
 
   def bindNonValue(x: ValDef, e: Expr, body: Expr): Expr = {
-    if (isValue(e)) exprOps.replaceFromSymbols(Map(x -> e), body)
+    if (isValue(e)) exprOps.replaceFromSymbols(OrderedMap(x -> e), body)
     else if (exprOps.variablesOf(body).contains(x.toVariable)) Let(x, e, body)
     else body
   }
@@ -524,12 +527,12 @@ trait EffectsAnalyzer extends oo.CachingPhase {
    * these targets.
    */
   def getTargets(expr: Expr, kind: EffectKind, path: Seq[Accessor] = Seq.empty)(using symbols: Symbols): Set[Target] = expr match {
-    case _ if variablesOf(expr).forall(v => !symbols.isMutableType(v.tpe)) => Set.empty
-    case _ if isExpressionFresh(expr) => Set.empty
-    case _ if !symbols.isMutableType(expr.getType) => Set.empty
-    case _ if kind == ReplacementKind && path.isEmpty => Set.empty
+    case _ if variablesOf(expr).forall(v => !symbols.isMutableType(v.tpe)) => OrderedSet.empty
+    case _ if isExpressionFresh(expr) => OrderedSet.empty
+    case _ if !symbols.isMutableType(expr.getType) => OrderedSet.empty
+    case _ if kind == ReplacementKind && path.isEmpty => OrderedSet.empty
 
-    case v: Variable => Set(Target(v, None, Path(path)))
+    case v: Variable => OrderedSet(Target(v, None, Path(path)))
     case ADTSelector(e, id) => getTargets(e, kind, ADTFieldAccessor(id) +: path)
     case cs@ClassSelector(e, id) => 
       val field = cs.field match 
@@ -547,7 +550,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       case _ =>
         if (kind != ReplacementKind)
           throw MalformedStainlessCode(expr, s"Couldn't compute effect targets in ADT ${expr.asString}")
-        else Set.empty
+        else OrderedSet.empty
     }
 
     case ClassConstructor(ct, args) => path match {
@@ -556,7 +559,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       case _ =>
         if (kind != ReplacementKind)
           throw MalformedStainlessCode(expr, s"Couldn't compute effect targets in class constructor ${expr.asString}")
-        else Set.empty
+        else OrderedSet.empty
     }
 
     case Tuple(exprs) => path match {
@@ -565,7 +568,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       case _ =>
         if (kind != ReplacementKind)
           throw MalformedStainlessCode(expr, s"Couldn't compute effect targets in tuple ${expr.asString}")
-        else Set.empty
+        else OrderedSet.empty
     }
 
     case FiniteArray(elems, _) => path match {
@@ -574,11 +577,11 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         if (i < elems.size) getTargets(elems(i), kind, rest)
         else throw MalformedStainlessCode(expr, s"Out of bound array access in ${expr.asString}")
       case Seq(UnknownArrayAccessor) if kind == ReplacementKind =>
-        Set.empty
+        OrderedSet.empty
       case _ if kind == ReplacementKind && path.isEmpty =>
-        Set.empty
+        OrderedSet.empty
       case _ if kind == ReplacementKind && !path.head.isInstanceOf[ArrayAccessor] && path.head != UnknownArrayAccessor =>
-        Set.empty
+        OrderedSet.empty
       case _ =>
         throw MalformedStainlessCode(expr, s"Couldn't compute effect targets in finite array ${expr.asString}")
     }
@@ -611,47 +614,47 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       specced.bodyOpt
         .map(specced.wrapLets)
         .map(getTargets(_, kind, path))
-        .getOrElse(Set.empty)
+        .getOrElse(OrderedSet.empty)
     // EffectsChecker will reject inner fn calls, recursive fn calls and lambda calls that do not return fresh expression.
     // So we can simply return Set.empty.
-    case fi: FunctionInvocation => Set.empty
-    case (_: ApplyLetRec | _: Application) => Set.empty
+    case fi: FunctionInvocation => OrderedSet.empty
+    case (_: ApplyLetRec | _: Application) => OrderedSet.empty
     case _: LargeArray | _: ArrayUpdated if kind == ReplacementKind && path.isEmpty =>
-      Set.empty
+      OrderedSet.empty
     case _: LargeArray | _: ArrayUpdated if kind == ReplacementKind && !path.head.isInstanceOf[ArrayAccessor] && path.head != UnknownArrayAccessor =>
-      Set.empty
+      OrderedSet.empty
     case au: ArrayUpdated => au.getType match {
-      case ArrayType(base) if !symbols.isMutableType(base) => Set.empty
+      case ArrayType(base) if !symbols.isMutableType(base) => OrderedSet.empty
       case _ =>
         throw MalformedStainlessCode(expr, s"Couldn't compute effect targets of array copy update ${au.asString}")
     }
     case mu: MapUpdated => mu.getType match {
-      case MapType(from, to) if !symbols.isMutableType(from) && !symbols.isMutableType(to) => Set.empty
+      case MapType(from, to) if !symbols.isMutableType(from) && !symbols.isMutableType(to) => OrderedSet.empty
       case _ =>
         throw MalformedStainlessCode(expr, s"Couldn't compute effect targets of map copy update ${mu.asString}")
     }
     case IsInstanceOf(e, _) => getTargets(e, kind, path)
     case AsInstanceOf(e, _) => getTargets(e, kind, path)
-    case Old(_) => Set.empty
-    case Snapshot(_) => Set.empty
-    case FreshCopy(_) => Set.empty
+    case Old(_) => OrderedSet.empty
+    case Snapshot(_) => OrderedSet.empty
+    case FreshCopy(_) => OrderedSet.empty
 
-    case ArrayLength(_) => Set.empty
+    case ArrayLength(_) => OrderedSet.empty
 
-    case FiniteSet(elements, tpe) => Set.empty
-    case SetUnion(s1, s2) => Set.empty
-    case SetIntersection(s1, s2) => Set.empty
-    case SetDifference(s1, s2) => Set.empty
-    case SubsetOf(s1, s2) => Set.empty
-    case ElementOfSet(element, set) => Set.empty
-    case SetAdd(bag, element) => Set.empty
+    case FiniteSet(elements, tpe) => OrderedSet.empty
+    case SetUnion(s1, s2) => OrderedSet.empty
+    case SetIntersection(s1, s2) => OrderedSet.empty
+    case SetDifference(s1, s2) => OrderedSet.empty
+    case SubsetOf(s1, s2) => OrderedSet.empty
+    case ElementOfSet(element, set) => OrderedSet.empty
+    case SetAdd(bag, element) => OrderedSet.empty
 
-    case FiniteBag(elements, tpe) => Set.empty
-    case BagUnion(s1, s2) => Set.empty
-    case BagIntersection(s1, s2) => Set.empty
-    case BagDifference(s1, s2) => Set.empty
-    case MultiplicityInBag(element, bag) => Set.empty
-    case BagAdd(bag, element) => Set.empty
+    case FiniteBag(elements, tpe) => OrderedSet.empty
+    case BagUnion(s1, s2) => OrderedSet.empty
+    case BagIntersection(s1, s2) => OrderedSet.empty
+    case BagDifference(s1, s2) => OrderedSet.empty
+    case MultiplicityInBag(element, bag) => OrderedSet.empty
+    case BagAdd(bag, element) => OrderedSet.empty
 
     case Block(_, last) => getTargets(last, kind, path)
 
@@ -686,7 +689,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       } else {
         targs.flatMap { be =>
           if (be.receiver == vd.toVariable) getTargets(e, kind, be.path.path)
-          else Set(be)
+          else OrderedSet(be)
         }
       }
 
@@ -770,7 +773,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       case MatchExpr(scrut, cases) =>
         val scrutFresh = rec(scrut, bindings)
         cases.forall {  cse =>
-          val extraBdgs = if (scrutFresh) cse.pattern.binders else Set.empty
+          val extraBdgs = if (scrutFresh) cse.pattern.binders else OrderedSet.empty
           rec(cse.rhs, bindings ++ extraBdgs)
         }
 
@@ -779,7 +782,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       case Operator(args, _) => args.forall(rec(_, bindings))
     })
 
-    rec(expr, Set.empty)
+    rec(expr, OrderedSet.empty)
   }
 
   protected def typeToAccessor(tpe: Type, field: ValDef)(using Symbols): Accessor = tpe match {
@@ -819,7 +822,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
     val freeVars = variablesOf(expr).filter(vd => isMutableType(vd.tpe) || vd.flags.contains(IsVar))
 
     def inEnv(effect: Effect, env: Map[Variable, Set[Effect]]): Set[Effect] =
-      env.getOrElse(effect.receiver, Set.empty).map(e => Effect(effect.kind, e.receiver, e.path ++ effect.path))
+      env.getOrElse(effect.receiver, OrderedSet.empty).map(e => Effect(effect.kind, e.receiver, e.path ++ effect.path))
 
     def effect(expr: Expr, env: Map[Variable, Set[Effect]]): Set[Effect] =
       getAllTargets(expr) flatMap { (target: Target) =>
@@ -831,11 +834,11 @@ trait EffectsAnalyzer extends oo.CachingPhase {
 
         if ((variablesOf(e) & variablesOf(b)).forall(v => !isMutableType(v.tpe))) {
           val effe = rec(e, env)
-          val newEnv = (variablesOf(b) ++ freeVars).map(v => v -> Set(ModifyingEffect(v, Path.empty): Effect)).toMap
+          val newEnv = (variablesOf(b) ++ freeVars).map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toOrderedMap
           val effb = rec(b, newEnv)
           effe ++ effb.flatMap { ef =>
             if (ef.receiver == vd.toVariable) ef.on(e).map(_._1)
-            else Set(ef)
+            else OrderedSet(ef)
           }.flatMap(inEnv(_, env))
         }
         else
@@ -843,8 +846,8 @@ trait EffectsAnalyzer extends oo.CachingPhase {
 
       case LetVar(vd, e, b) if symbols.isMutableType(vd.tpe) =>
         val assigned = exprOps.collect[Expr] {
-          case Assignment(v, value) if v.id == vd.id => Set(value)
-          case _ => Set.empty
+          case Assignment(v, value) if v.id == vd.id => OrderedSet(value)
+          case _ => OrderedSet.empty
         }(b)
         val aliased = (assigned + e).filterNot(isExpressionFresh).flatMap(effect(_, env))
 
@@ -855,7 +858,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           val newEnv = env ++ mapForPattern(scrut, pattern).map {
             case (v, e) => v.toVariable -> effect(e, env)
           }
-          guard.toSeq.flatMap(rec(_, newEnv)).toSet ++ rec(rhs, newEnv)
+          guard.toSeq.flatMap(rec(_, newEnv)).toOrderedSet ++ rec(rhs, newEnv)
         }
 
       case Swap(array1, index1, array2, index2) =>
@@ -899,7 +902,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           .filter(p => effects contains p._2)
           .flatMap(_._1)
 
-      case Assignment(v, value) => rec(value, env) ++ env.getOrElse(v, Set.empty)
+      case Assignment(v, value) => rec(value, env) ++ env.getOrElse(v, OrderedSet.empty)
 
       case IfExpr(cnd, thn, els) =>
         rec(cnd, env) ++ rec(thn, env) ++ rec(els, env)
@@ -909,11 +912,11 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           case FunctionInvocation(id, _, _) => Outer(getFunction(id))
           case ApplyLetRec(id, _, _, _, _) => result.locals(id)
         }
-        val argsEff = args.flatMap(rec(_, env)).toSet
+        val argsEff = args.flatMap(rec(_, env)).toOrderedSet
         if (fun.flags.contains(IsPure)) argsEff
         else {
           val currentEffects: Set[Effect] = result.effects(fun)
-          val paramSubst = (fun.params.map(_.toVariable) zip args).toMap
+          val paramSubst = (fun.params.map(_.toVariable) zip args).toOrderedMap
           val invocEffects = currentEffects.flatMap(e => paramSubst.get(e.receiver) match {
             case Some(arg) => (e `on` arg).flatMap((e, _) => inEnv(e, env))
             case None => Seq(e) // This effect occurs on some variable captured from scope
@@ -924,7 +927,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
           invocEffects ++ effectsOnLocalFreeVars ++ argsEff
         }
 
-      case Operator(es, _) => es.flatMap(rec(_, env)).toSet
+      case Operator(es, _) => es.flatMap(rec(_, env)).toOrderedSet
     }
 
     // We truncate the effects path if it goes through an inductive ADT as
@@ -934,7 +937,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         val deps = s.typeOps.collect {
           case ADTType(id, _) => dependencies(id)
           case ClassType(id, _) => dependencies(id)
-          case _ => Set.empty[Identifier]
+          case _ => OrderedSet.empty[Identifier]
         } (tpe)
 
         (seen & deps).nonEmpty
@@ -959,7 +962,7 @@ trait EffectsAnalyzer extends oo.CachingPhase {
         case _ => Seq()
       }
 
-      val newPath = Path(rec(effect.receiver.getType, effect.path.toSeq, Set()))
+      val newPath = Path(rec(effect.receiver.getType, effect.path.toSeq, OrderedSet()))
       val newKind =
         if (effect.path.length == newPath.length || effect.kind == CombinedKind) effect.kind
         else ModifyingKind
@@ -967,10 +970,10 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       effect.withPath(newPath).withKind(newKind)
     }
 
-    val mutated = try (rec(expr, freeVars.map(v => v -> Set(ModifyingEffect(v, Path.empty): Effect)).toMap))
+    val mutated = try (rec(expr, freeVars.map(v => v -> OrderedSet(ModifyingEffect(v, Path.empty): Effect)).toOrderedMap))
       catch {
         case _: MalformedStainlessCode =>
-          freeVars.map(v => ModifyingEffect(v, Path.empty)).toSet
+          freeVars.map(v => ModifyingEffect(v, Path.empty)).toOrderedSet
       }
 
     val truncatedEffects = mutated.map(truncate)
@@ -1011,11 +1014,11 @@ trait EffectsAnalyzer extends oo.CachingPhase {
   def functionTypeEffects(ft: FunctionType)(using symbols: Symbols): Set[Int] = {
     ft.from.zipWithIndex.flatMap { case (tpe, i) =>
       if (symbols.isMutableType(tpe)) Some(i) else None
-    }.toSet
+    }.toOrderedSet
   }
 
   type FunRef = (id: Identifier, kind: "local" | "global")
-  val mutableStateFnCache = scala.collection.mutable.Map.empty[Identifier, Set[Either[Variable, FunRef]]]
+  val mutableStateFnCache = MutableOrderedMap.empty[Identifier, Set[Either[Variable, FunRef]]]
 
   /** This overaproximattes sometimes, e.g.
    * ```
@@ -1037,8 +1040,8 @@ trait EffectsAnalyzer extends oo.CachingPhase {
       direct ++ exprOps.collect[Either[Variable, FunRef]] {
         case fi @ FunInvocation(id, _, _, _) if visitedFunctions.contains(id) =>
           fi match {
-            case FunctionInvocation(id, _, _) => Set(Right(id, "global"))
-            case ApplyLetRec(id, _, _, _, _) => Set(Right(id, "local"))
+            case FunctionInvocation(id, _, _) => OrderedSet(Right(id, "global"))
+            case ApplyLetRec(id, _, _, _, _) => OrderedSet(Right(id, "local"))
           }
         case fi @ FunInvocation(id, _, _, _) =>
           mutableStateFnCache.updateWith(id) {
@@ -1050,18 +1053,18 @@ trait EffectsAnalyzer extends oo.CachingPhase {
               Some(getRefs(body, visitedFunctions + id))
             case Some(refs) =>
               Some(refs.flatMap {
-                case r @ Right(id, _) if visitedFunctions.contains(id) => Set(r)
+                case r @ Right(id, _) if visitedFunctions.contains(id) => OrderedSet(r)
                 case Right(id, "global") => getRefs(getFunction(id).fullBody, visitedFunctions + id)
                 case Right(id, "local") => getRefs(result.locals(id).fullBody, visitedFunctions + id)
-                case v => Set(v)
+                case v => OrderedSet(v)
               })
-          }.getOrElse(Set.empty)
+          }.getOrElse(OrderedSet.empty)
 
-        case _ => Set.empty
+        case _ => OrderedSet.empty
       }(expr)
     }
 
-    getRefs(expr, Set.empty).collect{
+    getRefs(expr, OrderedSet.empty).collect{
       case Left(v) => v
     }
   }
