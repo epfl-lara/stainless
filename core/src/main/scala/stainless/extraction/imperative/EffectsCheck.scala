@@ -100,6 +100,65 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
     }
   }
 
+  /** The lambdas of `body` whose value may outlive `body` (or be applied by a call that has effects). The
+    * other lambdas are postconditions, applied directly, bound to local values that are only applied, or passed
+    * to calls without effects whose result cannot hold a function value. */
+  private def escapingLambdas(body: Expr)(using analysis: TransformerContext): Lambda => Boolean = {
+    import analysis._
+    import analysis.symbols.given
+
+    def mayHoldFunction(tpe: Type): Boolean = {
+      def rec(tpe: Type, visited: Set[Type]): Boolean = !visited(tpe) && (tpe match {
+        case _: FunctionType | _: TypeParameter => true
+        case adt: ADTType =>
+          adt.getSort.constructors.exists(_.fields.exists(vd => rec(vd.getType, visited + tpe)))
+        case ct: ClassType =>
+          (ct.tcd +: ct.tcd.descendants).exists(_.fields.exists(vd => rec(vd.getType, visited + tpe)))
+        case _ =>
+          val typeOps.Deconstructor(tps, _) = tpe: @unchecked
+          tps.exists(rec(_, visited + tpe))
+      })
+      rec(tpe, Set.empty)
+    }
+
+    def isPureCall(fi: FunctionInvocation): Boolean = effects(fi).isEmpty && !mayHoldFunction(fi.getType)
+
+    // Whether `v` is only applied, or passed to calls without effects, in `e`
+    def onlyApplied(v: Variable, e: Expr): Boolean = e match {
+      case `v` => false
+      case Application(`v`, args) => args.forall(onlyApplied(v, _))
+      case fi @ FunctionInvocation(_, _, args) if isPureCall(fi) => args.forall(arg => arg == v || onlyApplied(v, arg))
+      case Lambda(_, body) => !exprOps.variablesOf(body).contains(v)
+      case LetRec(fds, body) => fds.forall(fd => !exprOps.variablesOf(fd.fullBody).contains(v)) && onlyApplied(v, body)
+      case Operator(es, _) => es.forall(onlyApplied(v, _))
+    }
+
+    // By reference, as structurally equal lambdas may be in different positions
+    val escaping = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Lambda, java.lang.Boolean])
+
+    // `contained` is whether the value of `e` cannot outlive the evaluation of `body`
+    def rec(e: Expr, contained: Boolean): Unit = e match {
+      case lambda @ Lambda(_, lambdaBody) =>
+        if (!contained) escaping.add(lambda)
+        rec(lambdaBody, false)
+      case Ensuring(body, Lambda(_, post)) => rec(body, contained); rec(post, true)
+      case Application(callee, args) => rec(callee, true); args.foreach(rec(_, false))
+      case fi @ FunctionInvocation(_, _, args) => args.foreach(rec(_, isPureCall(fi)))
+      case Let(vd, value, rest) => rec(value, onlyApplied(vd.toVariable, rest)); rec(rest, contained)
+      case LetRec(fds, rest) => fds.foreach(fd => rec(fd.fullBody, false)); rec(rest, contained)
+      case Block(es, last) => es.foreach(rec(_, true)); rec(last, contained)
+      case IfExpr(cond, thenn, elze) => rec(cond, true); rec(thenn, contained); rec(elze, contained)
+      case Annotated(body, _) => rec(body, contained)
+      case Require(pred, body) => rec(pred, true); rec(body, contained)
+      case Assert(pred, _, body) => rec(pred, true); rec(body, contained)
+      case Decreases(measure, body) => rec(measure, true); rec(body, contained)
+      case Operator(es, _) => es.foreach(rec(_, false))
+    }
+
+    rec(body, false)
+    escaping.contains(_)
+  }
+
   private def ensureFunction(fd: FunAbstraction)(using analysis: TransformerContext): Unit = {
     import analysis._
     import analysis.symbols.{isMutableType, given}
@@ -121,6 +180,21 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
       }
 
       variableTypeTraverser.traverse(tpe)
+    }
+
+    val escaping = escapingLambdas(fd.fullBody)
+
+    // The variables of `e`, and those captured by the local functions it calls
+    def freeVariables(e: Expr): Set[Variable] = {
+      def rec(e: Expr, seen: Set[Identifier]): (Set[Variable], Set[Identifier]) = {
+        val calls = exprOps.collect[Identifier] { case ApplyLetRec(id, _, _, _, _) => Set(id) case _ => Set.empty }(e) -- seen
+        calls.foldLeft((exprOps.variablesOf(e), seen ++ calls)) { case ((vars, seen), id) =>
+          val fun = local(id)
+          val (funVars, funSeen) = rec(fun.fullBody, seen)
+          (vars ++ (funVars -- fun.params.map(_.toVariable)), funSeen)
+        }
+      }
+      rec(e, Set.empty)._1
     }
 
     object traverser extends TypeChecker {
@@ -147,9 +221,24 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
           fds.foreach(fd => ensureFunction(Inner(fd)))
           traverse(body)
 
+        // Postconditions are not function values, and may refer to the mutable state of the function
+        case Ensuring(body, Lambda(params, post)) =>
+          traverse(body)
+          params.foreach(traverse)
+          traverse(post)
+
         case lambda @ Lambda(args, body) =>
           if (effects(body).exists(effect => !args.contains(effect.receiver.toVal))) {
             throw ImperativeEliminationException(lambda, "Illegal effects in lambda body")
+          }
+
+          // A function value that outlives the function body may only read the mutable state of its arguments:
+          // the captured mutable values could be mutated afterwards, which imperative elimination wouldn't reflect
+          // in it. Within the body, `AssignmentRewrite` rejects the lambdas that capture a value that is mutated.
+          val captured = (freeVariables(body) -- args.map(_.toVariable)).filter(v => isMutableType(v.getType))
+          if (captured.nonEmpty && escaping(lambda)) {
+            throw ImperativeEliminationException(lambda,
+              "Illegal capturing of variables with mutable type: " + captured.toSeq.map(_.asString).sorted.mkString(", "))
           }
 
           super.traverse(lambda)

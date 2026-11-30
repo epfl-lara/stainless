@@ -1,0 +1,3 @@
+[ Error  ] LambdaCapturePassedToMutatingCall.scala:14:25: Illegal capturing of variables with mutable type: c
+               val res = update(c, (u: Unit) => c.v)
+                                   ^^^^^^^^^^^^^^^^

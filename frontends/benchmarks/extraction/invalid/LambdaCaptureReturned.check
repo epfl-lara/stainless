@@ -1,0 +1,3 @@
+[ Error  ] LambdaCaptureReturned.scala:7:37: Illegal capturing of variables with mutable type: c
+             def mk(c: Cell): Unit => BigInt = (u: Unit) => c.v
+                                               ^^^^^^^^^^^^^^^^

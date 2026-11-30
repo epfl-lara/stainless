@@ -1,0 +1,3 @@
+[ Error  ] i1365d.scala:17:44: Illegal capturing of variables with mutable type: d
+               val res: BigInt = app[Cell[BigInt]](c, myPing, _.content)
+                                                      ^^^^^^

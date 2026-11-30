@@ -1,0 +1,3 @@
+[ Error  ] LambdaCaptureStored.scala:8:40: Illegal capturing of variables with mutable type: c
+             def wrap(c: Cell): Wrapper = Wrapper((u: Unit) => c.v)
+                                                  ^^^^^^^^^^^^^^^^

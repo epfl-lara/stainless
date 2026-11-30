@@ -1,0 +1,3 @@
+[ Error  ] LambdaCaptureThroughLocalFunction.scala:7:5: Illegal capturing of variables with mutable type: c
+               (u: Unit) => g(u)
+               ^^^^^^^^^^^^^^^^^

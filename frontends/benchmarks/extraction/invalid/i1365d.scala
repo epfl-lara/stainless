@@ -1,5 +1,5 @@
 import stainless.annotation._
-object i1365a {
+object i1365d {
   def app[@mutable A](mkA: A, ping: A => Unit, get: A => BigInt): BigInt = {
     val f: A => BigInt = ((a: A) => {ping(a); get(a)+1})
     f(mkA)
