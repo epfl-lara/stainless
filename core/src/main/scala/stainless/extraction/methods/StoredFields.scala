@@ -19,7 +19,7 @@ import inox.collections.*
   * this phase:
   * - adds an (immutable) constructor field `snap` to the class, which the `@field` method returns,
   * - evaluates the initialiser at each construction `C(e)`, which becomes
-  *   `{ val x = e; val snap = x; C(x, snap) }`, and
+  *   `{ val x = e; val snap = x; C(x, snap) }` (without binding `e` if it is a variable or a literal), and
   * - extends the patterns of the class with a wildcard for the new field.
   *
   * The initialiser may read the constructor fields and the previous fields of the class. This is only done
@@ -110,10 +110,16 @@ class StoredFields(override val s: Trees)(override val t: s.type)
           val cd = symbols.getClass(ct.id)
           val tpMap = (cd.typeArgs zip ct.tps).toOrderedMap
           val targs = args.map(transform)
-          val params = (cd.fields zip targs).map { case (vd, arg) =>
-            ValDef.fresh(vd.id.name, arg.getType).copiedFrom(arg)
+          // The arguments that are variables or literals are used as they are, the others are bound first
+          val bindings = (cd.fields zip targs).map {
+            case (_, arg @ (_: Variable | _: This | _: Literal[?])) => (None, arg)
+            case (vd, arg) =>
+              // Ghost fields, such as the identities of `xlang.OuterIdentities`, get ghost bindings
+              val bvd = ValDef.fresh(vd.id.name, arg.getType).copy(flags = vd.flags.filter(_ == Ghost)).copiedFrom(arg)
+              (Some(bvd -> arg), bvd.toVariable)
           }
-          val fields = (cd.fields.map(_.id) zip params.map(_.toVariable)).toOrderedMap
+          val values = bindings.map(_._2)
+          val fields = (cd.fields.map(_.id) zip values).toOrderedMap
 
           val inits = storedFields(ct.id).foldLeft(Seq.empty[(ValDef, Expr)]) { case (inits, (fd, svd)) =>
             val stored = (storedFields(ct.id).map(_._1.id) zip inits.map(_._1.toVariable)).toOrderedMap
@@ -123,8 +129,8 @@ class StoredFields(override val s: Trees)(override val t: s.type)
             inits :+ (ValDef.fresh(svd.id.name, typeOps.instantiateType(svd.tpe, tpMap)).copiedFrom(fd) -> marked)
           }
 
-          val construction = ClassConstructor(ct, params.map(_.toVariable) ++ inits.map(_._1.toVariable)).copiedFrom(e)
-          ((params zip targs) ++ inits).foldRight(construction: Expr) { case ((vd, value), body) =>
+          val construction = ClassConstructor(ct, values ++ inits.map(_._1.toVariable)).copiedFrom(e)
+          (bindings.flatMap(_._1) ++ inits).foldRight(construction: Expr) { case ((vd, value), body) =>
             Let(vd, value, body).copiedFrom(e)
           }
 

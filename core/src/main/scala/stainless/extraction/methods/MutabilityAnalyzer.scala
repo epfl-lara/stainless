@@ -142,34 +142,50 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       case _ => false
     }
 
-    /** Whether the evaluation of `e` may read mutable state directly: a `var` field, or the contents of a
-      * value of a mutable type (as an array element), or call a function whose implementation is unknown.
-      * The functions that `e` calls are added to `callees`. Fields are values that don't change, so their
-      * accessors are not followed: they are checked on their own (see `checkFieldInitializers`). */
-    private def readsDirectly(e: Expr, callees: scala.collection.mutable.Set[Identifier]): Boolean = {
-      def call(fd: FunDef): Boolean =
+    /** The reads of mutable state of an expression: whether it may read mutable state directly, and the
+      * functions it calls, which may read mutable state too. */
+    private case class Reads(direct: Boolean, callees: Set[Identifier]) {
+      def ++(that: Reads): Reads = Reads(direct || that.direct, callees ++ that.callees)
+    }
+
+    private object Reads {
+      val none: Reads = Reads(false, Set.empty)
+      val some: Reads = Reads(true, Set.empty)
+      def all(reads: Iterable[Reads]): Reads = reads.foldLeft(none)(_ ++ _)
+    }
+
+    /** The reads of mutable state of `e`. It reads mutable state directly if it reads a `var` field, or the
+      * contents of a value of a mutable type (as an array element), or calls a function whose implementation
+      * is unknown. Fields are values that don't change, so their accessors are not followed: they are checked
+      * on their own (see `checkFieldInitializers`). */
+    private def readsOf(e: Expr): Reads = {
+      def call(fd: FunDef): Reads =
         if (fd.isField || fd.isAccessor && fd.flags.exists {
           case IsAccessor(Some(fid)) => symbols.lookupFunction(fid).exists(_.isField)
           case _ => false
-        }) false
-        else if (fd.flags.contains(Extern)) true
-        else { callees += fd.id; false }
+        }) Reads.none
+        else if (fd.flags.contains(Extern)) Reads.some
+        else Reads(false, Set(fd.id))
 
-      def rec(e: Expr): Boolean = e match {
-        case ClassSelector(r, id) => classOf(r).forall(cd => lookupField(cd, id).forall(_.flags.contains(IsVar))) || rec(r)
+      def rec(e: Expr): Reads = e match {
+        case ClassSelector(r, id) =>
+          val isVar = classOf(r).forall(cd => lookupField(cd, id).forall(_.flags.contains(IsVar)))
+          Reads(isVar, Set.empty) ++ rec(r)
         case MethodInvocation(r, id, _, args) =>
           val fd = symbols.getFunction(id)
           // The classes of the receiver may have an unknown subclass if one of them is open
           val classes = classOf(r).toSeq.flatMap(cd => cd +: cd.descendants)
           val unknown = !fd.isFinal && (classes.isEmpty || classes.exists(cd => cd.isAbstract && !cd.isSealed))
           val impls = symbolOf(id).flatMap(implementations.get).getOrElse(Seq(fd))
-          rec(r) || args.exists(rec) || unknown || impls.exists(call)
-        case FunctionInvocation(id, _, args) => args.exists(rec) || call(symbols.getFunction(id))
+          Reads(unknown, Set.empty) ++ Reads.all((r +: args).map(rec)) ++ Reads.all(impls.map(call))
+        case FunctionInvocation(id, _, args) => Reads.all(args.map(rec)) ++ call(symbols.getFunction(id))
         // Building a closure reads nothing, and Scala and Stainless evaluate its body at the same times
-        case _: Lambda => false
-        case _: Application => true
+        case _: Lambda => Reads.none
+        // Function values can't capture mutable state, so that they may only read the mutable state of their arguments
+        case Application(f, args) =>
+          Reads(args.exists(arg => isMutableType(arg.getType)), Set.empty) ++ Reads.all((f +: args).map(rec))
         case Operator(es, _) =>
-          (!isStructural(e) && es.exists(e => isMutableType(e.getType))) || es.exists(rec)
+          Reads(!isStructural(e) && es.exists(e => isMutableType(e.getType)), Set.empty) ++ Reads.all(es.map(rec))
       }
 
       rec(e)
@@ -177,21 +193,19 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
 
     // The functions whose evaluation may read mutable state, directly or through the functions they call
     private lazy val readingFunctions: Set[Identifier] = {
-      val callees = symbols.functions.values.map { fd =>
-        val cs = scala.collection.mutable.Set.empty[Identifier]
-        val direct = fd.fullBody != NoTree(fd.returnType) && readsDirectly(fd.fullBody, cs)
-        fd.id -> (direct, cs.toSet)
+      val reads = symbols.functions.values.map { fd =>
+        fd.id -> (if (fd.fullBody == NoTree(fd.returnType)) Reads.none else readsOf(fd.fullBody))
       }.toMap
       inox.utils.fixpoint[Set[Identifier]] { reading =>
-        reading ++ callees.collect { case (id, (_, cs)) if (cs & reading).nonEmpty => id }
-      } (callees.collect { case (id, (true, _)) => id }.toSet)
+        reading ++ reads.collect { case (id, r) if (r.callees & reading).nonEmpty => id }
+      } (reads.collect { case (id, r) if r.direct => id }.toSet)
     }
 
     /** Whether the initialiser of the field `fd` of `cd` may read mutable state, directly or through the
       * functions and methods it calls. The other fields are assumed not to, as they are checked on their own. */
     def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = {
-      val callees = scala.collection.mutable.Set.empty[Identifier]
-      readsDirectly(fd.fullBody, callees) || (callees.toSet & readingFunctions).nonEmpty
+      val reads = readsOf(fd.fullBody)
+      reads.direct || (reads.callees & readingFunctions).nonEmpty
     }
 
     // Stainless evaluates the initialiser of a non-constructor field (`val` or `lazy val`) at each access,
