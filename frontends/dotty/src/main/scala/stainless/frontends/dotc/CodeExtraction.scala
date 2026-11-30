@@ -364,10 +364,11 @@ class CodeExtraction(inoxCtx: inox.Context,
         subs :+= obj
         allClasses ++= newClasses
 
-        // Handling of default arguments
+        // Handling of default arguments (those of member classes are methods of their companion, see `extractClass`)
         val newFunctions = newFunctions0.flatMap { fd =>
           if (fd.id.name.startsWith("<init>$default$") &&
-            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit])) {
+            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit]) &&
+            !fd.flags.exists(_.isInstanceOf[xt.IsMethodOf])) {
             val correspondingClassName = td.name.toTermName.underlying.toString
             val cdOpt = allClasses.find(_.id.name == correspondingClassName)
             // We may not find the corresponding class. This can happen for @ignored classes having default argument
@@ -518,10 +519,31 @@ class CodeExtraction(inoxCtx: inox.Context,
     isValidParentType(parent.tpe, inLibrary)
   }
 
-  /** Whether `sym` is a member class: a class defined in the body of a class or trait (not of an object). */
+  /** Whether `sym` is a member class: a class or object defined in the body of a class or trait, or of a member object.
+    *
+    * Member objects are extracted as member classes without fields, which [[xlang.MemberClasses]] gives a field
+    * for their outer instance: `p.O` is the instance of `O` whose outer instance is `p`.
+    */
   private def isMemberClass(sym: Symbol): Boolean =
-    sym.exists && sym.isClass && !(sym `is` ModuleClass) &&
-    sym.owner.isClass && !(sym.owner `is` ModuleClass) && !(sym.owner `is` Package)
+    sym.exists && sym.isClass &&
+    sym.owner.isClass && !(sym.owner `is` Package) && (!(sym.owner `is` ModuleClass) || isMemberObject(sym.owner))
+
+  /** The member object `p.O` (see `isMemberClass`). */
+  private def extractMemberObject(tr: tpd.Tree, sym: Symbol)(using dctx: DefContext): xt.Expr = {
+    given pos: SourcePosition = tr.sourcePos
+    val ct = xt.ClassType(getIdentifier(sym.moduleClass), Seq.empty).setPos(pos)
+    val outer = stripInlineMarkers(tr) match {
+      case Select(qual, _) => Some(extractTree(qual))
+      case t => t.tpe match {
+        case TermRef(prefix, _) => extractPath(prefix)
+        case _ => None
+      }
+    }
+    outer match {
+      case Some(outer) => xt.PathClassConstructor(outer, ct, Seq.empty).setPos(pos)
+      case None => outOfSubsetError(tr, s"Stainless cannot determine the outer instance of ${sym.name.show} in ${tr.show}")
+    }
+  }
 
   /** Extracts the path `p` of a path-dependent type `p.C`, if it denotes a value accessible in the current context. */
   private def extractPath(prefix: Type)(using dctx: DefContext, pos: SourcePosition): Option[xt.Expr] = {
@@ -680,13 +702,27 @@ class CodeExtraction(inoxCtx: inox.Context,
         memberTypeDefs ++= mtds
 
       // The companion objects of member case classes: their `apply` and `unapply` are extracted as
-      // constructors and patterns of the member case classes
+      // constructors and patterns of the member case classes. Those that hold the default arguments of
+      // the constructor are extracted as member objects, as calls refer to these defaults through them.
       case t if (t.symbol `is` Module) && (t.symbol `is` Synthetic) && !(t.symbol `is` Case) &&
-                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) =>
+                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) &&
+                !(t match {
+                  // `<init>$default$N`, the default arguments of the constructor
+                  case td: tpd.TypeDef => td.rhs.asInstanceOf[tpd.Template].body.exists(d => d.symbol.name.toString.startsWith("$lessinit$greater$default$"))
+                  case _ => false
+                }) =>
         // ignore
 
-      case t if (t.symbol `is` Module) && !(t.symbol `is` Case) && (t.isInstanceOf[tpd.ValDef] || t.isInstanceOf[tpd.TypeDef]) =>
-        outOfSubsetError(t, "Stainless does not support objects nested in classes or traits")
+      // Member objects (case objects are matched as classes above)
+      case od: tpd.TypeDef if (od.symbol `is` ModuleClass) && isMemberClass(od.symbol) && !annotationsOf(od.symbol).contains(xt.Ignore) =>
+        val (mcd, mfuns, mtds, mcds) = extractClass(od)(using tpCtx)
+        memberClasses ++= mcd +: mcds
+        memberFunctions ++= mfuns
+        memberTypeDefs ++= mtds
+
+      // The values holding member objects, which are referred to as constructions of their class
+      case vd: tpd.ValDef if vd.symbol `is` Module =>
+        // ignore
 
       case _: tpd.Import =>
         // ignore
@@ -1290,6 +1326,9 @@ class CodeExtraction(inoxCtx: inox.Context,
       extractType(s)(using dctx.setResolveTypes(true)) match {
         case ct: xt.ClassType =>
           (xt.ClassPattern(binder, ct, Seq()).setPos(p.sourcePos), dctx)
+        // A member object `p.O`
+        case xt.PathType(path, ct) =>
+          (xt.PathClassPattern(binder, path, ct, Seq()).setPos(p.sourcePos), dctx)
         case _ =>
           outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
       }
@@ -1298,6 +1337,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       extractType(id)(using dctx.setResolveTypes(true)) match {
         case ct: xt.ClassType =>
           (xt.ClassPattern(binder, ct, Seq()).setPos(p.sourcePos), dctx)
+        case xt.PathType(path, ct) =>
+          (xt.PathClassPattern(binder, path, ct, Seq()).setPos(p.sourcePos), dctx)
         case _ =>
           outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
       }
@@ -1323,14 +1364,15 @@ class CodeExtraction(inoxCtx: inox.Context,
       val nctx = subDctx.foldLeft(dctx)(_ `union` _)
 
       val sym = f.symbol
-      if (sym.owner.exists && sym.owner.is(Synthetic) &&
+      // The `unapply` of a case class is synthetic, also in a companion written by the user
+      if (sym.owner.exists && (sym.owner.is(Synthetic) || sym.is(Synthetic)) &&
           sym.owner.companionClass.exists && sym.owner.companionClass.is(Case)) {
         val ct = extractType(tp).stripToplevelRefinement.asInstanceOf[xt.ClassType]
         (classPattern(binder, ct, sym.owner.companionClass, f, subPatterns)(using dctx, p.sourcePos), nctx)
       } else {
         val id = getIdentifier(sym)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
-        (xt.UnapplyPattern(binder, Seq(), id, tps, subPatterns).setPos(t.sourcePos), nctx)
+        (xt.UnapplyPattern(binder, unapplyReceiver(f), id, tps, subPatterns).setPos(t.sourcePos), nctx)
       }
 
     case un@UnApply(f, _, pats) =>
@@ -1342,7 +1384,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       val sym = f.symbol
       if (sym.owner.exists && TupleSymbol.unapply(sym.owner.companionClass).isDefined) {
         (xt.TuplePattern(binder, subPatterns), nctx)
-      } else if (sym.owner.exists && sym.owner.is(Synthetic) &&
+      } else if (sym.owner.exists && (sym.owner.is(Synthetic) || sym.is(Synthetic)) &&
           sym.owner.companionClass.exists && sym.owner.companionClass.is(Case)) {
         val id = getIdentifier(sym.owner.companionClass)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
@@ -1350,11 +1392,22 @@ class CodeExtraction(inoxCtx: inox.Context,
       } else {
         val id = getIdentifier(sym)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
-        (xt.UnapplyPattern(binder, Seq(), id, tps, subPatterns).setPos(p.sourcePos), nctx)
+        (xt.UnapplyPattern(binder, unapplyReceiver(f), id, tps, subPatterns).setPos(p.sourcePos), nctx)
       }
 
     case _ =>
       outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
+  }
+
+  /** The receiver of the extractor `f`, if it is the `unapply` method of a member object `p.O`. */
+  private def unapplyReceiver(f: tpd.Tree)(using dctx: DefContext): Seq[xt.Expr] = (f match {
+    case TypeApply(fun, _) => fun
+    case fun => fun
+  }) match {
+    case Select(qual, _) if isMemberObject(stripInlineMarkers(qual).symbol) => Seq(extractTree(qual))
+    // Within the object
+    case id: tpd.Ident if isMemberObject(id.symbol.owner) => Seq(extractTree(tpd.This(id.symbol.owner.asClass).withSpan(id.span)))
+    case _ => Seq.empty
   }
 
   /** The pattern `C(subPatterns)` on the case class `cls`, given the `unapply` of its companion,
@@ -1736,6 +1789,10 @@ class CodeExtraction(inoxCtx: inox.Context,
 
   private def extractTree(tr: tpd.Tree)(using dctx: DefContext): xt.Expr = (tr match {
     case SingletonTypeTree(tree) => extractTree(tree)
+
+    // A member object `p.O`
+    case t: tpd.RefTree if t.symbol.isTerm && isMemberObject(t.symbol) =>
+      extractMemberObject(t, t.symbol)
 
     case ExExportedSymbol(path, recv0, tps, args) =>
       def ownerType(sym: Symbol): xt.ClassType | xt.LocalClassType = {
@@ -2469,7 +2526,7 @@ class CodeExtraction(inoxCtx: inox.Context,
         extractArgs(sym, args)
       ).setPos(tr.sourcePos)
 
-    case None if (sym.owner `is` ModuleClass) && (sym.owner `is` Case) =>
+    case None if (sym.owner `is` ModuleClass) && ((sym.owner `is` Case) || isMemberObject(sym.owner)) =>
       val ct = extractType(sym.owner.thisType)(using dctx, tr.sourcePos).asInstanceOf[xt.ClassType]
       xt.MethodInvocation(
         xt.This(ct).setPos(tr.sourcePos),

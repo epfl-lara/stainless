@@ -78,8 +78,13 @@ object Utils {
   def undefinedBehavior(output: Seq[String]): Option[String] =
     output.find(_.contains("runtime error:"))
 
-  def runMainWithArgs(args: Array[String]): (inox.Context, Option[AbstractReport[?]]) = {
-    val ctx = Main.setup(args).copy(reporter = new inox.TestSilentReporter())
+  /** Runs Stainless with the command line `args`, and the options that `bound` adds to those of `args`
+    * (such as the budget of a suite, see [[Budgeted]]).
+    */
+  def runMainWithArgs(args: Array[String], bound: inox.Options => Seq[inox.OptionValue[?]] = _ => Seq.empty)
+                     : (inox.Context, Option[AbstractReport[?]]) = {
+    val ctx0 = Main.setup(args).copy(reporter = new inox.TestSilentReporter())
+    val ctx = ctx0.withOpts(bound(ctx0.options)*)
     val compilerArgs = args.toList filterNot { _.startsWith("--") }
     val compiler = frontend.build(ctx, compilerArgs, stainless.Main.factory)
     ctx.reporter.info(s"Running: stainless ${args.mkString(" ")}")

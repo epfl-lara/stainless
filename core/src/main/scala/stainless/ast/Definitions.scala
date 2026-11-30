@@ -34,6 +34,9 @@ trait Definitions extends inox.ast.Definitions { self: Trees =>
   /** A call to the function, possibly preceded by let bindings, that witnesses the satisfiability of
    *  its precondition (`precondWitness(call)` in the body of the function) */
   case class PrecondWitness(call: Expr) extends Flag("precondWitness", Seq(call))
+  /** Marks the size function of the sort `sort` (see [[termination.SizeFunctions]]), which compares
+   *  values of the sort used as measures when they are not subterms of one another. */
+  case class SizeOf(sort: Identifier) extends Flag("sizeOf", Seq(sort))
 
   case class Derived(idOpt: Option[Identifier]) extends Flag("derived", idOpt.toSeq)
   case class IsField(isLazy: Boolean) extends Flag("field", Seq.empty)

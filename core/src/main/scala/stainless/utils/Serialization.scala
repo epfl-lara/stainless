@@ -73,6 +73,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[ClassParamInit]   (170),
       stainlessClassSerializer[DropConjunct.type](171),
       stainlessClassSerializer[SplitVC.type]     (172),
+      stainlessClassSerializer[SizeOf]           (276),
 
       stainlessClassSerializer[TerminationStatus]      (161),
       stainlessClassSerializer[TR.Unknown.type]        (162),
@@ -183,6 +184,8 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[Variance]         (227),
       stainlessClassSerializer[IsCaseObject.type](229),
       stainlessClassSerializer[IsExtensible.type](274),
+      stainlessClassSerializer[IsOpen.type]      (275),
+      stainlessClassSerializer[IsPlaceholder.type](276),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),

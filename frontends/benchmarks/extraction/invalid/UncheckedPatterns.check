@@ -1,0 +1,9 @@
+[ Error  ] UncheckedPatterns.scala:10:13: The type test for UncheckedPatterns.Box[BigInt] cannot be checked at runtime because its type arguments can't be determined from UncheckedPatterns.A.
+               case b: Box[BigInt] => true
+                       ^^^^^^^^^^^
+[ Error  ] UncheckedPatterns.scala:14:18: The type test for UncheckedPatterns.Box[BigInt] cannot be checked at runtime because its type arguments can't be determined from UncheckedPatterns.A.
+               case Pair(q: Box[BigInt], _) => true
+                            ^^^^^^^^^^^
+[ Error  ] UncheckedPatterns.scala:18:21: The type test for UncheckedPatterns.Box[BigInt] cannot be checked at runtime because its type arguments can't be determined from Any.
+               case Pair(_, b: Box[BigInt]) => true
+                               ^^^^^^^^^^^

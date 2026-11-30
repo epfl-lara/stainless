@@ -1,0 +1,8 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 1,
+      "unrollBound": 4
+    }
+  }
+}

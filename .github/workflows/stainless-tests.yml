@@ -1,0 +1,183 @@
+name: Stainless tests
+
+# Builds Stainless once and runs its unit, integration and sbt plugin tests in
+# two shards on GitHub-hosted runners (4 cores, 16 GB). Called by Stainless CI,
+# and by Inox's CI to test Stainless against an Inox change.
+on:
+  workflow_call:
+    inputs:
+      stainless-repository:
+        description: The Stainless repository to test (default the calling one)
+        type: string
+        default: ''
+      stainless-ref:
+        description: The Stainless commit or branch to test (default that of the event)
+        type: string
+        default: ''
+      inox-artifact:
+        description: >
+          An artifact of this run holding `inox.tar`, an Inox source tree to use
+          instead of the inox submodule
+        type: string
+        default: ''
+      skip-benchmarks:
+        description: Globs of the benchmarks to remove, relative to frontends/benchmarks, one per line
+        type: string
+        default: ''
+      java-opts:
+        description: Java options added to those of the tests, such as -Dskip-slow-tests=true
+        type: string
+        default: ''
+    outputs:
+      stainless-sha:
+        description: The Stainless commit that was tested
+        value: ${{ jobs.build.outputs.sha }}
+      stainless-tree:
+        description: The Git tree of the Stainless checkout
+        value: ${{ jobs.build.outputs.tree }}
+
+env:
+  JAVA_OPTS: >-
+    -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
+    -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+    -XX:+UseCompactObjectHeaders ${{ inputs.java-opts }}
+
+jobs:
+  # Builds Stainless with the classes of its tests once, and hands the build to
+  # the shards, which would otherwise each spend about 3 minutes compiling it.
+  build:
+    name: Build Stainless
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      tree: ${{ steps.sha.outputs.tree }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.stainless-repository || github.repository }}
+        ref: ${{ inputs.stainless-ref }}
+        submodules: recursive
+    - id: sha
+      run: |
+        sha=$(git rev-parse HEAD)
+        tree=$(git rev-parse 'HEAD^{tree}')
+        printf 'sha=%s\ntree=%s\n' "$sha" "$tree" >> "$GITHUB_OUTPUT"
+    - name: Download the Inox to test
+      if: inputs.inox-artifact != ''
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.inox-artifact }}
+        path: ${{ runner.temp }}/inox
+    - name: Use it instead of the inox submodule
+      if: inputs.inox-artifact != ''
+      run: rm -rf inox && mkdir inox && tar -xf "$RUNNER_TEMP/inox/inox.tar" -C inox
+    - name: Remove the skipped benchmarks
+      if: inputs.skip-benchmarks != ''
+      working-directory: frontends/benchmarks
+      env:
+        BENCHMARKS: ${{ inputs.skip-benchmarks }}
+      run: |
+        shopt -s nullglob
+        while read -r glob; do
+          [ -n "$glob" ] || continue
+          matches=($glob)
+          if [ "${#matches[@]}" -eq 0 ]; then
+            echo "::warning::The skipped benchmarks '$glob' match nothing."
+          else
+            rm -rfv "${matches[@]}"
+          fi
+        done <<< "$BENCHMARKS"
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: sbt
+    - name: Install sbt
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Build and Package
+      # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
+      run: sbt -batch sbtVersion Universal/stage test:compile it:compile
+    - name: Archive the build
+      # tar keeps the modification times, so sbt finds nothing to recompile.
+      run: tar -I 'zstd -T0' -cf "$RUNNER_TEMP/stainless-build.tar.zst" .
+    - name: Upload the build
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-build
+        path: ${{ runner.temp }}/stainless-build.tar.zst
+        compression-level: 0
+        retention-days: 1
+
+  # The tests take about 30 minutes on a 4-core runner when run one suite at a
+  # time, and 19 when run two at a time, so two shards make a run about 15
+  # minutes long, build included. Their budgets bound the solvers' work rather
+  # than their time, so the tests can share the cores. -Dtest-shard splits the
+  # tests of every integration suite between the shards by the hash of their
+  # names (see Sharded.scala). The unit and sbt plugin tests, about 4 minutes,
+  # run in the last shard.
+  tests:
+    needs: build
+    name: tests (shard ${{ matrix.shard }} of 2)
+    runs-on: ubuntu-latest
+    # A shard takes about 12 minutes. Without this limit, a test that hangs
+    # keeps a runner busy until GitHub cancels the job, after 6 hours.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+            then: test scripted
+    steps:
+    - name: Download the build
+      uses: actions/download-artifact@v7
+      with:
+        name: stainless-build
+        path: ${{ runner.temp }}
+    - name: Unpack the build
+      run: tar -I zstd -xf "$RUNNER_TEMP/stainless-build.tar.zst" && rm "$RUNNER_TEMP/stainless-build.tar.zst"
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: sbt
+    - name: Install solvers
+      uses: ./.github/actions/install-solvers
+    - name: Install sbt
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Put Stainless on the PATH
+      run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+    - name: Run tests
+      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+    - name: Slowest tests
+      # In the log and the job summary, to see which tests hold up the shard
+      if: ${{ !cancelled() }}
+      run: |
+        python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+        import glob, os, xml.etree.ElementTree as ET
+        # sbt writes the integration tests' reports to both it-reports and test-reports
+        reports = {os.path.basename(p): p for p in glob.glob('**/target/**/TEST-*.xml', recursive=True)}
+        tests = [(float(t.get('time') or 0), 'failed' if t.find('failure') is not None or t.find('error') is not None else 'passed',
+                  f"{t.get('classname')} :: {t.get('name')}")
+                 for p in reports.values() for t in ET.parse(p).getroot().iter('testcase')]
+        print(f"{len(tests)} tests, {sum(t[0] for t in tests):.0f} s in all. The slowest:\n")
+        print("| time | status | test |\n|---:|---|---|")
+        for time, status, name in sorted(tests, reverse=True)[:25]:
+            print(f"| {time:.1f} s | {status} | {name} |")
+        EOF
+    - name: Upload the test reports
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-test-reports-${{ strategy.job-index }}
+        path: '**/target/**/TEST-*.xml'
+        if-no-files-found: ignore
