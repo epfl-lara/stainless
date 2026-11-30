@@ -131,7 +131,7 @@ jobs:
   # run in the last shard.
   tests:
     needs: build
-    name: tests (shard ${{ matrix.shard }} of 2)
+    name: shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     # A shard takes about 12 minutes. Without this limit, a test that hangs
     # keeps a runner busy until GitHub cancels the job, after 6 hours.
