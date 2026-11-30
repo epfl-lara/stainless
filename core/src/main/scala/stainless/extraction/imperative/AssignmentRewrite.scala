@@ -540,8 +540,24 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     analysis.analyses.flatMap(assertionsOf).toMap
   }
 
-  /** Rejects a lambda, other than a postcondition, that captures a variable assigned in `body` or promoted to a `var`. */
-  def ensureLambdaCaptures(body: Expr, promotions: Set[Identifier]): Unit = {
+  /** Rejects a lambda, other than a postcondition, that captures a variable assigned in `body` or promoted to a `var`.
+   *
+   *  A promoted variable is accepted when the lambda only reads its `val` fields of immutable type: a refresh
+   *  rebuilds the mutated parts of its object, so these fields have the same value in the lambda's stale copy.
+   *  An assigned variable is always rejected, as it may then denote another object.
+   */
+  def ensureLambdaCaptures(body: Expr, promotions: Set[Identifier])(using symbols: Symbols): Unit = {
+    // Whether `lambdaBody` uses `id` only to read its `val` fields of immutable type
+    def onlyReadsImmutableFields(lambdaBody: Expr, id: Identifier): Boolean = {
+      def rec(e: Expr): Boolean = e match {
+        case cs @ ClassSelector(v: Variable, _) if v.id == id =>
+          cs.field.exists(f => !f.flags.contains(IsVar) && !symbols.isMutableType(f.tpe))
+        case v: Variable => v.id != id
+        case Operator(es, _) => es.forall(rec)
+      }
+      rec(lambdaBody)
+    }
+
     val assigned = exprOps.collect[Identifier] {
       case Assignment(v, _) => Set(v.id)
       case _ => Set.empty
@@ -556,7 +572,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       case lambda @ Lambda(params, lambdaBody) if !postconditions(ExpressionID(lambda)) =>
         val captured = exprOps.variablesOf(lambdaBody).map(_.id) -- params.map(_.id)
 
-        if (captured.exists(id => promotions(id) || assigned(id))) {
+        if (captured.exists(id => assigned(id) || (promotions(id) && !onlyReadsImmutableFields(lambdaBody, id)))) {
           throw AliasingRewriteException.staleCapture(lambda)
         }
 
