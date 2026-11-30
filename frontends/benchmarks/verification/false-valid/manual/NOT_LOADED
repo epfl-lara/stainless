@@ -1,0 +1,3 @@
+The test suites don't load this directory, even when they load its parent
+recursively (see ComponentTestSuite). Its benchmarks abort verification: run
+each one individually.
