@@ -266,6 +266,29 @@ Verification
 * ``--vc-cache``
 
   Use a persistent cache mechanism to speed up verification; on by default.
+  The cache, in the directory given by ``--cache-dir`` (``.stainless-cache/``
+  by default), has two files:
+
+  - ``vccachehash.bin`` holds the VCs proven valid, which later runs report as
+    "valid from cache";
+  - ``vccachehash-unknown.bin`` holds the VCs that the solvers could not decide
+    (unknown, timeout, resource limit or unroll bound reached), which later runs
+    report as, for instance, "timeout (from cache)" without sending them to the
+    solvers again. When iterating on a proof, the VCs that didn't change then
+    fail fast. Such a VC is checked again when it changes, and when the options
+    that decide how hard the solvers try change: ``--solvers``, ``--timeout``,
+    ``--z3-rlimit``, ``--cvc5-rlimit``, ``--unroll-bound``, ``--unroll-factor``,
+    ``--feeling-lucky``, ``--check-models`` and ``--function-equality``.
+
+  Invalid VCs are never cached. With ``--binary-cache``, the files are
+  ``vccachebin.bin`` and ``vccachebin-unknown.bin``.
+
+* ``--recheck-unknown-vcs``
+
+  Empty the cache of the VCs that the solvers could not decide (see
+  ``--vc-cache``) before verifying, so that all of them are sent to the solvers
+  again. The VCs that remain undecided are cached again. With ``--watch``, the
+  cache is emptied once, at the start.
 
 * ``--fail-early``
 
