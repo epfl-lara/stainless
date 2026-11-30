@@ -41,7 +41,8 @@ class EquivChkSuite extends ComponentTestSuite {
   for (Benchmark(benchmarkDir, runs, programSymbols) <- benchmarkData) {
     for (Run(num, conf) <- runs) {
       val testName = s"$benchmarkDir${num.map(n => s" (variant $n)").getOrElse("")}"
-      if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num }) {
+      if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num } ||
+          (conf.slow && ComponentTestSuite.skipSlowTests)) {
         test(testName, _ => Ignore)(())
       } else {
         // The name of the benchmark in the budget of the suite and in its calibration
@@ -128,7 +129,9 @@ object EquivChkSuite extends ConfigurableTests {
                       timeout: Option[Duration],
                       z3Rlimit: Option[Int],
                       unrollBound: Option[Int],
-                      results: Results)
+                      results: Results,
+                      // Left out of the pull request builds (see ComponentTestSuite.skipSlowTests)
+                      slow: Boolean = false)
 
   override def parseTestConf(f: File): TestConf = {
     val json = JsonUtils.parseFile(f)
@@ -143,10 +146,11 @@ object EquivChkSuite extends ConfigurableTests {
     val timeout = jsonObj("timeout").map(_.asNumber.getOrCry("Expected 'timeout' to be an double").toDouble)
     val unrollBound = jsonObj("unroll-bound").map(_.asNumber.getOrCry("Expected 'unroll-bound' to be an int").toInt.getOrCry("'unroll-bound' is too large"))
     val z3Rlimit = jsonObj("z3-rlimit").map(_.asNumber.getOrCry("Expected 'z3-rlimit' to be an int").toInt.getOrCry("'z3-rlimit' is too large"))
+    val slow = jsonObj("slow").exists(_.asBoolean.getOrCry("Expected 'slow' to be a boolean"))
     assert(models.nonEmpty, "At least one model must be specified")
     assert(candidates.nonEmpty, "At least one candidate must be specified")
     val res = parseExpectedOutcome(jsonObj.getObjectOrCry("outcome"))
-    TestConf(models.toSet, candidates.toSet, tests.toSet, norm, n, initScore, maxPerm, timeout.map(_.seconds), z3Rlimit, unrollBound, res)
+    TestConf(models.toSet, candidates.toSet, tests.toSet, norm, n, initScore, maxPerm, timeout.map(_.seconds), z3Rlimit, unrollBound, res, slow)
   }
 
   private def parseExpectedOutcome(jsonObj: JsonObject): Results = {

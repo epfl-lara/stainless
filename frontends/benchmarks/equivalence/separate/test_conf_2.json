@@ -1,4 +1,5 @@
 {
+  "slow": true,
   "models": [
     "Model.separate"
   ],

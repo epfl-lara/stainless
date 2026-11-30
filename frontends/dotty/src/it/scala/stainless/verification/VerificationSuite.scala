@@ -233,6 +233,15 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/invalid/FloatingPointFunctionsContradiction",
     )
 
+  // The slowest benchmarks with Princess, which the pull request builds leave out (see
+  // ComponentTestSuite.skipSlowTests): each takes 30 to 90 s in a CI shard
+  private val slowPrincess = Set(
+    "verification/valid/FoldAssociative",
+    "verification/valid/ForallExistsTest",
+    "verification/valid/Lists6",
+    "verification/valid/BigIntMonoidLaws",
+  )
+
   private val ignoreCodegen = Set(
     // assertion failed in `compileLambda`
     "verification/valid/GodelNumbering",
@@ -280,7 +289,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
     val ignoredSolver = solvers.head match {
       case "smt-z3" => ignoreZ3(name)
       case "smt-cvc4" | "smt-cvc5" => ignoreCVC(name)
-      case "princess" => ignorePrincess(name)
+      case "princess" => ignorePrincess(name) || (ComponentTestSuite.skipSlowTests && slowPrincess(name))
       case other => fail(s"An unknown solver: $other")
     }
     val ignoredCodegen = ctx.options.findOptionOrDefault(evaluators.optCodeGen) && ignoreCodegen(name)
