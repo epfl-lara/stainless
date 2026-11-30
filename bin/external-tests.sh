@@ -86,6 +86,7 @@ Usage: external-tests.sh [options]
   --skip-build       Do not build Stainless (saves time if the build is already up-to-date).
   --bolts-dir        Directory where bolts is located (default: clones from GitHub)
   --lite-bolts       Only run a subset of the bolts tests
+  --bolts-project    Only verify this bolts project (such as qoi)
 EOM
 }
 
@@ -106,6 +107,11 @@ while [[ $# -gt 0 ]]; do
     --lite-bolts)
       LITE_BOLTS=true
       shift # past argument
+      ;;
+    --bolts-project)
+      BOLTS_PROJECT="$2"
+      shift # past argument
+      shift # past value
       ;;
     --bolts-dir)
       BOLTS_DIR="$2"
@@ -167,7 +173,9 @@ echo "TEST_DIR = $TEST_DIR"
 # Stainless Actors are currently disabled: https://github.com/epfl-lara/stainless/issues/970
 # "$BIN_DIR/stainless-actors-tests.sh" "$TEST_DIR" "$STAINLESS_VERSION"
 echo "Running bolts test"
-if [[ "$LITE_BOLTS" = true ]]; then
+if [[ -n "$BOLTS_PROJECT" ]]; then
+  "$BIN_DIR/bolts-tests.sh" "--project" "$BOLTS_PROJECT" "$TEST_DIR"
+elif [[ "$LITE_BOLTS" = true ]]; then
   echo "Running with the --lite-bolts flag, only running a subset of the tests"
   "$BIN_DIR/bolts-tests.sh" "--lite" "$TEST_DIR"
 else

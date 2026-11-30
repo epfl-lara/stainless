@@ -6,6 +6,8 @@ Usage: stainless-ci.sh [options]
 
   -h | -help               Print this message
   --bolts-dir       <DIR>  Directory where bolts is located (default: clones from GitHub).
+  --bolts-project   <DIR>  Only verify this bolts project, such as qoi (default: all of them).
+  --lite-bolts             Only verify the projects of bolts' tctests_lite.txt.
   --build-only             Only build the project, do not run tests.
   --skip-build             Do not build the project (saves time if the build is already up-to-date).
   --skip-bolts             Do not run the Bolts benchmarks.
@@ -60,6 +62,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --bolts-dir)
       BOLTS_DIR="$2"
+      shift # past argument
+      shift # past value
+      ;;
+    --bolts-project)
+      BOLTS_PROJECT="$2"
       shift # past argument
       shift # past value
       ;;
@@ -178,21 +185,18 @@ fi
 if [ "$SKIP_BOLTS" = true ]; then
   echo "************** Skipping Bolts tests **************"
 else
-  if [ -z "$BOLTS_DIR" ]; then
-    if [ "$LITE_BOLTS" = true ]; then
-      echo "Running with the --lite-bolts flag, only running a subset of the tests"
-      bash bin/external-tests.sh --lite-bolts --skip-build
-    else
-      bash bin/external-tests.sh --skip-build
-    fi
-  else
-    if [ "$LITE_BOLTS" = true ]; then
-      echo "Running with the --lite-bolts flag, only running a subset of the tests"
-      bash bin/external-tests.sh --lite-bolts --skip-build --bolts-dir "$BOLTS_DIR"
-    else
-      bash bin/external-tests.sh --skip-build --bolts-dir "$BOLTS_DIR"
-    fi
+  BOLTS_ARGS=(--skip-build)
+  if [ -n "$BOLTS_DIR" ]; then
+    BOLTS_ARGS+=(--bolts-dir "$BOLTS_DIR")
   fi
+  if [ -n "$BOLTS_PROJECT" ]; then
+    echo "Only verifying the bolts project $BOLTS_PROJECT"
+    BOLTS_ARGS+=(--bolts-project "$BOLTS_PROJECT")
+  elif [ "$LITE_BOLTS" = true ]; then
+    echo "Running with the --lite-bolts flag, only running a subset of the tests"
+    BOLTS_ARGS+=(--lite-bolts)
+  fi
+  bash bin/external-tests.sh "${BOLTS_ARGS[@]}"
   if [ $? -ne 0 ]; then
     echo "Bolts benchmarks failed"
     exit 1
