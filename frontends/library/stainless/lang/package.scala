@@ -127,13 +127,13 @@ package object lang {
    *  {{{
    *  def f(x: BigInt): BigInt = {
    *    require(x >= 0)
-   *    precondWitness(f(2))
+   *    requireWitness(f(2))
    *    2 * x
    *  }.ensuring(res => res == 2 * x)
    *  }}}
    *  Stainless checks that the arguments of the call satisfy the precondition of the function.
    *  The call is not part of the body: it is never evaluated. */
-  @ignore def precondWitness[T](@ghost call: => T): Unit = ()
+  @ignore def requireWitness[T](@ghost call: => T): Unit = ()
 
   @ignore
   implicit class WhileDecorations(val u: Unit) {

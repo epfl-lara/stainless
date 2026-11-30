@@ -98,7 +98,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[Lazy.type]           (167),
       stainlessClassSerializer[Template.type]       (169),
       stainlessClassSerializer[CheckSatPrecondition.type](178),
-      stainlessClassSerializer[PrecondWitness]      (179),
+      stainlessClassSerializer[RequireWitness]      (179),
     )
 }
 
