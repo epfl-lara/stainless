@@ -165,21 +165,21 @@ condition (of kind "precondition satisfiability"):
   with ``@checkSatPrecondition`` (from ``stainless.annotation``) only.
 
 Instead of letting the solver look for inputs satisfying the precondition, one
-can give them with ``precondWitness`` (from ``stainless.lang``), in the body of
+can give them with ``requireWitness`` (from ``stainless.lang``), in the body of
 the function, as a call to the function itself:
 
 .. code-block:: scala
 
   def f(x: BigInt): BigInt = {
     require(x >= 0)
-    precondWitness(f(2))
+    requireWitness(f(2))
     2 * x
   }.ensuring(res => res == x * 2)
 
 The arguments of the call can be computed in a block before it, e.g.
-``precondWitness({ val z = 2 * 2; f(z) })``, but cannot refer to the parameters of
+``requireWitness({ val z = 2 * 2; f(z) })``, but cannot refer to the parameters of
 the function. A function can have several witnesses. For each of them, Stainless
-checks that the arguments satisfy the precondition (VC of kind "precondition
+checks that the arguments satisfy the precondition (VC of kind "require
 witness"), whatever the value of ``--sat-precond``. When the
 satisfiability of the precondition of a function is checked (with ``all``, or
 ``annotated`` and ``@checkSatPrecondition``), its witnesses replace that check.

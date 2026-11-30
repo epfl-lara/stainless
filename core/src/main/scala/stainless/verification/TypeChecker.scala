@@ -1558,10 +1558,10 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     // We check that the specification is SAT to avoid false => P(body(x)) type of proofs
     // To do so, we create a VC phi(x) => false, where phi(x) is the precondition. This will be checked as phi(x) => not false
     // Then we check in VerificationChecker that this VC should be SAT
-    // A witness of the satisfiability of the precondition (see `checkPrecondWitness`) replaces this check
-    val witnesses = fd.flags.collect { case PrecondWitness(call) => call }
+    // A witness of the satisfiability of the precondition (see `checkRequireWitness`) replaces this check
+    val witnesses = fd.flags.collect { case RequireWitness(call) => call }
     val trWitnesses = witnesses.foldLeft(TyperResult.valid) { (tr, witness) =>
-      tr ++ checkPrecondWitness(nonMutuallyRecursiveContext.withIdentifiers(deps), fd, witness)
+      tr ++ checkRequireWitness(nonMutuallyRecursiveContext.withIdentifiers(deps), fd, witness)
     }
 
     val trPreSat: Option[TyperResult] = if checkSatPrecond(fd) && witnesses.isEmpty then Some(buildVC(tcWithPre.withCheckSAT(false).withVCKind(VCKind.SATPrecondCheck), BooleanLiteral(false))) else None
@@ -1607,17 +1607,17 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   }
 
   /** The VCs of a witness of the satisfiability of the precondition of `fd`, given by
-   *  `precondWitness(witness)` in its body: `witness` is a call to `fd`, possibly preceded by let
+   *  `requireWitness(witness)` in its body: `witness` is a call to `fd`, possibly preceded by let
    *  bindings. They check that the arguments of the call satisfy the precondition of `fd`
-   *  ("precondition witness"), with the specification of `fd` only (never its body).
+   *  ("require witness"), with the specification of `fd` only (never its body).
    */
-  def checkPrecondWitness(tc: TypingContext, fd: FunDef, witness: Expr): TyperResult = {
+  def checkRequireWitness(tc: TypingContext, fd: FunDef, witness: Expr): TyperResult = {
     import exprOps._
 
     val free = variablesOf(witness)
     if (free.nonEmpty)
       reporter.fatalError(witness.getPos,
-        s"The witness of precondWitness can't refer to ${free.map(_.asString).mkString(", ")}: " +
+        s"The witness of requireWitness can't refer to ${free.map(_.asString).mkString(", ")}: " +
         s"its call to ${fd.id.asString} must only depend on values defined in the witness")
 
     def rec(tc: TypingContext, e: Expr): TyperResult = e match {
@@ -1627,7 +1627,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case FunctionInvocation(fd.id, tps, args) =>
         val tfd = fd.typed(tps)
         // The arguments are well-typed (including their refinements)
-        val trArgs = checkDependentTypes(tc.withVCKind(VCKind.PrecondWitness), args, tfd.params)
+        val trArgs = checkDependentTypes(tc.withVCKind(VCKind.RequireWitness), args, tfd.params)
 
         val (tcArgs, freshener) = tc.freshBindWithValues(tfd.params, args)
         val specced = BodyWithSpecs(freshener.transform(freshenLocals(tfd.fullBody)))
@@ -1636,14 +1636,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
           case ((tcAcc, trAcc), LetInSpec(vd, value)) =>
             (tcAcc.bindWithValue(vd, value), trAcc)
           case ((tcAcc, trAcc), Precondition(cond)) =>
-            (tcAcc.withTruth(cond), trAcc ++ buildVC(tcAcc.withVCKind(VCKind.PrecondWitness).setPos(witness), cond))
+            (tcAcc.withTruth(cond), trAcc ++ buildVC(tcAcc.withVCKind(VCKind.RequireWitness).setPos(witness), cond))
           case _ => sys.error("not possible due to filtering")
         }._2
         trArgs ++ trPre
 
       case _ =>
         reporter.fatalError(witness.getPos,
-          s"precondWitness expects a call to ${fd.id.asString}, possibly preceded by val definitions")
+          s"requireWitness expects a call to ${fd.id.asString}, possibly preceded by val definitions")
     }
 
     rec(tc.setPos(witness), witness)

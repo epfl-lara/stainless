@@ -1,14 +1,14 @@
 import stainless.lang._
 import stainless.annotation._
 
-object PrecondWitness4 {
+object RequireWitness4 {
   // Methods can have witnesses, with a receiver of their own
   case class Account(balance: BigInt) {
     require(balance >= 0)
 
     def withdraw(amount: BigInt): Account = {
       require(amount > 0 && amount <= balance)
-      precondWitness(Account(10).withdraw(3))
+      requireWitness(Account(10).withdraw(3))
       Account(balance - amount)
     }.ensuring(res => res.balance == balance - amount)
   }
@@ -17,7 +17,7 @@ object PrecondWitness4 {
   @checkSatPrecondition
   def f(x: BigInt, y: BigInt): BigInt = {
     require(x > y && y > 0)
-    precondWitness(f(2, 1))
+    requireWitness(f(2, 1))
     x - y
   }.ensuring(res => res > 0)
 }

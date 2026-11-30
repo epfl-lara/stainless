@@ -1,10 +1,10 @@
 import stainless.lang._
 
-object PrecondWitness2 {
+object RequireWitness2 {
   // The arguments of the witness can be computed in a block
   def f(x: BigInt): BigInt = {
     require(x >= 0)
-    precondWitness({
+    requireWitness({
       val z = 2 * 2
       val r = z * 2
       f(z + r)

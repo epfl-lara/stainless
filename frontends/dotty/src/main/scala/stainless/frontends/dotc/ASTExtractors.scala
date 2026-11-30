@@ -1360,11 +1360,11 @@ trait ASTExtractors {
       }
     }
 
-    /** Matches `precondWitness(call)` and returns `call` */
-    object ExPrecondWitnessExpression {
+    /** Matches `requireWitness(call)` and returns `call` */
+    object ExRequireWitnessExpression {
       def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
-        case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "precondWitness"), _), List(call)) => Some(call)
-        case Apply(ExSymbol("stainless", "lang", "package$", "precondWitness"), List(call)) => Some(call)
+        case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "requireWitness"), _), List(call)) => Some(call)
+        case Apply(ExSymbol("stainless", "lang", "package$", "requireWitness"), List(call)) => Some(call)
         case _ => None
       }
     }

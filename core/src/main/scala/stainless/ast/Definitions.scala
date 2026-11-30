@@ -32,8 +32,8 @@ trait Definitions extends inox.ast.Definitions { self: Trees =>
   case object Template extends Flag("template", Seq.empty)
   case object CheckSatPrecondition extends Flag("checkSatPrecondition", Seq.empty)
   /** A call to the function, possibly preceded by let bindings, that witnesses the satisfiability of
-   *  its precondition (`precondWitness(call)` in the body of the function) */
-  case class PrecondWitness(call: Expr) extends Flag("precondWitness", Seq(call))
+   *  its precondition (`requireWitness(call)` in the body of the function) */
+  case class RequireWitness(call: Expr) extends Flag("requireWitness", Seq(call))
   /** Marks the size function of the sort `sort` (see [[termination.SizeFunctions]]), which compares
    *  values of the sort used as measures when they are not subterms of one another. */
   case class SizeOf(sort: Identifier) extends Flag("sizeOf", Seq(sort))

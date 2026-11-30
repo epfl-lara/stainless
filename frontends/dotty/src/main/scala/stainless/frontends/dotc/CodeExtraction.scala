@@ -1172,10 +1172,10 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val obsPureFlag = if (isObservationallyPure(fullBody)) Seq(xt.IsObservationallyPure) else Seq.empty
 
-    val witnessFlags = if (isAbstract) Seq.empty else extractPrecondWitnesses(rhs)(using fctx)
+    val witnessFlags = if (isAbstract) Seq.empty else extractRequireWitnesses(rhs)(using fctx)
     // Local functions are lifted later on, with additional parameters for the variables they capture
     if (witnessFlags.nonEmpty && sym.owner.isTerm)
-      outOfSubsetError(sym.sourcePos, "precondWitness is not supported in local functions")
+      outOfSubsetError(sym.sourcePos, "requireWitness is not supported in local functions")
 
     new xt.FunDef(
       id,
@@ -1187,20 +1187,20 @@ class CodeExtraction(inoxCtx: inox.Context,
     ).setPos(sym.sourcePos)
   }
 
-  /** Extracts the `precondWitness(call)` statements of the body of a function as `PrecondWitness`
+  /** Extracts the `requireWitness(call)` statements of the body of a function as `RequireWitness`
     * flags of the function. They are not part of its body, which drops them: the calls they give
     * as witnesses are never evaluated, and are not recursive calls of the function.
     * Nested local functions and local classes are skipped: they are handled by their own `extractFunction` call.
     */
-  private def extractPrecondWitnesses(rhs: tpd.Tree)(using dctx: DefContext): Seq[xt.Flag] = {
+  private def extractRequireWitnesses(rhs: tpd.Tree)(using dctx: DefContext): Seq[xt.Flag] = {
     val witnesses = new tpd.TreeAccumulator[List[tpd.Tree]] {
       override def apply(acc: List[tpd.Tree], tree: tpd.Tree)(using DottyContext): List[tpd.Tree] = tree match {
-        case ExPrecondWitnessExpression(call) => call :: acc
+        case ExRequireWitnessExpression(call) => call :: acc
         case _: tpd.DefDef | _: tpd.TypeDef => acc
         case _ => foldOver(acc, tree)
       }
     }.apply(Nil, rhs).reverse
-    witnesses.map(call => xt.PrecondWitness(extractTree(call)))
+    witnesses.map(call => xt.RequireWitness(extractTree(call)))
   }
 
   /** Returns whether the function with the given (extracted) full body is observationally pure, that is,
@@ -1666,8 +1666,8 @@ class CodeExtraction(inoxCtx: inox.Context,
         val b   = recOrNoTree(xs)
         xt.Require(wrap(pre), b).setPos(e.sourcePos)
 
-      // Extracted as flags of the enclosing function, see `extractPrecondWitnesses`
-      case ExPrecondWitnessExpression(_) :: xs => recOrNoTree(xs)
+      // Extracted as flags of the enclosing function, see `extractRequireWitnesses`
+      case ExRequireWitnessExpression(_) :: xs => recOrNoTree(xs)
 
       case (e @ ExDecreasesExpression(ranks)) :: xs =>
         val measure = xt.tupleWrap(ranks.map(extractTree(_)(using cctx)))
@@ -1893,8 +1893,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       def wrap(x: xt.Expr) = if (isStatic) xt.Annotated(x, Seq(xt.Ghost)).setPos(x) else x
       xt.Require(wrap(extractTree(contract)), xt.UnitLiteral().setPos(tr.sourcePos))
 
-    // Extracted as flags of the enclosing function, see `extractPrecondWitnesses`
-    case ExPrecondWitnessExpression(_) =>
+    // Extracted as flags of the enclosing function, see `extractRequireWitnesses`
+    case ExRequireWitnessExpression(_) =>
       xt.UnitLiteral().setPos(tr.sourcePos)
 
     case ExReadsExpression(objs) =>

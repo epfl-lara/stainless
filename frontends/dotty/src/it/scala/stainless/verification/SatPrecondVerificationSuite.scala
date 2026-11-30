@@ -84,7 +84,7 @@ class SatPrecondVerificationSuite extends AbstractSatPrecondVerificationSuite(Sa
  *  @checkSatPrecondition */
 class SatPrecondAnnotatedVerificationSuite extends AbstractSatPrecondVerificationSuite(SatPrecondMode.Annotated, "sat-precondition-annotated")
 
-/** The witnesses of the satisfiability of preconditions, given by `precondWitness`. They are checked
+/** The witnesses of the satisfiability of preconditions, given by `requireWitness`. They are checked
  *  whatever the mode of `--sat-precond`; with `annotated`, they replace the satisfiability check of
  *  the preconditions of the annotated functions. */
-class PrecondWitnessVerificationSuite extends AbstractSatPrecondVerificationSuite(SatPrecondMode.Annotated, "precond-witness")
+class RequireWitnessVerificationSuite extends AbstractSatPrecondVerificationSuite(SatPrecondMode.Annotated, "require-witness")
