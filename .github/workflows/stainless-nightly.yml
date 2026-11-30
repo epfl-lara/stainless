@@ -3,13 +3,24 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 1 * * *'
+# The nightly run verifies everything with the solvers, from empty VC caches, and saves the caches
+# for the runs of the following day (see the vc-cache input of stainless-tests.yml and
+# stainless-bolts.yml). The caches are saved even when a test fails: they only hold VCs proven
+# valid.
 jobs:
+  tests:
+    uses: ./.github/workflows/stainless-tests.yml
+    with:
+      vc-cache: produce
+
   bolts:
     runs-on: [self-hosted, linux]
     env:
       # Java options, read by the sbt launcher and the Stainless launcher scripts
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M 
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
+      # Relative to the workspace: actions/cache only restores a cache saved with the same path
+      VC_CACHE_DIR: .vc-cache
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -40,9 +51,32 @@ jobs:
       uses: ./.github/actions/install-solvers
     - name: Build and Package
       run: ./stainless-ci.sh --build-only
+    - name: Start from an empty VC cache
+      run: |
+        rm -rf "$VC_CACHE_DIR" && mkdir -p "$VC_CACHE_DIR"
+        # Read by bolts' run-one-test.sh: all the projects share this cache
+        echo "STAINLESS_VC_CACHE_DIR=$PWD/$VC_CACHE_DIR" >> "$GITHUB_ENV"
     - name: Bolts Tests
       run: ./stainless-ci.sh --skip-build --skip-tests --skip-sbt-plugin
+    - name: Check the VC cache
+      id: vc-cache
+      if: ${{ !cancelled() }}
+      # Removes the duplicates, and a digest cut short if a project was killed while writing it
+      run: |
+        file="$VC_CACHE_DIR/vccachehash.bin"
+        if command -v python3 > /dev/null; then
+          python3 scripts/merge-vc-cache.py "$RUNNER_TEMP/vccachehash.bin" "$file" | tee -a "$GITHUB_STEP_SUMMARY"
+          mv "$RUNNER_TEMP/vccachehash.bin" "$file"
+        else
+          echo "VC cache: $(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 )) VCs (not deduplicated: no python3)" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Save the VC cache
+      if: ${{ !cancelled() && steps.vc-cache.outcome == 'success' }}
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ env.VC_CACHE_DIR }}
+        key: vccache-bolts-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Clean up
       # Even after a failure, a timeout or a cancellation, so that jobs don't fill the runners' disk
       if: always()
-      run: rm -rf $JAVA_OPTS_TMP_DIR
+      run: rm -rf $JAVA_OPTS_TMP_DIR "$VC_CACHE_DIR"

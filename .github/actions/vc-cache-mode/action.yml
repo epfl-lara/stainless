@@ -1,0 +1,66 @@
+name: VC cache mode
+description: >
+  Decides whether a run may reuse the VC cache of the nightly run. A VC found in the cache skips
+  the solvers, so the changes to what the cache cannot see (the solvers, Inox, the encoding to
+  Inox) or to the cache itself run without it, as do the pull requests labelled `fresh-vcs`.
+inputs:
+  github-token:
+    description: The token to list the changed files with
+    default: ${{ github.token }}
+outputs:
+  mode:
+    description: "`use` to reuse the cache, `off` to run without it"
+    value: ${{ steps.mode.outputs.mode }}
+runs:
+  using: composite
+  steps:
+  - id: mode
+    shell: bash
+    env:
+      GH_TOKEN: ${{ inputs.github-token }}
+      EVENT: ${{ github.event_name }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+      BEFORE: ${{ github.event.before }}
+      AFTER: ${{ github.sha }}
+    run: |
+      # The paths whose changes the cache would hide: a VC found in it is not sent to the solvers,
+      # and a change to the cache itself could make it find VCs that it doesn't hold.
+      fresh='^(inox$|inox/|\.github/actions/install-solvers/|core/src/main/scala/stainless/solvers/|core/src/main/scala/stainless/verification/VerificationCache\.scala$|core/src/main/scala/stainless/utils/(Canonization|Caches|Serialization|SerializationMacro)\.scala$)'
+
+      decide() {
+        echo "mode=$1" >> "$GITHUB_OUTPUT"
+        echo "VC cache: $1 ($2)" | tee -a "$GITHUB_STEP_SUMMARY"
+        exit 0
+      }
+
+      case "$EVENT" in
+        pull_request)
+          if jq -e 'index("fresh-vcs")' <<< "$LABELS" > /dev/null; then
+            decide off "the pull request is labelled fresh-vcs"
+          fi
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename') ||
+            decide off "could not list the changed files"
+          ;;
+        push)
+          if [[ "$BEFORE" =~ ^0+$ || -z "$BEFORE" ]]; then
+            decide off "no previous commit to compare with"
+          fi
+          compare=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER") ||
+            decide off "could not list the changed files"
+          # The comparison lists at most 300 files
+          if [ "$(jq '.files | length' <<< "$compare")" -ge 300 ]; then
+            decide off "too many changed files to check"
+          fi
+          files=$(jq -r '.files[].filename' <<< "$compare")
+          ;;
+        *)
+          decide use "no changes to check for a $EVENT event"
+          ;;
+      esac
+
+      if matched=$(grep -E "$fresh" <<< "$files"); then
+        decide off "the changes touch $(paste -sd ' ' <<< "$matched")"
+      fi
+      decide use "no change to the solvers, Inox or the cache"
