@@ -164,10 +164,11 @@ These options are available to all Stainless components:
   repair one function (in sec.) When using the ``--eval`` component, one
   should use ``--max-calls`` instead.
 
-* ``--z3-rlimit=n`` and ``--cvc5-rlimit=n``
+* ``--z3-rlimit=n``, ``--cvc4-rlimit=n`` and ``--cvc5-rlimit=n``
 
   Set a resource limit for the solvers that run on z3 (``nativez3``, the default,
-  ``smt-z3``, ``unrollz3`` and their variants), resp. for ``smt-cvc5``, as a
+  ``smt-z3``, ``unrollz3`` and their variants), resp. for ``smt-cvc4`` and
+  ``smt-cvc5``, as a
   deterministic alternative to ``--timeout``: unlike a wall-clock timeout, the
   outcome does not depend on the machine or its load. The limit ``n`` is given in
   millions of solver resource units (``--z3-rlimit=2`` passes ``rlimit=2000000``

@@ -90,7 +90,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     val withSmtLibIds = records.exists(_.smtLibId.nonEmpty)
 
     // The names of the columns, when there are rows. The time and the resources have their unit:
-    // seconds, and millions of resource units (as `--z3-rlimit` and `--cvc5-rlimit` take them)
+    // seconds, and millions of resource units (as `--z3-rlimit`, `--cvc4-rlimit` and `--cvc5-rlimit` take them)
     val header = if (records.isEmpty) Seq() else {
       val extraSize = records.map(_.extra.size).max
       val names = Seq("position", "definition") ++ extraHeaders.padTo(extraSize, "").take(extraSize) ++ Seq("time (s)") ++
@@ -107,7 +107,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     })
   }
 
-  /** Resource units in millions, as `--z3-rlimit` and `--cvc5-rlimit` take them, rounded up so
+  /** Resource units in millions, as `--z3-rlimit`, `--cvc4-rlimit` and `--cvc5-rlimit` take them, rounded up so
     * that the value shown is enough as a limit. */
   private def formatResources(units: Long): String =
     (BigDecimal(units) / 1000000).setScale(2, BigDecimal.RoundingMode.CEILING).toString

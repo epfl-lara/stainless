@@ -48,18 +48,19 @@ trait SolverProvider { self =>
 
       // With a resource limit for each solver, a query is bounded by the resource limit and the
       // unrolling bound of --termination-work, which don't depend on the load of the machine. They
-      // replace those of the verification conditions (--z3-rlimit, --cvc5-rlimit, --unroll-bound), so
+      // replace those of the verification conditions (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit, --unroll-bound), so
       // that the termination checker's work only depends on --termination-work. The timeout then only
       // bounds the time outside of the solver. Otherwise, a query gets a small part of the timeout.
       val (timeout, limits) =
         if (inox.solvers.resourceLimited(options)) {
-          import inox.solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+          import inox.solvers.smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
           val work = options.findOptionOrDefault(optTerminationWork)
           val bound = inox.solvers.unrolling.optUnrollBound(TerminationWork.unrollBound(work))
-          def replace(opt: inox.IntOptionDef, rlimit: Int) =
+          def replace(opt: inox.solvers.smtlib.RlimitOptionDef, rlimit: Double) =
             opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
           (options.findOption(inox.optTimeout), Seq(bound,
             replace(optZ3Rlimit, TerminationWork.z3Rlimit(work)),
+            replace(optCVC4Rlimit, TerminationWork.cvc4Rlimit(work)),
             replace(optCVC5Rlimit, TerminationWork.cvc5Rlimit(work))))
         } else {
           (Some(options.findOption(inox.optTimeout).map(_ / 100).getOrElse(2.5.seconds)), Seq())

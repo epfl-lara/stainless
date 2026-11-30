@@ -11,7 +11,7 @@ import _root_.io.circe.generic.semiauto.*
 import _root_.io.circe.parser.*
 import _root_.io.circe.syntax.*
 
-import inox.solvers.smtlib.{optCVC5Rlimit, optZ3Rlimit}
+import inox.solvers.smtlib.{optCVC4Rlimit, optCVC5Rlimit, optZ3Rlimit}
 import inox.solvers.unrolling.optUnrollBound
 
 /** The resource budgets of the test suites, which bound each query of their benchmarks by limits that
@@ -27,7 +27,7 @@ import inox.solvers.unrolling.optUnrollBound
  *  }
  *  }}}
  *  `rlimit` is the resource limit of each check, in millions of units (`--z3-rlimit`,
- *  `--cvc5-rlimit`), `unrollBound` the unroll bound of each verification condition
+ *  `--cvc4-rlimit`, `--cvc5-rlimit`), `unrollBound` the unroll bound of each verification condition
  *  (`--unroll-bound`), and `terminationWork` scales the limits of the queries of the termination
  *  checker (`--termination-work`). `partialEvalWork` scales those of the partial evaluator
  *  (`--partial-eval-work`); no suite sets it, as the default work of 1.0 gives the queries of the
@@ -86,7 +86,8 @@ object Budgets:
   /** The options that bound each query of a benchmark by `limits`, with `solver`. */
   def options(limits: Limits, solver: String): Seq[inox.OptionValue[?]] =
     val rlimit = limits.rlimit.toSeq.flatMap { r =>
-      if solver == "smt-cvc5" then Seq(optCVC5Rlimit(r))
+      if solver == "smt-cvc4" then Seq(optCVC4Rlimit(r))
+      else if solver == "smt-cvc5" then Seq(optCVC5Rlimit(r))
       else if solver.contains("z3") then Seq(optZ3Rlimit(r))
       else Seq()
     }
