@@ -9,15 +9,54 @@ import stainless.annotation.*
 import stainless.collection.{List, Cons, Nil}
 import stainless.lang.StaticChecks.*
 
+@library
+object LArray {
+  def apply[T: ClassTag](size: BigInt, default: T): LArray[T] = {
+    require(0 <= size && size <= BigInt(Int.MaxValue))
+    ghostExpr(LArrayUtils.lemmaConversionBackForth(size))
+    apply(size.toInt, default)
+  }.ensuring(res => res.size == size && res.toList() == List.fill(size)(default))
+
+  def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
+    require(0 <= size)
+    val res = LArray(Array.fill[T](size)(default))
+    ghostExpr({
+      // before the fill lemma: its facts on `List.fill` make this simple conversion time out
+      assert(res.size == BigInt(size))
+      LArrayUtils.lemmaArrayToListFill(size, default, 0)
+    })
+    res
+  }.ensuring(res => res.isize == size && res.size == BigInt(size) && res.toList() == List.fill(BigInt(size))(default))
+}
+
 /** A mutable array, backed by a native `Array` at runtime, whose specification is a `List`.
   */
 @library
 @mutable
-case class LArray[T](private val data: Array[T]) {
+case class LArray[T](@ignore private val data: Array[T]) {
 
   /** The abstraction of this array: its elements, in order. */
   @ghost @pure
   def toList(): List[T] = LArrayUtils.arrayToList(data, 0)
+
+  @ignore @extern override def equals(other: Any): Boolean = {
+    other match {
+      case that: LArray[T] => 
+        if this.isize != that.isize then false 
+        else {
+          var i = 0
+          while (i < data.length) {
+            if (data(i) != that.data(i)) return false
+            i += 1
+          }
+          true
+        }
+      case _                => false
+    }
+  }.ensuring(res => res == (other match {
+    case that: LArray[T] => this.toList() == that.toList()
+    case _                => false
+  }))
 
   def size: BigInt = {
     BigInt(data.length)
@@ -58,26 +97,6 @@ case class LArray[T](private val data: Array[T]) {
     ghostExpr(LArrayUtils.lemmaArrayToListUpdated(data, 0, i, v))
     data(i) = v
   }.ensuring(_ => toList() == old(this).toList().updated(BigInt(i), v))
-}
-
-@library
-object LArray {
-  def apply[T: ClassTag](size: BigInt, default: T): LArray[T] = {
-    require(0 <= size && size <= BigInt(Int.MaxValue))
-    ghostExpr(LArrayUtils.lemmaConversionBackForth(size))
-    apply(size.toInt, default)
-  }.ensuring(res => res.size == size && res.toList() == List.fill(size)(default))
-
-  def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
-    require(0 <= size)
-    val res = LArray(Array.fill[T](size)(default))
-    ghostExpr({
-      // before the fill lemma: its facts on `List.fill` make this simple conversion time out
-      assert(res.size == BigInt(size))
-      LArrayUtils.lemmaArrayToListFill(size, default, 0)
-    })
-    res
-  }.ensuring(res => res.isize == size && res.size == BigInt(size) && res.toList() == List.fill(BigInt(size))(default))
 }
 
 @library
@@ -144,6 +163,12 @@ object LArrayUtils {
     if (from < n) {
       additionIntPreservedByToBigInt(from, 1)
       lemmaArrayToListFill(n, d, from + 1)
+      assert(Array.fill[T](n)(d)(from) == d)
+      assert(BigInt(n) - BigInt(from) - 1 == BigInt(n) - BigInt(from + 1))
+      unfold(List.fill(BigInt(n) - BigInt(from))(d))
+    } else {
+      assert(BigInt(n) - BigInt(from) == BigInt(0))
+      unfold(List.fill(BigInt(n) - BigInt(from))(d))
     }
   }.ensuring(_ => arrayToList(Array.fill[T](n)(d), from) == List.fill(BigInt(n) - BigInt(from))(d))
 
