@@ -21,7 +21,7 @@ class ReturnElimination(override val s: Trees, override val t: Trees)
   given givenTPrinterOpts: t.PrinterOptions = t.PrinterOptions.fromContext(context)
 
   protected class TransformerContext(val symbols: s.Symbols) {
-    private val deconstructor = s.getDeconstructor(t)
+    private val deconstructor = s.deconstructorTo(t)
 
     // the set of expressions containing a return expression
     val exprHasReturn = MutableOrderedMap[Identifier, collection.mutable.Set[s.Expr]]()
