@@ -1952,7 +1952,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
               ok &&= isFirstOrderType(tpe, allowTypeParams = true, nested = false)
               todo ++= s.typeOps.collect[Identifier] {
                 case s.ADTType(sid2, _) => OrderedSet(sid2)
-                case ct: s.ClassType => parametricRoot(ct).toSet
+                case ct: s.ClassType => parametricRoot(ct).fold(OrderedSet.empty[Identifier])(OrderedSet(_))
                 case _ => OrderedSet.empty
               } (tpe)
             }
