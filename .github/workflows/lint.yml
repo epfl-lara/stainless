@@ -23,13 +23,18 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install sbt
       # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
         version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
         wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: lint
+        # with the Scalafix CLI, which `scalafix` would otherwise download on each run
+        sbt-args: stainless-core/update stainless-dotty/update scalafixFetch
     # The rules of .scalafix.conf, such as Inox's NoHashCollections: the sets and maps that iterate in
     # the order of the hash codes of their elements make each run depend on the global ids of identifiers
     - name: Check the rules of Scalafix

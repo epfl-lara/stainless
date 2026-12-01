@@ -303,7 +303,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     }
     FreshIdentifier(name + "Type")
   })
-  private val codeKeys = new java.util.concurrent.ConcurrentHashMap[Identifier, CodeKey]  // scalafix:ok NoHashCollections; lookups only
+  private val codeKeys = ConcurrentLookupMap.empty[Identifier, CodeKey]
   private val codeField: ((Identifier, Int)) => Identifier = new CachedID[(Identifier, Int)]({ case (_, i) =>
     FreshIdentifier("arg" + i)
   })
@@ -364,7 +364,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
   /** The constructor of the code `id`, and the case of `isOf` that interprets it. */
   private def codeDefinition(id: Identifier)(using context: TransformerContext): (t.ADTConstructor, t.MatchCase) = {
-    val CodeKey(tpe, nTps, vars) = codeKeys.get(id)
+    val CodeKey(tpe, nTps, vars) = codeKeys(id)
     val tpVds = (0 until nTps).map(i => t.ValDef(FreshIdentifier("T" + i), code))
     val scope = context.emptyScope.testing((0 until nTps).map(canonTypeParam) zip tpVds.map(_.toVariable))
     // The variables keep their identifiers, so that the test refers to the binders of the case
@@ -388,7 +388,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       var res = OrderedSet.empty[Identifier]
       val traverser = new t.ConcreteStainlessSelfTreeTraverser {
         override def traverse(e: t.Expr): Unit = e match {
-          case t.ADT(id, _, _) if codeKeys.containsKey(id) => res += id; super.traverse(e)
+          case t.ADT(id, _, _) if codeKeys.contains(id) => res += id; super.traverse(e)
           case _ => super.traverse(e)
         }
       }
@@ -409,7 +409,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
     // By name and type rather than by identifier, since the codes are created in the order in which
     // functions are encoded, which depends on the order of the transformation of the program
-    val sorted = definitions.toSeq.sortBy { case (id, _) => (id.name, codeKeys.get(id).toString, id.globalId) }.map(_._2)
+    val sorted = definitions.toSeq.sortBy { case (id, _) => (id.name, codeKeys.get(id).fold("null")(_.toString), id.globalId) }.map(_._2)
     val sort = new t.ADTSort(codeID, Seq(), sorted.map(_._1), Seq(t.Synthetic))
     val c = t.ValDef(isOfC, code)
     val isOf = new t.FunDef(isOfID, Seq(), Seq(t.ValDef(isOfX, ref), c), t.BooleanType(),
@@ -1161,7 +1161,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
   // The specialized functions, which are the same across runs since cached functions refer to them
   private val sortFun: SortFunKey => Identifier = new CachedID[SortFunKey](key =>
     FreshIdentifier((if (key.test) "is" else "as") + key.sort.name))
-  private val sortFunKeys = new java.util.concurrent.ConcurrentHashMap[Identifier, SortFunKey]  // scalafix:ok NoHashCollections; lookups only
+  private val sortFunKeys = ConcurrentLookupMap.empty[Identifier, SortFunKey]
 
   /** The conversion of `e` from `sort[tps1]` to `sort[tps2]`. */
   private def sortConversion(e: t.Expr, sort: Identifier, tps1: Seq[s.Type], tps2: Seq[s.Type])
@@ -1199,7 +1199,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
   private def sortFunDefinition(id: Identifier)(using context: TransformerContext): t.FunDef = {
     import context.symbols
     import symbols.given
-    val SortFunKey(test, sortID, from, to, nTps, encoded, boxed, tested, vars, isHierarchy) = sortFunKeys.get(id)
+    val SortFunKey(test, sortID, from, to, nTps, encoded, boxed, tested, vars, isHierarchy) = sortFunKeys(id)
     val tps = (0 until nTps).map(canonTypeParam)
     val codeVds = tested.map(i => t.ValDef(FreshIdentifier("T" + i), code))
     // The type parameters and parameter of the function are those of the call, whose tested type parameters
@@ -1267,7 +1267,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       var res = OrderedSet.empty[Identifier]
       val traverser = new t.ConcreteStainlessSelfTreeTraverser {
         override def traverse(e: t.Expr): Unit = e match {
-          case t.FunctionInvocation(id, _, _) if sortFunKeys.containsKey(id) => res += id; super.traverse(e)
+          case t.FunctionInvocation(id, _, _) if sortFunKeys.contains(id) => res += id; super.traverse(e)
           case _ => super.traverse(e)
         }
       }
@@ -1868,7 +1868,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     import symbols.{given, _}
     given emptyScope: Scope = Scope.empty(using this)
 
-    private val regularSorts = scala.collection.concurrent.TrieMap.empty[Identifier, Boolean]  // scalafix:ok NoHashCollections; lookups only
+    private val regularSorts = ConcurrentLookupMap.empty[Identifier, Boolean]
 
     /** Whether the instances of sort `id` that its values contain are finitely many (see `sortFunCall`). */
     def isRegular(id: Identifier): Boolean = regularSorts.getOrElseUpdate(id, {

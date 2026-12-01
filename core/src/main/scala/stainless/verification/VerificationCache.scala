@@ -12,7 +12,6 @@ import java.io.OutputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
-import scala.collection.concurrent.TrieMap
 import scala.util.{ Success, Failure }
 
 import inox.solvers.SolverFactory
@@ -214,7 +213,7 @@ object VerificationCache {
       }
     def contains(key: CacheKey): Boolean = underlying.contains(key)
     def status(key: CacheKey): VCStatus[Nothing] = inconclusiveStatusOfCode(underlying(key))
-    def +=(entry: (CacheKey, Byte)) = underlying += entry
+    def +=(entry: (CacheKey, Byte)): Unit = underlying(entry._1) = entry._2
     def addPersistently(key: CacheKey): Unit = addPersistently(key, noStatus)
     def addPersistently(key: CacheKey, status: VCStatus[Any]): Unit = addPersistently(key, inconclusiveStatuses(status))
 
@@ -266,7 +265,7 @@ object VerificationCache {
     }
 
     // Implementation details
-    private val underlying = TrieMap[CacheKey, Byte]() // scalafix:ok NoHashCollections; lookups only (thread safe)
+    private val underlying = ConcurrentLookupMap.empty[CacheKey, Byte]
     private val noStatus: Byte = 0
 
     // output stream used to save verified VCs

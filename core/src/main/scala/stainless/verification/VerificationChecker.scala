@@ -89,18 +89,13 @@ trait VerificationChecker { self =>
 
   protected def createFactory(opts: Options): TimeoutSolverFactory
 
-  protected val factoryCache: mutable.Map[Options, TimeoutSolverFactory] = MutableOrderedMap()
-  // the VCs are checked in parallel, and a LinkedHashMap that two threads update at once breaks
-  protected def getFactory(opts: inox.Options = options): TimeoutSolverFactory = factoryCache.synchronized {
-    factoryCache.getOrElse(opts, {
-      val res = opts.findOption(inox.optTimeout) match {
-        case Some(to) => createFactory(opts).withTimeout(to)
-        case None => createFactory(opts)
-      }
-      factoryCache(opts) = res
-      res
+  // the VCs are checked in parallel, and each thread asks for the factory of its options
+  protected val factoryCache = ConcurrentLookupMap.empty[Options, TimeoutSolverFactory]
+  protected def getFactory(opts: inox.Options = options): TimeoutSolverFactory =
+    factoryCache.computeIfAbsent(opts)(opts => opts.findOption(inox.optTimeout) match {
+      case Some(to) => createFactory(opts).withTimeout(to)
+      case None => createFactory(opts)
     })
-  }
 
   /** @see [[checkAdtInvariantModel]] */
   protected def getFactoryForVC(vc: VC): TimeoutSolverFactory = vc.kind match {
@@ -118,10 +113,7 @@ trait VerificationChecker { self =>
     try {
       checkVCs(vcs, stopWhen)
     } finally {
-      factoryCache.synchronized {
-        factoryCache.values.foreach(_.shutdown())
-        factoryCache.clear()
-      }
+      factoryCache.drain(_.shutdown())
     }
   }
 
