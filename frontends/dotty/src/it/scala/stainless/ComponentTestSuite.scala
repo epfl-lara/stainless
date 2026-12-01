@@ -113,8 +113,8 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
 object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   /** Which tags leave a benchmark out (see [[Budgets]]): `-Dskip-tags=a,b,-c` leaves out the
     * benchmarks with the tag `a` or `b`, unless they have the tag `c`. Stainless CI passes
-    * `-Dskip-tags=slow,-princess`. `-Dskip-slow-tests=true`, which Inox's downstream builds pass,
-    * stands for `-Dskip-tags=slow`.
+    * `-Dskip-tags=slow,-princess`, and Inox's downstream builds, which can't use the VC cache,
+    * `-Dskip-tags=slow`.
     */
   case class TagSelector(skipped: Set[String], kept: Set[String]) {
     def nonEmpty: Boolean = skipped.nonEmpty
@@ -124,8 +124,7 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   }
 
   val skipTags: TagSelector = {
-    val items = sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty) ++
-      (if (sys.props.get("skip-slow-tests").contains("true")) Seq("slow") else Seq.empty)
+    val items = sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty)
     val (kept, skipped) = items.partition(_.startsWith("-"))
     TagSelector(skipped.toSet, kept.map(_.drop(1)).toSet)
   }
