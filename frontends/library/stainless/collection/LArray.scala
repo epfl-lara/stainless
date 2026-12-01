@@ -82,7 +82,7 @@ case class LArray[T](private val data: Array[T]) {
   }.ensuring(res =>
     res == toList().size && 0 <= res && res <= BigInt(
       Int.MaxValue
-    ) && res.toInt == data.length
+    ) && res.toInt == data.length && res == BigInt(data.length)
   )
 
   @opaque @pure
