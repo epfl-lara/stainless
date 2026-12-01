@@ -16,7 +16,6 @@ import cafebabe.Flags._
 import inox.utils._
 
 import scala.collection.mutable.{Map => MutableMap, ListBuffer}
-import scala.collection.concurrent.{TrieMap => ConcurrentMap}
 
 case class CompilationException(msg: String) extends Exception(msg)
 
@@ -163,8 +162,8 @@ trait CodeGeneration { self: CompilationUnit =>
   protected def jvmClassNameToSort(className: String): Option[ADTSort] = synchronized(classToSort.get(className))
   protected def jvmClassNameToCons(className: String): Option[ADTConstructor] = synchronized(classToCons.get(className))
 
-  private val sortInfos: ConcurrentMap[ADTSort, (String, String)] = ConcurrentMap.empty  // scalafix:ok NoHashCollections; lookups only
-  private val consInfos: ConcurrentMap[ADTConstructor, (String, String)] = ConcurrentMap.empty  // scalafix:ok NoHashCollections; lookups only
+  private val sortInfos = ConcurrentLookupMap.empty[ADTSort, (String, String)]
+  private val consInfos = ConcurrentLookupMap.empty[ADTConstructor, (String, String)]
 
   protected def getSortInfo(sort: ADTSort): (String, String) = sortInfos.getOrElse(sort, {
     val tpeParam = if (sort.tparams.isEmpty) "" else "[I"
@@ -181,7 +180,7 @@ trait CodeGeneration { self: CompilationUnit =>
     res
   })
 
-  private val funDefInfos: ConcurrentMap[FunDef, (String, String, String)] = ConcurrentMap.empty  // scalafix:ok NoHashCollections; lookups only
+  private val funDefInfos = ConcurrentLookupMap.empty[FunDef, (String, String, String)]
 
   protected def getFunDefInfo(fd: FunDef): (String, String, String) = funDefInfos.getOrElse(fd, {
     val sig = "(L"+MonitorClass+";" +

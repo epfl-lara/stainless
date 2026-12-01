@@ -433,7 +433,7 @@ case class CoqTacticPattern(context: Map[CoqIdentifier,CoqExpression], goal: Coq
 object CoqExpression {
   // Coq identifiers print as their name, so the identifiers that the encoder makes up only
   // need to be equal when they have the same name and are made from the same identifier.
-  private val madeUpIds = scala.collection.concurrent.TrieMap[(String, Option[Identifier]), Identifier]()  // scalafix:ok NoHashCollections; lookups only
+  private val madeUpIds = ConcurrentLookupMap.empty[(String, Option[Identifier]), Identifier]
 
   /** The identifier named `name` that stands for `base` in Coq. */
   def derivedIdentifier(name: String, base: Identifier): Identifier =

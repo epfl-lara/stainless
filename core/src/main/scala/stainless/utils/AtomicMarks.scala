@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.ConcurrentLookupMap
+
 /** Set of marks that are atomically set. */
 class AtomicMarks[A] {
 
@@ -22,7 +24,7 @@ class AtomicMarks[A] {
 
   private type UnusedType = Unit
   private val unusedValue = ()
-  private val underlying = scala.collection.concurrent.TrieMap[A, UnusedType]()  // scalafix:ok NoHashCollections; lookups only
+  private val underlying = ConcurrentLookupMap.empty[A, UnusedType]
 
 }
 
