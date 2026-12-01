@@ -1,0 +1,63 @@
+name: Fetch sbt dependencies
+description: >
+  Fetches sbt and the dependencies of the build, from a cache when it has them.
+  The cache of setup-java only restores a cache saved under the same build
+  files, so a change to them (an Inox bump changes inox/build.sbt) downloaded
+  everything again from Maven Central, which rate-limits (HTTP 429) and fails
+  the job. This cache starts from the previous one instead, the downloads are
+  retried, and the compiler bridge, which update doesn't fetch, is cached too.
+inputs:
+  key:
+    description: >
+      Name of the cache. Jobs that resolve different dependencies need
+      different names, since a job that finds its cache doesn't save it again.
+    required: true
+  sbt-args:
+    description: The sbt arguments that resolve the dependencies.
+    default: update Test/update IntegrationTest/update
+  save:
+    description: Whether to save the cache when it wasn't found under the current build files.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Restore sbt dependencies
+      id: cache
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+        key: >-
+          sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-${{
+          hashFiles('**/*.sbt', '**/project/build.properties', '**/project/*.scala') }}
+        # A build change only adds or bumps a few dependencies: start from the
+        # previous cache and download the rest.
+        restore-keys: sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
+    - name: Fetch sbt dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SBT_ARGS: ${{ inputs.sbt-args }}
+      run: |
+        # Resolution only downloads, so a failure is most likely a network
+        # error: retry it, waiting a bit longer each time.
+        for attempt in 1 2 3 4; do
+          if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar; then exit 0; fi
+          if [ "$attempt" -lt 4 ]; then
+            echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
+            sleep $((attempt * 30))
+          fi
+        done
+        exit 1
+    - name: Save sbt dependencies
+      # Saved right after resolution, so that a failing build still saves them.
+      if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+        key: ${{ steps.cache.outputs.cache-primary-key }}
