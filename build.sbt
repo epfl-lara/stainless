@@ -340,12 +340,17 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
 """,
     libraryDependencies += laraOrganization %% "scala3-compiler" % stainlessScalaVersion,
     buildInfoKeys ++= Seq[BuildInfoKey]("useJavaClassPath" -> false),
-    // We include Scala library to be certain we also include scala-parser-combinators (which is not shipped with the Scala std library)
-    assemblyPackageScala / assembleArtifact := true,
+    // This assembly is the jar of the compiler plugin (see `stainless-dotty-plugin`), which runs
+    // inside the Scala compiler it was built for. Scala 3 loads plugins in a class loader whose
+    // parent holds the compiler, the Scala library and their dependencies, so copies of them in
+    // the jar would never be used: leave out the jars of the Scala instance.
     // The native Z3 interface (ScalaZ3) is platform-independent: it bundles the native libraries of
     // Z3 for all platforms. It is part of the assembly, so that the compiler plugin needs no solver
     // on the PATH (at the cost of 55MB).
-    assembly / assemblyExcludedJars := Seq(),
+    assembly / assemblyExcludedJars := {
+      val compilerJars = scalaInstance.value.allJars.map(_.getName).toSet
+      (assembly / fullClasspath).value.filter(jar => compilerJars(jar.data.getName))
+    },
   )
   .dependsOn(`stainless-core`)
   .dependsOn(`stainless-library`)
