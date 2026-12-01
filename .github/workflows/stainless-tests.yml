@@ -104,11 +104,14 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install sbt
       run: |
         wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
     - name: Build and Package
       # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
       run: sbt -batch sbtVersion Universal/stage test:compile it:compile
@@ -157,13 +160,18 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install solvers
       uses: ./.github/actions/install-solvers
     - name: Install sbt
       run: |
         wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      # The build job saved them under the same build files, so this finds them and runs nothing
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
+        save: 'false'
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Restore the VC cache of the last nightly run
