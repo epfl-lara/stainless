@@ -11,13 +11,13 @@ import stainless.lang.StaticChecks.*
 
 @library
 object LArray {
-  def apply[T: ClassTag](size: BigInt, default: T): LArray[T] = {
+  @opaque def apply[T: ClassTag](size: BigInt, default: T): LArray[T] = {
     require(0 <= size && size <= BigInt(Int.MaxValue))
     ghostExpr(LArrayUtils.lemmaConversionBackForth(size))
     apply(size.toInt, default)
   }.ensuring(res => res.size == size && res.toList() == List.fill(size)(default))
 
-  def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
+  @opaque def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
     require(0 <= size)
     val res = LArray(Array.fill[T](size)(default))
     ghostExpr({
@@ -36,10 +36,11 @@ object LArray {
 case class LArray[T](@ignore private val data: Array[T]) {
 
   /** The abstraction of this array: its elements, in order. */
-  @ghost @pure
+  @ghost @pure @opaque
   def toList(): List[T] = LArrayUtils.arrayToList(data, 0)
 
-  @ignore @extern override def equals(other: Any): Boolean = {
+  @ignore @extern @opaque
+  override def equals(other: Any): Boolean = {
     other match {
       case that: LArray[T] => 
         if this.isize != that.isize then false 
@@ -58,14 +59,17 @@ case class LArray[T](@ignore private val data: Array[T]) {
     case _                => false
   }))
 
+  @opaque
   def size: BigInt = {
     BigInt(data.length)
   }.ensuring(res => res == toList().size && 0 <= res && res <= BigInt(Int.MaxValue) && res.toInt == data.length)
 
+  @opaque 
   def isize: Int = {
     data.length
   }.ensuring(res => res == size.toInt && BigInt(res) == size && 0 <= res)
 
+  @opaque 
   def apply(i: BigInt): T = {
     require(0 <= i && i < size)
     ghostExpr({
@@ -76,12 +80,14 @@ case class LArray[T](@ignore private val data: Array[T]) {
     data(i.toInt)
   }.ensuring(res => res == toList()(i))
 
+  @opaque 
   def apply(i: Int): T = {
     require(0 <= i && i < isize)
     ghostExpr(LArrayUtils.lemmaArrayToListApply(data, 0, i))
     data(i)
   }.ensuring(res => res == toList()(BigInt(i)))
 
+  @opaque 
   def update(i: BigInt, v: T): Unit = {
     require(0 <= i && i < size)
     ghostExpr({
@@ -92,6 +98,7 @@ case class LArray[T](@ignore private val data: Array[T]) {
     data(i.toInt) = v
   }.ensuring(_ => toList() == old(this).toList().updated(i, v))
 
+  @opaque 
   def update(i: Int, v: T): Unit = {
     require(0 <= i && i < isize)
     ghostExpr(LArrayUtils.lemmaArrayToListUpdated(data, 0, i, v))
