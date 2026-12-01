@@ -32,9 +32,9 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.15'
       - name: Install Sphinx
-        run: pip install "sphinx==7.*"
+        run: pip install "sphinx==9.*"
       - name: Build documentation
         run: make html SPHINXOPTS="-W --keep-going"
         working-directory: core/src/sphinx
@@ -50,6 +50,9 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    env:
+      # Hides the deprecation warning that deploy-pages makes Node.js print (actions/deploy-pages#434)
+      NODE_OPTIONS: --no-deprecation
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

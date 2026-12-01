@@ -5,7 +5,9 @@ package frontend
 
 import inox.collections.*
 
-import coursier._
+import coursier.Fetch
+import coursier.core.{Classifier, Dependency, Repository}
+import coursier.maven.MavenRepository
 import coursier.parse.DependencyParser
 
 import java.io.File
@@ -50,18 +52,13 @@ class DependencyResolver(ctx: inox.Context, repositories: Set[Repository]) {
   import DependencyResolver._
   import ctx.{reporter, options}
 
-  private val defaultRepositories: Set[Repository] = OrderedSet(
-    Repositories.bintray("epfl-lara", "maven")
-  )
-
   private given givenDebugSection: DebugSectionExtraDeps.type = DebugSectionExtraDeps
 
   def fetchAll(deps: Set[Dependency]): Seq[String] = {
-    val repos = defaultRepositories ++ repositories
-
+    // Fetch's default repositories, Maven Central and the local Ivy repository, come first
     val fetch = Fetch()
-      .withDependencies(deps.map(_.withTransitive(false)).toSeq)
-      .addRepositories(repos.toSeq*)
+      .withDependencies(deps.map(_.copy(transitive = false)).toSeq)
+      .addRepositories(repositories.toSeq*)
       .withClassifiers(OrderedSet(Classifier.sources))
 
     reporter.debug(s"Fetching ${deps map prettyName mkString ", "}...")
@@ -110,7 +107,7 @@ class DependencyResolver(ctx: inox.Context, repositories: Set[Repository]) {
   }
 
   private def prettyName(dep: Dependency): String = {
-    s"${dep.module}:${dep.version}"
+    s"${dep.module}:${dep.versionConstraint.asString}"
   }
 
 }

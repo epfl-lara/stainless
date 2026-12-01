@@ -31,7 +31,7 @@ Global / excludeLintKeys += buildInfoPackage
 Global / excludeLintKeys += testOptions
 Global / excludeLintKeys += publishArtifact
 
-val circeVersion = "0.14.1"
+val circeVersion = "0.14.17"
 
 // The number of test suites (e.g. VerificationSuite, UncheckedSuite) run in parallel
 // Note that this does not dictate the parallelism per test case (e.g. verification/valid/AbstractPost.scala,
@@ -50,6 +50,11 @@ lazy val nTestSuiteParallelism = {
     1
   }
 }
+
+// The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
+// Java 24 and later warn about unless it is allowed (see #1893). Java 22 and older don't know the option.
+lazy val unsafeMemoryAccessOptions: Seq[String] =
+  if (java.lang.Runtime.version().feature() >= 24) Seq("--sun-misc-unsafe-memory-access=allow") else Seq()
 
 // The Scala version with which Stainless (and its library) is compiled, and which is bundled as the frontend compiler.
 // Note: in case of version bump, do not forget to update the `test` files in `sbt-plugin` (for `sbt scripted`)!
@@ -95,18 +100,16 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
   scalacOptions ++= Seq("-release", "21"),
   javacOptions ++= Seq("--release", "21"),
 
-  resolvers += ("uuverifiersStainless" at "https://eldarica.org/maven"),
-
   libraryDependencies ++= Seq(
     // "ch.epfl.lara"    %% "inox"          % inoxVersion,
     // "ch.epfl.lara"    %% "inox"          % inoxVersion % "test" classifier "tests",
     "io.circe"               %% "circe-core"                 % circeVersion,
     "io.circe"               %% "circe-generic"              % circeVersion,
     "io.circe"               %% "circe-parser"               % circeVersion,
-    ("io.get-coursier"       %% "coursier"                   % "2.0.16").cross(CrossVersion.for3Use2_13),
-    "com.typesafe"            % "config"                     % "1.3.4",
+    ("io.get-coursier"       %% "coursier"                   % "2.1.27").cross(CrossVersion.for3Use2_13),
+    "com.typesafe"            % "config"                     % "1.4.10",
 
-    "org.scalatest"   %% "scalatest"     % "3.2.9" % "test"
+    "org.scalatest"   %% "scalatest"     % "3.2.20" % "test"
   ),
 
   // There is a conflict with the cross version of scala-xml.
@@ -138,7 +141,7 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "-XX:MaxMetaspaceSize=1G",
     "-XX:+UseCodeCacheFlushing",
     "-XX:ReservedCodeCacheSize=256M",
-  ),
+  ) ++ unsafeMemoryAccessOptions,
 
   /* run / javaOptions += "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005", */
 
@@ -169,7 +172,7 @@ lazy val stainlessLibSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "-Xms1024M",
     "-XX:+UseCodeCacheFlushing",
     "-XX:ReservedCodeCacheSize=256M",
-  ),
+  ) ++ unsafeMemoryAccessOptions,
 
   /* run / javaOptions += "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005", */
 
@@ -274,7 +277,6 @@ lazy val IntegrationTest = config("it") extend(Test)
 lazy val `stainless-core` = (project in file("core"))
   .disablePlugins(AssemblyPlugin)
   .enablePlugins(BuildInfoPlugin)
-  //.enablePlugins(SphinxPlugin)
   .settings(name := "stainless-core")
   // Not published to Maven Central (no `publishTo`): it depends on Inox, which is built from
   // source. The compiler plugin, which is published, bundles it.
@@ -283,7 +285,6 @@ lazy val `stainless-core` = (project in file("core"))
     // The JVM bytecode library of the code generation evaluator (CodeGenEvaluator)
     libraryDependencies += "ch.epfl.lara" %% "cafebabe" % "1.3.0",
   )
-  //.settings(site.settings)
   .dependsOn(inox % "compile->compile;test->test")
 
 lazy val `stainless-library` = (project in file("frontends") / "library")
@@ -327,11 +328,19 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
     },
     // Check the launcher's JDK at runtime, after processing -java-home.
     bashScriptExtraDefines += """process_my_args() {
-  local runtime_java_version
+  local runtime_java_version runtime_java_major=0
   runtime_java_version=$("$java_cmd" -version 2>&1 | awk -F '"' '/version/ {print $2; exit}')
-  if [[ "$runtime_java_version" =~ ^([0-9]+) ]] && [[ "${BASH_REMATCH[1]}" -ge 25 ]]; then
+  if [[ "$runtime_java_version" =~ ^([0-9]+) ]]; then
+    runtime_java_major=${BASH_REMATCH[1]}
+  fi
+  if [[ "$runtime_java_major" -ge 25 ]]; then
     # Prepend the default so explicit JVM options can override it.
     java_args=("-XX:+UseCompactObjectHeaders" "${java_args[@]}")
+  fi
+  # The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
+  # Java 24 and later warn about otherwise (see #1893). Java 22 and older don't know the option.
+  if [[ "$runtime_java_major" -ge 24 ]]; then
+    java_args=("--sun-misc-unsafe-memory-access=allow" "${java_args[@]}")
   fi
   # The native Z3 interface loads Z3 through JNI, which Java 22+ warns about otherwise.
   java_args=("--enable-native-access=ALL-UNNAMED" "${java_args[@]}")
@@ -408,6 +417,9 @@ lazy val `sbt-stainless` = (project in file("sbt-plugin"))
       "-Dplugin.version=" + version.value,
       "-Ddotty.version=" + stainlessScalaVersion
     ) ++ sys.props.get("sbt.ivy.home").map("-Dsbt.ivy.home=" + _), // where scriptedDependencies publishes
+    // The libraries of sbt load native code and use sun.misc.Unsafe, which Java 24 and later warn about. The sbt
+    // launcher script passes these options, but the scripted tests run the launcher's jar.
+    scriptedLaunchOpts ++= "--enable-native-access=ALL-UNNAMED" +: unsafeMemoryAccessOptions,
     scriptedBufferLog := false,
     scriptedDependencies := {
       publishLocal.value
@@ -446,6 +458,8 @@ def publishMavenSettings: Seq[Setting[_]] = Seq(
   publishMavenStyle := true,
   Test / publishArtifact := false,
   pomIncludeRepository := { _ => false },
+  // A change of the minor version, from 0.11.x to 0.12.0, may break binary compatibility
+  versionScheme := Some("early-semver"),
   publishTo := localStaging.value,
   // The key that signs the artifacts, when the keyring holds several
   pgpSigningKey := sys.env.get("PGP_FINGERPRINT"),
