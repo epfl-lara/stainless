@@ -1,4 +1,4 @@
-val stainlessVersion = "0.10.6"
+val stainlessVersion = "0.11.2"
 
 name := "stainless-example"
 

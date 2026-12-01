@@ -76,6 +76,7 @@ trait ObservationallyPureCalls extends ExtractionPipeline {
           case Application(SameAs(e), Seq(v: Variable)) if v.id == res.id => OrderedSet(e)
           case _ => OrderedSet.empty
         }(post).headOption
+      case _ => None
     }
   }
 

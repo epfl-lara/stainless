@@ -756,7 +756,7 @@ private class S2IRImpl(override val s: tt.type,
   // Try first to fetch the function from cache to handle recursive funcitons.
   private def rec(fa: FunAbstraction, tps: Seq[Type])(using tm0: TypeMapping, env: Env): CIR.FunDef = {
     val cacheKey = (fa, tps, tm0)
-    funResults getOrElse(cacheKey, {
+    funResults.getOrElse(cacheKey, {
 
     val id = buildId(fa, tps)(using tm0)
 

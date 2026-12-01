@@ -25,8 +25,10 @@ jobs:
         java-version: 25
         cache: sbt
     - name: Install sbt
+      # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
-        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     # The rules of .scalafix.conf, such as Inox's NoHashCollections: the sets and maps that iterate in
     # the order of the hash codes of their elements make each run depend on the global ids of identifiers

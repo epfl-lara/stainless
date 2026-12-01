@@ -138,8 +138,10 @@ if [ "$SKIP_BUILD" = true ]; then
 else
     echo "************** sbt **************"
     mkdir -p $SBT_DIR
-    SBT_NAME="sbt-1.10.1.tgz"
-    wget https://github.com/sbt/sbt/releases/download/v1.10.1/$SBT_NAME -O $SBT_DIR/$SBT_NAME --no-verbose
+    # The launcher of the build's sbt version
+    SBT_VERSION=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+    SBT_NAME="sbt-$SBT_VERSION.tgz"
+    wget https://github.com/sbt/sbt/releases/download/v$SBT_VERSION/$SBT_NAME -O $SBT_DIR/$SBT_NAME --no-verbose
     echo "  unpack $SBT_NAME"
     cd $SBT_DIR
     tar xfz $SBT_NAME

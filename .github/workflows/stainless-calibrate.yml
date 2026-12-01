@@ -82,7 +82,7 @@ jobs:
             $CALIBRATION_DIR/run1 $CALIBRATION_DIR/run2
           cat $CALIBRATION_DIR/report.md >> "$GITHUB_STEP_SUMMARY"
     - name: Upload the budgets
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: budgets
         path: |
