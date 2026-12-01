@@ -25,7 +25,7 @@ import inox.solvers.unrolling.optUnrollBound
  *    "budgets": { "smt-z3": { "rlimit": 10, "unrollBound": 24, "terminationWork": 1.0 } },
  *    "overrides": {
  *      "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } },
- *      "verification/valid/Bar": { "princess": { "tags": ["needs-vc-cache"] } }
+ *      "verification/valid/Bar": { "princess": { "tags": ["slow", "princess"] } }
  *    }
  *  }
  *  }}}
@@ -38,12 +38,12 @@ import inox.solvers.unrolling.optUnrollBound
  *  stays as a backstop.
  *
  *  `tags` tag a benchmark with a solver, for the builds to leave it out by tag (see
- *  [[ComponentTestSuite.skippedTags]]):
- *  - `slow`: slow in any case, such as the equivalence-checking benchmarks that try many strategies.
- *    Stainless CI and Inox's downstream builds leave them out, and Stainless Nightly runs them.
- *  - `needs-vc-cache`: slow only when the VC cache doesn't hold its VCs, such as the
- *    Princess benchmarks whose VCs z3 proves too. Inox's downstream builds, which can't use the VC
- *    cache, leave them out.
+ *  [[ComponentTestSuite.skipTags]]):
+ *  - `slow`: the benchmarks that take long. Inox's downstream builds leave them all out, and
+ *    Stainless Nightly runs them all.
+ *  - `princess`: the slow benchmarks with Princess, which are fast with the VC cache, as Princess
+ *    reuses the VCs that z3 proved. Stainless CI leaves out the slow benchmarks except these
+ *    (`-Dskip-tags=slow,-princess`).
  *  An override that only tags a benchmark doesn't count towards the [[maxOverrides]] of the suite.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
@@ -267,11 +267,10 @@ trait Budgeted:
   private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
 
   /** Whether the benchmark `name` is left out by its tags with `solver`, or with any solver when there
-   *  is none: when the budget of the suite gives it a tag that the build leaves out (see
-   *  [[ComponentTestSuite.skippedTags]]).
+   *  is none (see [[ComponentTestSuite.skipTags]]).
    */
   protected def skippedByTags(name: String, solver: Option[String] = None): Boolean =
-    ComponentTestSuite.skippedTags.nonEmpty && budget.exists(_.tags(name, solver).exists(ComponentTestSuite.skippedTags))
+    ComponentTestSuite.skipTags.nonEmpty && budget.exists(b => ComponentTestSuite.skipTags.skips(b.tags(name, solver)))
 
   /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
   protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options

@@ -111,13 +111,24 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
   }
 }
 object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
-  /** The tags of the benchmarks that are left out (see [[Budgets]]): those of `-Dskip-tags=a,b`, as
-    * Stainless CI leaves out `slow`, and with `-Dskip-slow-tests=true`, as Inox's downstream builds
-    * pass, both `slow` and `needs-vc-cache`.
+  /** Which tags leave a benchmark out (see [[Budgets]]): `-Dskip-tags=a,b,-c` leaves out the
+    * benchmarks with the tag `a` or `b`, unless they have the tag `c`. Stainless CI passes
+    * `-Dskip-tags=slow,-princess`. `-Dskip-slow-tests=true`, which Inox's downstream builds pass,
+    * stands for `-Dskip-tags=slow`.
     */
-  val skippedTags: Set[String] =
-    sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty).toSet ++
-      (if (sys.props.get("skip-slow-tests").contains("true")) Set("slow", "needs-vc-cache") else Set.empty)
+  case class TagSelector(skipped: Set[String], kept: Set[String]) {
+    def nonEmpty: Boolean = skipped.nonEmpty
+
+    /** Whether a benchmark with `tags` is left out. */
+    def skips(tags: Set[String]): Boolean = tags.exists(skipped) && !tags.exists(kept)
+  }
+
+  val skipTags: TagSelector = {
+    val items = sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty) ++
+      (if (sys.props.get("skip-slow-tests").contains("true")) Seq("slow") else Seq.empty)
+    val (kept, skipped) = items.partition(_.startsWith("-"))
+    TagSelector(skipped.toSet, kept.map(_.drop(1)).toSet)
+  }
 
   /** The benchmarks that compare functions, which they need intensional function equality for, as
     * Inox rejects such comparisons by default.

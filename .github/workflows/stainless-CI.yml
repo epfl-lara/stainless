@@ -83,8 +83,9 @@ jobs:
     uses: ./.github/workflows/stainless-tests.yml
     with:
       vc-cache: ${{ needs.prepare.outputs.vc-cache || 'off' }}
-      # The benchmarks tagged slow run in Stainless Nightly instead (see Budgets.scala)
-      java-opts: -Dskip-tags=slow
+      # The benchmarks tagged slow run in Stainless Nightly instead (see Budgets.scala), except
+      # those with Princess, which the VC cache makes fast
+      java-opts: -Dskip-tags=slow,-princess
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.
