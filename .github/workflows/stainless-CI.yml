@@ -13,21 +13,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  previous:
-    name: Look for a passing PR run
-    if: github.event_name == 'push'
+  # Decides how to test: whether the tests may reuse the VCs proven valid by the nightly run (see
+  # the vc-cache-mode action), and, on main, whether a passing run of the merged pull request
+  # already tested the same Git tree. One job, whose steps are skipped rather than the job itself,
+  # so that no skipped check shows in the checks list.
+  prepare:
+    name: Prepare the tests
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    continue-on-error: true
     permissions:
       actions: read
       contents: read
       pull-requests: read
     outputs:
-      run-id: ${{ steps.lookup.outputs.run-id }}
+      vc-cache: ${{ steps.mode.outputs.mode }}
+      reused-run: ${{ steps.lookup.outputs.run-id }}
     steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github/actions
+    - id: mode
+      uses: ./.github/actions/vc-cache-mode
     - id: lookup
-      name: Match the merged PR and tested tree
+      name: Look for a passing PR run of the same tree
+      if: ${{ !cancelled() && github.event_name == 'push' }}
+      # A failed lookup only means that the tests run
+      continue-on-error: true
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -66,45 +77,27 @@ jobs:
           fi
         done <<< "$runs"
 
-  # Whether the tests may reuse the VCs proven valid by the nightly run (see the vc-cache-mode action)
-  vc-cache-mode:
-    name: Choose the VC cache mode
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      mode: ${{ steps.mode.outputs.mode }}
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        sparse-checkout: .github/actions
-    - id: mode
-      uses: ./.github/actions/vc-cache-mode
-
   tests:
-    needs: [previous, vc-cache-mode]
-    if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.reused-run == '' }}
     uses: ./.github/workflows/stainless-tests.yml
     with:
-      vc-cache: ${{ needs.vc-cache-mode.outputs.mode || 'off' }}
+      vc-cache: ${{ needs.prepare.outputs.vc-cache || 'off' }}
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.
   status:
     name: tests (JDK 25)
-    needs: [previous, tests]
+    needs: [prepare, tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
     - name: Report the test result
       env:
         RESULT: ${{ needs.tests.result }}
-        LOOKUP_RESULT: ${{ needs.previous.result }}
-        REUSED_RUN: ${{ needs.previous.outputs.run-id }}
+        REUSED_RUN: ${{ needs.prepare.outputs.reused-run }}
       run: |
-        if [[ "$RESULT" == skipped && "$LOOKUP_RESULT" == success && -n "$REUSED_RUN" ]]; then
+        if [[ "$RESULT" == skipped && -n "$REUSED_RUN" ]]; then
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
           echo "Reused the successful PR run at $url for the same Git tree."
           printf 'Reused [PR CI run %s](%s) for the same Git tree.\n' "$REUSED_RUN" "$url" >> "$GITHUB_STEP_SUMMARY"

@@ -12,7 +12,7 @@ trait GhostTraverser extends DefinitionTraverser { self =>
   lazy val deconstructor: inox.ast.TreeDeconstructor {
     val s: self.trees.type
     val t: self.trees.type
-  } = self.trees.getDeconstructor(self.trees)
+  } = self.trees.deconstructor
 
   class GhostContext(val isGhost: Boolean) { self =>
     @inline def inGhost(isGhost: Boolean): GhostContext =
