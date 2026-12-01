@@ -18,6 +18,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    # Forks usually carry no release tags, so `git describe` in conf.py fails
+    # there. Only build (and deploy) the documentation in the main repository.
+    if: github.repository == 'epfl-lara/stainless'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
