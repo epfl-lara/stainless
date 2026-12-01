@@ -47,8 +47,6 @@ on:
 env:
   # Relative to the workspace: actions/cache only restores a cache saved with the same path
   VC_CACHE_DIR: .vc-cache
-  # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
-  NODE_OPTIONS: --no-deprecation
   JAVA_OPTS: >-
     -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
     -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M

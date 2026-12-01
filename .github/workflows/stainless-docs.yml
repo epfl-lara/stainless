@@ -50,9 +50,6 @@ jobs:
     permissions:
       pages: write
       id-token: write
-    env:
-      # Hides the deprecation warning that deploy-pages makes Node.js print (actions/deploy-pages#434)
-      NODE_OPTIONS: --no-deprecation
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
