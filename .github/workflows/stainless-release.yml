@@ -87,7 +87,7 @@ jobs:
     - name: Setup sbt
       uses: sbt/setup-sbt@v1
       with:
-        sbt-runner-version: 1.10.1
+        sbt-runner-version: 1.13.1
     - name: Setup java options
       run: |
           echo "JAVA_OPTS=$JAVA_OPTS -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR" >> "$GITHUB_ENV" && \

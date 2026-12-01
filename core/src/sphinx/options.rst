@@ -227,8 +227,8 @@ These options are available to all Stainless components:
 
   Fetch the specified dependencies, and add their sources to the set of files
   processed by Stainless. Each dependency must be available as a source JAR
-  from MavenCentral, the EPFL-LARA bintray organization, your local Ivy database,
-  or through another resolver specified via ``--extra-resolvers``.
+  from MavenCentral, your local Ivy database, or through another resolver
+  specified via ``--extra-resolvers``.
 
   Note: Stainless will not pull transitive dependencies, so one has to specify
   all transitive dependencies explicitely via this option.
@@ -242,7 +242,7 @@ These options are available to all Stainless components:
 
   Note: The full URL of the resolver must be used.
 
-  Example: ``--extra-resolvers=https://oss.sonatype.org/content/repositories/snapshots/``
+  Example: ``--extra-resolvers=https://central.sonatype.com/repository/maven-snapshots/``
 
   See the `Coursier source code <https://github.com/coursier/coursier/blob/8d011f7eeb2a9dde5ed2518fb2407e7aaecfc54f/modules/coursier/shared/src/main/scala/coursier/Repositories.scala>`_ for the list of most common repositories URLs.
 

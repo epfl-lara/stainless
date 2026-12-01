@@ -76,7 +76,7 @@ jobs:
         printf 'sha=%s\ntree=%s\n' "$sha" "$tree" >> "$GITHUB_OUTPUT"
     - name: Download the Inox to test
       if: inputs.inox-artifact != ''
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         name: ${{ inputs.inox-artifact }}
         path: ${{ runner.temp }}/inox
@@ -105,8 +105,10 @@ jobs:
         distribution: temurin
         java-version: 25
     - name: Install sbt
+      # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
-        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Fetch sbt dependencies
       uses: ./.github/actions/sbt-dependencies
@@ -114,7 +116,7 @@ jobs:
         key: tests
     - name: Build and Package
       # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
-      run: sbt -batch sbtVersion Universal/stage test:compile it:compile
+      run: sbt -batch sbtVersion Universal/stage Test/compile IntegrationTest/compile
     - name: Archive the build
       # tar keeps the modification times, so sbt finds nothing to recompile.
       run: tar -I 'zstd -T0' -cf "$RUNNER_TEMP/stainless-build.tar.zst" .
@@ -149,7 +151,7 @@ jobs:
             then: test scripted
     steps:
     - name: Download the build
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         name: stainless-build
         path: ${{ runner.temp }}
@@ -163,8 +165,10 @@ jobs:
     - name: Install solvers
       uses: ./.github/actions/install-solvers
     - name: Install sbt
+      # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
-        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Fetch sbt dependencies
       # The build job saved them under the same build files, so this finds them and runs nothing
@@ -178,7 +182,7 @@ jobs:
       if: inputs.vc-cache == 'use'
       id: vc-cache
       continue-on-error: true
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ${{ env.VC_CACHE_DIR }}
         # Never saved: the prefix in restore-keys finds the most recent cache
@@ -202,7 +206,7 @@ jobs:
           echo "VC cache: $before VCs from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} it:test ${{ matrix.then }}
+      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} IntegrationTest/test ${{ matrix.then }}
     - name: VC cache statistics
       if: ${{ !cancelled() && inputs.vc-cache != 'off' }}
       env:

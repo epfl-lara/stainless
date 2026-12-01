@@ -32,7 +32,7 @@ jobs:
         sparse-checkout: scripts/merge-vc-cache.py
         sparse-checkout-cone-mode: false
     - name: Download the VC caches of the shards
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         pattern: vc-cache-tests-shard-*
         path: ${{ runner.temp }}/shards
@@ -41,7 +41,7 @@ jobs:
         python3 scripts/merge-vc-cache.py "$VC_CACHE_DIR/vccachehash.bin" "$RUNNER_TEMP"/shards/*/vccachehash.bin |
           tee -a "$GITHUB_STEP_SUMMARY"
     - name: Save the VC cache
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ env.VC_CACHE_DIR }}
         key: vccache-tests-${{ github.run_id }}-${{ github.run_attempt }}
@@ -76,9 +76,11 @@ jobs:
     - name: Creating temp folder
       run: rm -rf $JAVA_OPTS_TMP_DIR && mkdir -p $JAVA_OPTS_TMP_DIR && chmod 777 $JAVA_OPTS_TMP_DIR
     - name: Install and unpack sbt
+      # The launcher of the build's sbt version
       run: |
-        wget https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz
-        tar xfz sbt-1.10.1.tgz
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz"
+        tar xfz "sbt-$version.tgz"
         echo "PATH=./sbt/bin/:$PATH" >> "$GITHUB_ENV"
     - name: Install solvers
       uses: ./.github/actions/install-solvers
@@ -105,7 +107,7 @@ jobs:
         fi
     - name: Save the VC cache
       if: ${{ !cancelled() && steps.vc-cache.outcome == 'success' }}
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ env.VC_CACHE_DIR }}
         key: vccache-bolts-${{ github.run_id }}-${{ github.run_attempt }}

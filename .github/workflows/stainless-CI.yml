@@ -119,6 +119,5 @@ jobs:
       with:
         name: stainless-ci-passed-pr-${{ github.event.pull_request.number }}-${{ needs.tests.outputs.stainless-tree }}
         path: ${{ runner.temp }}/stainless-ci-passed-tree
-        retention-days: 30
         overwrite: true
         if-no-files-found: error

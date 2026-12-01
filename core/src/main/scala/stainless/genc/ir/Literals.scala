@@ -79,7 +79,7 @@ private[genc] object Literals {
   }
 
   private def escape(s: String): String = {
-    import org.apache.commons.lang3.StringEscapeUtils
+    import org.apache.commons.text.StringEscapeUtils
     StringEscapeUtils.escapeJava(s)
   }
 

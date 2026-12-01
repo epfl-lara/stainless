@@ -23,7 +23,7 @@ runs:
   steps:
     - name: Restore sbt dependencies
       id: cache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: |
           ~/.cache/coursier
@@ -64,7 +64,7 @@ runs:
     - name: Save sbt dependencies
       # Saved right after resolution, so that a failing build still saves them.
       if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: |
           ~/.cache/coursier
