@@ -1201,6 +1201,18 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     ).copiedFrom(e)
   }
 
+  /** Whether the conversion of the values of `from` to `to` (canonical types without type parameters) widens them:
+   *  it only boxes some of their first-order components into `Object`, so that the inverse conversion, which
+   *  unboxes them, maps its results back to its arguments. */
+  private def isWidening(from: s.Type, to: s.Type)(using context: TransformerContext): Boolean = (from, to) match {
+    case _ if !context.isFirstOrderType(from, allowTypeParams = false) => false
+    case _ if from == to => true
+    case (_, s.AnyType()) => true
+    case (s.ADTType(id1, tps1), s.ADTType(id2, tps2)) => id1 == id2 && (tps1 zip tps2).forall(isWidening.tupled)
+    case (s.TupleType(tps1), s.TupleType(tps2)) => tps1.size == tps2.size && (tps1 zip tps2).forall(isWidening.tupled)
+    case _ => false
+  }
+
   /** The specialized function `id`. */
   private def sortFunDefinition(id: Identifier)(using context: TransformerContext): t.FunDef = {
     import context.symbols
@@ -1251,9 +1263,20 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
           convert(x.getField(vi.id), vi.tpe, vo.tpe)
         }*))
       }
-      (scope.transform(s.ADTType(sortID, to)), conversions.init.foldRight(conversions.last._2: t.Expr) {
+      val body = conversions.init.foldRight(conversions.last._2: t.Expr) {
         case ((cond, thenn), elze) => t.IfExpr(cond, thenn, elze)
-      })
+      }
+      // A widening conversion is injective, as its inverse maps its results back to its arguments. This holds by
+      // construction (by induction on the values), and the postcondition gives it to the solver, which would
+      // otherwise need induction to show that equal conversions come from equal values.
+      val retType = scope.transform(s.ADTType(sortID, to))
+      val fullBody =
+        if (nTps == 0 && context.isFirstOrder(sortID) && (from zip to).forall(isWidening.tupled)) {
+          val res = t.ValDef.fresh("res", retType)
+          t.Ensuring(body, t.Lambda(Seq(res),
+            t.Equals(sortFunCall(false, res.toVariable, sortID, to, from), x)))
+        } else body
+      (retType, fullBody)
     }
 
     new t.FunDef(
@@ -1893,6 +1916,42 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       }
       todo.isEmpty
     })
+
+    private val firstOrderSorts = scala.collection.concurrent.TrieMap.empty[Identifier, Boolean]  // scalafix:ok NoHashCollections; lookups only
+
+    /** Whether the values of regular sort `id` are first-order: built from constructors, tuples and primitive values
+     *  only, so that two values are equal exactly when their components are (see `isWidening`). */
+    def isFirstOrder(id: Identifier): Boolean = firstOrderSorts.getOrElseUpdate(id, isRegular(id) && {
+      var seen = OrderedSet.empty[Identifier]
+      var todo = List(id)
+      var ok = true
+      while (ok && todo.nonEmpty) {
+        val sid = todo.head
+        todo = todo.tail
+        if (!seen(sid)) {
+          seen += sid
+          for (vd <- symbols.getSort(sid).constructors.flatMap(_.fields)) {
+            ok &&= isFirstOrderType(vd.tpe, allowTypeParams = true, sorts = false)
+            todo ++= s.typeOps.collect[Identifier] {
+              case s.ADTType(sid2, _) => OrderedSet(sid2)
+              case _ => OrderedSet.empty
+            } (vd.tpe)
+          }
+        }
+      }
+      ok
+    })
+
+    /** Whether `tpe` is built from sorts (first-order ones, if `sorts`), tuples, primitive types and `Any` (and
+     *  type parameters, if allowed). */
+    def isFirstOrderType(tpe: s.Type, allowTypeParams: Boolean, sorts: Boolean = true): Boolean = tpe match {
+      case _: s.TypeParameter => allowTypeParams
+      case s.AnyType() | s.IntegerType() | s.BooleanType() | s.CharType() | s.RealType() | s.StringType() |
+           s.UnitType() | s.BVType(_, _) | s.FPType(_, _) => true
+      case s.TupleType(tps) => tps.forall(isFirstOrderType(_, allowTypeParams, sorts))
+      case s.ADTType(sid, tps) => tps.forall(isFirstOrderType(_, allowTypeParams, sorts)) && (!sorts || isFirstOrder(sid))
+      case _ => false
+    }
 
     private val (tplSizes, funSizes, bvSizes, fpSizes) = {
       var tplSizes: Set[Int] = OrderedSet.empty
