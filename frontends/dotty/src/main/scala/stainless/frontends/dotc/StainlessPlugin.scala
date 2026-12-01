@@ -17,8 +17,6 @@ import stainless.frontend
 import stainless.frontend.{CallBack, Frontend}
 import Utils._
 
-import scala.concurrent.duration._
-
 object StainlessPlugin {
   val PluginName                       = "stainless"
   val PluginDescription                = "Inject Stainless verification pipeline"
@@ -141,18 +139,10 @@ class StainlessPlugin extends StandardPlugin {
       val inoxCtx = {
         val base = mainHelper.getConfigContext(inox.Options.empty)(using new stainless.PlainTextReporter(Set.empty))
         val adapter = new ReporterAdapter(base.reporter.debugSections)
-        // The sbt plugin currently has no way to pass options (e.g. via `-P:stainless:`) through to the
-        // verification pipeline, so a solver timeout is otherwise never set here: without one, a single VC
-        // that gets a solver stuck would hang the whole build (and CI) indefinitely. Note: `getConfigContext`
-        // does *not* propagate the options passed to it as base settings (it only reads `stainless.conf` if
-        // present), so the timeout must be added to its result rather than passed as an argument to it.
-        val options =
-          if (base.options.findOption(inox.optTimeout).isDefined) base.options
-          else base.options + inox.optTimeout(30.seconds)
         inox.Context(
           reporter         = adapter,
           interruptManager = new inox.utils.InterruptManager(adapter),
-          options          = options,
+          options          = base.options,
           timers           = base.timers,
         )
       }
