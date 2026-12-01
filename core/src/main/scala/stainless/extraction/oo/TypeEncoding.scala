@@ -673,11 +673,14 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
 
   private def instanceOf(e: t.Expr, in: s.Type, expected: s.Type)(using scope: Scope): t.Expr = {
     // A value is an instance of a wildcard `? <: hi`, such as the type that a pattern `case x: Box[?]` binds,
-    // when it is an instance of `hi`: `Box[?]` is then tested as `Box[Any]`, by its constructor only
-    val tpe = s.typeOps.postMap {
-      case s.TypeBounds(s.NothingType(), hi, _) => Some(hi)
-      case _ => None
-    } (expected)
+    // when it is an instance of `hi`: `Box[?]` is then tested as `Box[Any]`, by its constructor only. This
+    // doesn't hold of the arguments of functions and the keys of maps, which aren't covariant.
+    def widenBounds(tpe: s.Type): s.Type = tpe match {
+      case s.TypeBounds(s.NothingType(), hi, _) => widenBounds(hi)
+      case _: s.FunctionType | _: s.PiType | _: s.MapType => tpe
+      case s.NAryType(tps, recons) => recons(tps.map(widenBounds))
+    }
+    val tpe = widenBounds(expected)
     ((dealias(in)(using scope.symbols), dealias(tpe)(using scope.symbols)) match {
       case (tp1, tp2) if (
         tp1 == tp2 &&
