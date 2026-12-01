@@ -160,8 +160,8 @@ trait CodeGeneration { self: CompilationUnit =>
     (sortClassFiles.values.toSeq ++ consClassFiles.values) :+ static
   }
 
-  protected def jvmClassNameToSort(className: String): Option[ADTSort] = classToSort.get(className)
-  protected def jvmClassNameToCons(className: String): Option[ADTConstructor] = classToCons.get(className)
+  protected def jvmClassNameToSort(className: String): Option[ADTSort] = synchronized(classToSort.get(className))
+  protected def jvmClassNameToCons(className: String): Option[ADTConstructor] = synchronized(classToCons.get(className))
 
   private val sortInfos: ConcurrentMap[ADTSort, (String, String)] = ConcurrentMap.empty  // scalafix:ok NoHashCollections; lookups only
   private val consInfos: ConcurrentMap[ADTConstructor, (String, String)] = ConcurrentMap.empty  // scalafix:ok NoHashCollections; lookups only

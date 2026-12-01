@@ -218,19 +218,19 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
 
     private[oo] def typeMembersOf(id: Identifier): Seq[SymbolIdentifier] = typeMembersMap.getOrElse(id, Seq.empty)
 
-    private val descendantsCache = new scala.collection.concurrent.TrieMap[Identifier, Seq[ClassDef]]  // scalafix:ok NoHashCollections; lookups only
+    private val descendantsCache = ConcurrentLookupMap.empty[Identifier, Seq[ClassDef]]
 
     private[oo] def descendantsOf(id: Identifier): Seq[ClassDef] =
       descendantsCache.getOrElseUpdate(id, childrenOf(id).flatMap(cd => cd +: descendantsOf(cd.id)).distinct)
 
     // The frontend and the extraction caches ask for the dependencies of every function, which would
     // otherwise recompute a transitive closure each time
-    private val dependenciesCache = new scala.collection.concurrent.TrieMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
+    private val dependenciesCache = ConcurrentLookupMap.empty[Identifier, Set[Identifier]]
 
     override def dependencies(from: Identifier): Set[Identifier] =
       dependenciesCache.getOrElseUpdate(from, super.dependencies(from))
 
-    private val typedClassCache = new scala.collection.concurrent.TrieMap[(Identifier, Seq[Type]), Option[TypedClassDef]]  // scalafix:ok NoHashCollections; lookups only (thread safe)
+    private val typedClassCache = ConcurrentLookupMap.empty[(Identifier, Seq[Type]), Option[TypedClassDef]]
     def lookupClass(id: Identifier): Option[ClassDef] = classes.get(id)
     def lookupClass(id: Identifier, tps: Seq[Type]): Option[TypedClassDef] = {
       typedClassCache.getOrElse(id -> tps, {
@@ -245,7 +245,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     def getClass(id: Identifier, tps: Seq[Type]): TypedClassDef =
       lookupClass(id, tps).getOrElse(throw ClassLookupException(id))
 
-    private val appliedTypeDefCache = new scala.collection.concurrent.TrieMap[(Identifier, Seq[Type]), Option[AppliedTypeDef]]  // scalafix:ok NoHashCollections; lookups only (thread safe)
+    private val appliedTypeDefCache = ConcurrentLookupMap.empty[(Identifier, Seq[Type]), Option[AppliedTypeDef]]
 
     def lookupTypeDef(id: Identifier): Option[TypeDef] = typeDefs.get(id)
     def lookupTypeDef(id: Identifier, tps: Seq[Type]): Option[AppliedTypeDef] = {
