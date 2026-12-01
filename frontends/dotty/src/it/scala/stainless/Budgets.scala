@@ -25,7 +25,7 @@ import inox.solvers.unrolling.optUnrollBound
  *    "budgets": { "smt-z3": { "rlimit": 10, "unrollBound": 24, "terminationWork": 1.0 } },
  *    "overrides": {
  *      "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } },
- *      "verification/valid/Bar": { "princess": { "slow": true } }
+ *      "verification/valid/Bar": { "princess": { "tags": ["slow-without-vc-cache"] } }
  *    }
  *  }
  *  }}}
@@ -37,9 +37,14 @@ import inox.solvers.unrolling.optUnrollBound
  *  benchmarks that partially evaluate calls about 100 times what they need. The timeout of the suite
  *  stays as a backstop.
  *
- *  `slow` marks a benchmark slow with a solver: Inox's downstream builds, which don't use the VC
- *  cache, leave it out (see [[ComponentTestSuite.skipSlowTests]]). An override that only marks a
- *  benchmark slow doesn't count towards the [[maxOverrides]] of the suite.
+ *  `tags` tag a benchmark with a solver, for the builds to leave it out by tag (see
+ *  [[ComponentTestSuite.skippedTags]]):
+ *  - `slow`: slow in any case, such as the equivalence-checking benchmarks that try many strategies.
+ *    Stainless CI and Inox's downstream builds leave them out, and Stainless Nightly runs them.
+ *  - `slow-without-vc-cache`: slow only when the VC cache doesn't hold its VCs, such as the
+ *    Princess benchmarks whose VCs z3 proves too. Inox's downstream builds, which can't use the VC
+ *    cache, leave them out.
+ *  An override that only tags a benchmark doesn't count towards the [[maxOverrides]] of the suite.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
  *  `scripts/propose-budgets.py`).
@@ -52,19 +57,20 @@ object Budgets:
   val maxOverrides: Int = 5
 
   case class Limits(rlimit: Option[Int] = None, unrollBound: Option[Int] = None, terminationWork: Option[Double] = None,
-                    partialEvalWork: Option[Double] = None, slow: Option[Boolean] = None):
+                    partialEvalWork: Option[Double] = None, tags: Option[Seq[String]] = None):
     /** These limits, with those of `other` where these have none. */
     def orElse(other: Limits): Limits =
       Limits(rlimit.orElse(other.rlimit), unrollBound.orElse(other.unrollBound), terminationWork.orElse(other.terminationWork),
-        partialEvalWork.orElse(other.partialEvalWork), slow.orElse(other.slow))
+        partialEvalWork.orElse(other.partialEvalWork), tags.orElse(other.tags))
 
-    /** Whether these limits only mark a benchmark slow. */
-    def onlySlow: Boolean = copy(slow = None) == Limits()
+    /** Whether these limits only tag a benchmark. */
+    def onlyTags: Boolean = copy(tags = None) == Limits()
 
   case class Budget(budgets: Map[String, Limits], overrides: Map[String, Map[String, Limits]] = Map.empty):
-    /** Whether the benchmark `name` is marked slow with `solver`, or with any solver when there is none. */
-    def isSlow(name: String, solver: Option[String]): Boolean =
-      overrides.get(name).exists(bySolver => solver.fold(bySolver.values.toSeq)(bySolver.get(_).toSeq).exists(_.slow.contains(true)))
+    /** The tags of the benchmark `name` with `solver`, or with any solver when there is none. */
+    def tags(name: String, solver: Option[String]): Set[String] =
+      overrides.get(name).toSeq.flatMap(bySolver => solver.fold(bySolver.values.toSeq)(bySolver.get(_).toSeq))
+        .flatMap(_.tags.getOrElse(Seq.empty)).toSet
 
     /** The limits of the benchmark `name` (such as `verification/valid/Countable`) with `solver`. */
     def limits(name: String, solver: String): Option[Limits] =
@@ -85,7 +91,7 @@ object Budgets:
   def load(suite: String): Option[Budget] =
     Option(getClass.getResource(s"/budgets/$suite.json")).map { url =>
       val budget = parse(String(url.openStream().readAllBytes(), StandardCharsets.UTF_8))
-      val overridden = budget.overrides.count(_._2.values.exists(!_.onlySlow))
+      val overridden = budget.overrides.count(_._2.values.exists(!_.onlyTags))
       assert(overridden <= maxOverrides,
         s"The budget of $suite has $overridden overrides, more than the $maxOverrides that a suite may have")
       budget
@@ -260,12 +266,12 @@ trait Budgeted:
 
   private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
 
-  /** Whether the benchmark `name` is left out as slow with `solver`: when the pull request builds
-   *  leave out the slow tests (see [[ComponentTestSuite.skipSlowTests]]) and the budget of the suite
-   *  marks it slow with `solver`, or with any solver when there is none.
+  /** Whether the benchmark `name` is left out by its tags with `solver`, or with any solver when there
+   *  is none: when the budget of the suite gives it a tag that the build leaves out (see
+   *  [[ComponentTestSuite.skippedTags]]).
    */
-  protected def skippedAsSlow(name: String, solver: Option[String] = None): Boolean =
-    ComponentTestSuite.skipSlowTests && budget.exists(_.isSlow(name, solver))
+  protected def skippedByTags(name: String, solver: Option[String] = None): Boolean =
+    ComponentTestSuite.skippedTags.nonEmpty && budget.exists(_.tags(name, solver).exists(ComponentTestSuite.skippedTags))
 
   /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
   protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options

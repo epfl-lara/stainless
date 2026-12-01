@@ -44,7 +44,7 @@ class EquivChkSuite extends ComponentTestSuite {
       // The name of the benchmark in the budget of the suite and in its calibration
       val name = s"equivalence/$benchmarkDir${num.map(n => s"/$n").getOrElse("")}"
       if (ignoredTests.exists { case (dir, variant) => dir == benchmarkDir && variant == num } ||
-          skippedAsSlow(name)) {
+          skippedByTags(name)) {
         test(testName, _ => Ignore)(())
       } else {
         test(testName, ctx => filter(ctx, benchmarkDir)) { ctx0 ?=> budgeted(name, testName, ctx0.options) { extra =>

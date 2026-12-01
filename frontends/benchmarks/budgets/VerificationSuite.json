@@ -27,7 +27,9 @@
     },
     "verification/valid/BigIntMonoidLaws": {
       "princess": {
-        "slow": true
+        "tags": [
+          "slow-without-vc-cache"
+        ]
       }
     },
     "verification/valid/BitsTricksSlow": {
@@ -37,17 +39,23 @@
     },
     "verification/valid/FoldAssociative": {
       "princess": {
-        "slow": true
+        "tags": [
+          "slow-without-vc-cache"
+        ]
       }
     },
     "verification/valid/ForallExistsTest": {
       "princess": {
-        "slow": true
+        "tags": [
+          "slow-without-vc-cache"
+        ]
       }
     },
     "verification/valid/Lists6": {
       "princess": {
-        "slow": true
+        "tags": [
+          "slow-without-vc-cache"
+        ]
       }
     },
     "verification/valid/i1549": {

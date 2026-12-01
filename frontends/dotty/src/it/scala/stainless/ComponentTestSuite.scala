@@ -111,10 +111,13 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
   }
 }
 object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
-  /** Whether the tests that are marked slow are left out (`-Dskip-slow-tests=true`), as Inox's
-    * downstream builds do: without the VC cache, these tests take up to a few minutes each.
+  /** The tags of the benchmarks that are left out (see [[Budgets]]): those of `-Dskip-tags=a,b`, as
+    * Stainless CI leaves out `slow`, and with `-Dskip-slow-tests=true`, as Inox's downstream builds
+    * pass, both `slow` and `slow-without-vc-cache`.
     */
-  val skipSlowTests: Boolean = sys.props.get("skip-slow-tests").contains("true")
+  val skippedTags: Set[String] =
+    sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty).toSet ++
+      (if (sys.props.get("skip-slow-tests").contains("true")) Set("slow", "slow-without-vc-cache") else Set.empty)
 
   /** The benchmarks that compare functions, which they need intensional function equality for, as
     * Inox rejects such comparisons by default.

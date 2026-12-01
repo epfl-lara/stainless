@@ -10,11 +10,11 @@ suite to `frontends/benchmarks/budgets`:
 - the budget of a suite is a margin over the most that one of its benchmarks needed, apart from
 - at most 5 overrides: the benchmarks that need much more than the others, which get their own limits.
 
-The overrides may also mark a benchmark slow with a solver (`"slow": true`), so that the pull request
-builds leave it out. This script keeps the marks of the current budgets, and doesn't add any: how long
-a benchmark takes varies with the machine, and leaving one out is a choice about what the pull
-requests test. The report lists the benchmarks that took longer than `--slow` seconds in the
-calibration, with every solver, and whether each is marked, as well as the marked ones that didn't.
+The overrides may also tag a benchmark with a solver (`"tags": ["slow"]`), so that the builds can leave
+it out by tag (see Budgets.scala). This script keeps the tags of the current budgets, and doesn't add
+any: how long a benchmark takes varies with the machine, and leaving one out is a choice about what
+the builds test. The report lists the benchmarks that took longer than `--slow` seconds in the
+calibration, with every solver, and their tags, as well as the tagged ones that didn't.
 
 The margin on the termination work is a step of the calibration's ladder of termination work: a
 benchmark that passed with some work is also expected to pass with twice as much. The test runs with
@@ -152,39 +152,39 @@ def spread(runs, solver):
     return s
 
 
-def slow_marks(path):
-    """The (benchmark, solver) pairs that the budget at `path` marks slow."""
+def tags_of(path):
+    """The tags of each (benchmark, solver) pair that the budget at `path` tags."""
     if not os.path.exists(path):
-        return set()
+        return {}
     with open(path) as fh:
         overrides = json.load(fh).get("overrides", {})
-    return {(b, solver) for b, by_solver in overrides.items()
-            for solver, limits in by_solver.items() if limits.get("slow")}
+    return {(b, solver): limits["tags"] for b, by_solver in overrides.items()
+            for solver, limits in by_solver.items() if limits.get("tags")}
 
 
 def slow_report(usages, out, threshold):
     """The report of the slow benchmarks of each suite, with every solver."""
     lines = ["## Slow benchmarks", "",
              f"The benchmarks that took more than {threshold:g} s in the calibration, and those that the budgets "
-             "mark slow (`\"slow\": true` in their overrides), which the pull request builds leave out.", ""]
+             "tag (`\"tags\"` in their overrides), which the builds can leave out by tag.", ""]
     for suite in sorted({suite for suite, _ in usages}):
-        marked = slow_marks(os.path.join(out, f"{suite}.json"))
+        tagged = tags_of(os.path.join(out, f"{suite}.json"))
         seconds = {(b, solver): max(u.get("seconds", 0) for u in runs)
                    for (s, solver), benchmarks in usages.items() if s == suite
                    for b, runs in benchmarks.items()}
         slow = sorted(((t, b, solver) for (b, solver), t in seconds.items() if t > threshold), reverse=True)
-        stale = sorted((b, solver) for b, solver in marked if seconds.get((b, solver), 0) <= threshold)
+        stale = sorted((b, solver) for b, solver in tagged if seconds.get((b, solver), 0) <= threshold)
         if not slow and not stale:
             continue
         lines.append(f"### {suite}")
         lines.append("")
         for t, b, solver in slow:
-            mark = "marked slow" if (b, solver) in marked else "**not marked**"
+            mark = "tagged " + ", ".join(tagged[(b, solver)]) if (b, solver) in tagged else "**not tagged**"
             lines.append(f"- {b} with {solver}: {t:.0f} s, {mark}")
         for b, solver in stale:
             t = seconds.get((b, solver))
             took = f"{t:.0f} s" if t is not None else "not in the calibration"
-            lines.append(f"- {b} with {solver}: marked slow, {took}")
+            lines.append(f"- {b} with {solver}: tagged {', '.join(tagged[(b, solver)])}, {took}")
         lines.append("")
     return lines
 
@@ -270,17 +270,17 @@ def main():
                              ", ".join(f"{b} {dim} ×{sp:.2f}" for sp, dim, b in spreads[:3]))
             lines.append("")
 
-    # Before the budgets are written, with the slow marks that they keep
+    # Before the budgets are written, with the tags that they keep
     lines.extend(slow_report(usages, args.out, args.slow))
 
     os.makedirs(args.out, exist_ok=True)
     for suite, budget in sorted(budgets.items()):
         if not budget["overrides"]:
             del budget["overrides"]
-        # Keep the benchmarks that the current budget marks slow, which a calibration doesn't propose
+        # Keep the tags of the current budget, which a calibration doesn't propose
         path = os.path.join(args.out, f"{suite}.json")
-        for b, solver in sorted(slow_marks(path)):
-            budget.setdefault("overrides", {}).setdefault(b, {}).setdefault(solver, {})["slow"] = True
+        for (b, solver), tags in sorted(tags_of(path).items()):
+            budget.setdefault("overrides", {}).setdefault(b, {}).setdefault(solver, {})["tags"] = tags
         with open(path, "w") as fh:
             json.dump(budget, fh, indent=2, sort_keys=True)
             fh.write("\n")

@@ -9,7 +9,9 @@
   "overrides": {
     "equivalence/cloudSculpting": {
       "smt-z3": {
-        "slow": true
+        "tags": [
+          "slow"
+        ]
       }
     },
     "equivalence/factorial": {
@@ -32,7 +34,9 @@
     },
     "equivalence/separate/2": {
       "smt-z3": {
-        "slow": true
+        "tags": [
+          "slow"
+        ]
       }
     },
     "equivalence/unfoldingSorted": {
