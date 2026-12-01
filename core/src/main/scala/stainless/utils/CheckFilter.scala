@@ -3,6 +3,9 @@
 package stainless
 package utils
 
+import inox.collections.*
+
+
 /** Filter functions for verification purposes. */
 trait CheckFilter {
   protected val context: inox.Context
@@ -47,7 +50,7 @@ trait CheckFilter {
         case trees.Derived(None) => true
         case _ => false
       }
-    val keptFromIds = ids.flatMap(id => symbols.lookupFunction(id).toSeq).filter(shouldBeChecked).map(_.id).toSet
+    val keptFromIds = ids.flatMap(id => symbols.lookupFunction(id).toSeq).filter(shouldBeChecked).map(_.id).toOrderedSet
     // Computes all transitively derived functions (values) from a given one (key)
     // NOTE: `fixpoint` is a generic utility and uses equality to determine whether we have reached a fixpoint
     // Consider a more optimized solution if this causes significant slowdowns.
@@ -57,13 +60,13 @@ trait CheckFilter {
           val origins = fd.flags.flatMap {
             case trees.Derived(Some(orig)) => Some(orig)
             case _ => None
-          }.toSet
+          }.toOrderedSet
           val transitiveOrigins = origins ++ acc.filter(_._2.intersect(origins).nonEmpty).keySet
           transitiveOrigins.foldLeft(acc) {
-            case (acc, origin) => acc.updatedWith(origin)(_.map(_ + fd.id).orElse(Some(Set(fd.id))))
+            case (acc, origin) => acc.updatedWith(origin)(_.map(_ + fd.id).orElse(Some(OrderedSet(fd.id))))
           }
       }
-    } (Map.empty)
+    } (OrderedMap.empty)
 
     // Take all functions that are derived from the ones found in `ids` and that should be checked for.
     // This takes care of inner functions.
@@ -73,7 +76,7 @@ trait CheckFilter {
     // Here, the symbols are the lowered one, so the inner functions are hoisted and contained in `symbols.function`
     // `UserFiltering` will also make sure to go through the definition of the (outer) functions
     // and include those that contain at least one inner function that should be kept (according to --functions)
-    val derivedKept = ids.flatMap(derivedFrom.getOrElse(_, Set.empty).filter(derived => shouldBeChecked(symbols.functions(derived))))
+    val derivedKept = ids.flatMap(derivedFrom.getOrElse(_, OrderedSet.empty).filter(derived => shouldBeChecked(symbols.functions(derived))))
     val init = keptFromIds ++ derivedKept
 
     val toCheck = inox.utils.fixpoint { (ids: Set[Identifier]) =>

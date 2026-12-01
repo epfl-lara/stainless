@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 import inox.transformers.{TransformerOp, TransformerWithExprOp, TransformerWithTypeOp}
 
 trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
@@ -37,7 +39,7 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
 
   // TODO: Add cache
   def classForField(ct: ClassType, id: Identifier): Option[TypedClassDef] = {
-    val related = (ct.tcd +: ct.tcd.ancestors).flatMap(tcd => tcd +: tcd.descendants).toSet
+    val related = (ct.tcd +: ct.tcd.ancestors).flatMap(tcd => tcd +: tcd.descendants).toOrderedSet
     related.collectFirst { case tcd if tcd.fields.exists(_.id == id) => tcd }
   }
 
@@ -46,7 +48,7 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
   }
 
   def isMutableType(tpe: Type): Boolean = {
-    isMutableType(tpe, mutableClasses, Set())
+    isMutableType(tpe, mutableClasses, OrderedSet())
   }
 
   def isImmutableExpression(e: Expr): Boolean = {
@@ -60,14 +62,14 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     exprOps.exists(sub => isMutableType(sub.getType))(e)
 
   def isMutableClassType(ct: ClassType): Boolean = {
-    isMutableClassType(ct, mutableClasses, Set())
+    isMutableClassType(ct, mutableClasses, OrderedSet())
   }
 
   @inline def mutableClasses: Set[Identifier] = _mutableClasses.get
   private val _mutableClasses = inox.utils.Lazy({
     val initialClasses = symbols.classes.values.filter { cd =>
       cd.fields.exists(_.flags contains IsVar)
-    }.map(_.id).toSet
+    }.map(_.id).toOrderedSet
 
     def freeClassDefType(cd: ClassDef): ClassType =
       cd.typed(cd.tparams.map { tparam =>
@@ -80,11 +82,11 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     inox.utils.fixpoint[Set[Identifier]] { mutableClasses =>
       mutableClasses ++
       symbols.classes.collect {
-        case (id, cd) if isMutableClassType(freeClassDefType(cd), mutableClasses, Set()) => id
+        case (id, cd) if isMutableClassType(freeClassDefType(cd), mutableClasses, OrderedSet()) => id
       } ++
       mutableClasses.flatMap { id =>
         val cd = symbols.getClass(id)
-        cd.ancestors.map(_.id).toSet ++ cd.descendants.map(_.id).toSet
+        cd.ancestors.map(_.id).toOrderedSet ++ cd.descendants.map(_.id).toOrderedSet
       }
     } (initialClasses)
   })
@@ -113,6 +115,30 @@ trait SymbolOps extends TypeOps with oo.SymbolOps { self =>
     case ta: TypeApply if ta.isAbstract => ta.getTypeDef.flags contains IsMutable
     case ta: TypeApply => isMutableType(ta.getType, mutableClasses, visited)
     case NAryType(tps, _) => tps.exists(isMutableType(_, mutableClasses, visited))
+  }
+
+  /** Whether a value of type `tpe` may contain a function value (a lambda), e.g. in one of its fields.
+   *  Conservative: true for `Any` and abstract type members. A type parameter is false: a lambda
+   *  created in a generic function doesn't have the type of one of its type parameters. */
+  def canContainFunction(tpe: Type): Boolean = canContainFunction(tpe, OrderedSet())
+
+  private def canContainFunction(tpe: Type, visited: Set[Identifier]): Boolean = tpe match {
+    case _ if tpe == Untyped => true
+    case _: FunctionType | _: PiType => true
+    case _: AnyType => true
+    case _: TypeParameter | _: TypeBounds => false
+    case RefinementType(vd, _) => canContainFunction(vd.tpe, visited)
+    case SigmaType(params, to) => (params.map(_.tpe) :+ to).exists(canContainFunction(_, visited))
+    case ct: ClassType =>
+      // A value of a class type can be of any of its subclasses
+      !visited(ct.id) && (ct.tcd +: ct.tcd.descendants).exists { tcd =>
+        tcd.fields.exists(vd => canContainFunction(vd.getType, visited + ct.id + tcd.id))
+      }
+    case adt: ADTType =>
+      !visited(adt.id) && adt.getSort.constructors.exists(_.fields.exists(vd => canContainFunction(vd.getType, visited + adt.id)))
+    case ta: TypeApply if ta.isAbstract => true
+    case ta: TypeApply => canContainFunction(ta.getType, visited)
+    case NAryType(tps, _) => tps.exists(canContainFunction(_, visited))
   }
 
   private def isMutableADTType(adt: ADTType, mutableClasses: Set[Identifier], visited: Set[Identifier]): Boolean = {

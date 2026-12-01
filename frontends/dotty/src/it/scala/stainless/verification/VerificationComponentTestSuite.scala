@@ -23,7 +23,9 @@ trait VerificationComponentTestSuite extends ComponentTestSuite { self =>
 
   def testPosAll(dir: String, lp: LoadedPrograms, identifierFilter: Identifier => Boolean = _ => true): Unit =
     testAll(dir, lp, identifierFilter) { (analysis, reporter, _, _) =>
-      assert(analysis.toReport.stats.validFromCache == 0, "no cache should be used for these tests")
+      // The VCs come from the cache only when the run shares one on purpose (see TestContext.vcCacheDir)
+      if (TestContext.vcCacheDir.isEmpty)
+        assert(analysis.toReport.stats.validFromCache == 0, "no cache should be used for these tests")
       val errLines = prettyInvalidVCs(analysis)
       if (errLines.nonEmpty) {
         fail(errLines.mkString("\n"))

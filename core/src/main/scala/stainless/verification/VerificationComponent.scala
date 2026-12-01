@@ -3,6 +3,9 @@
 package stainless
 package verification
 
+import inox.collections.*
+
+
 import io.circe._
 
 import scala.concurrent.Future
@@ -88,8 +91,8 @@ class VerificationRun private(override val component: VerificationComponent.type
       Future.successful(new VerificationAnalysis {
         override val program: p.type = p
         override val context = VerificationRun.this.context
-        override val sources = functions0.toSet
-        override val results = Map.empty
+        override val sources = functions0.toOrderedSet
+        override val results = OrderedMap.empty
         override val extractionSummary = exSummary
       })
     } else {
@@ -100,7 +103,7 @@ class VerificationRun private(override val component: VerificationComponent.type
         Future.successful(new VerificationAnalysis {
           override val program: p.type = p
           override val context = VerificationRun.this.context
-          override val sources = functions.toSet
+          override val sources = functions.toOrderedSet
           override val results = vcResult
           override val extractionSummary = exSummary
         })
@@ -133,19 +136,19 @@ class VerificationRun private(override val component: VerificationComponent.type
         val opaqueEncoder = inox.transformers.ProgramEncoder(vcGenEncoder.targetProgram)(OpaqueChooseInjector(vcGenEncoder.targetProgram))
         val res: Future[Map[VC[p.trees.type], VCResult[p.Model]]] =
           if (context.options.findOptionOrDefault(optAdmitVCs)) {
-            Future(vcs.map(vc => vc -> VCResult(VCStatus.Admitted, None, None, None)).toMap)
+            Future(vcs.map(vc => vc -> VCResult(VCStatus.Admitted, None, None, None)).toOrderedMap)
           } else {
             VerificationChecker.verify(opaqueEncoder.targetProgram, context)(vcs).map(_.view.mapValues {
               case VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), s, t, smtid, resources) =>
                 VCResult(VCStatus.Invalid(VCStatus.CounterExample(model.encode(opaqueEncoder.reverse.andThen(vcGenEncoder.reverse)))), s, t, smtid, resources)
               case res => res.asInstanceOf[VCResult[p.Model]]
-            }.toMap)
+            }.toOrderedMap)
           }
 
         res.map(r => new VerificationAnalysis {
           override val program: p.type = p
           override val context = VerificationRun.this.context
-          override val sources = functions.toSet
+          override val sources = functions.toOrderedSet
           override val results = r
           override val extractionSummary = exSummary
         })

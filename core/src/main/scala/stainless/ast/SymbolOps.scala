@@ -3,6 +3,9 @@
 package stainless
 package ast
 
+import inox.collections.*
+
+
 import inox.utils.Position
 import inox.transformers.{TransformerOp, TransformerWithExprOp, TransformerWithTypeOp}
 
@@ -98,7 +101,7 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
       case RefinementPattern(underlying, Lambda(vds, pred)) =>
         val Seq(vd) = vds: @unchecked
         val patCond = apply(in, underlying)
-        bind(Some(vd), in) `merge` patCond `withCond` replaceFromSymbols(Map(vd -> in), pred)
+        bind(Some(vd), in) `merge` patCond `withCond` replaceFromSymbols(OrderedMap(vd -> in), pred)
 
       case up @ UnapplyPattern(ob, _, _, _, subps) =>
         val subs = unwrapTuple(up.get(in), subps.size).zip(subps) map (apply).tupled
@@ -137,8 +140,8 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
   /** Converts the pattern applied to an input to a map between identifiers and expressions */
   def mapForPattern(in: Expr, pattern: Pattern): Map[ValDef,Expr] = {
     def bindIn(vd: Option[ValDef]): Map[ValDef,Expr] = vd match {
-      case None => Map()
-      case Some(vd) => Map(vd -> in)
+      case None => OrderedMap()
+      case Some(vd) => OrderedMap(vd -> in)
     }
 
     pattern match {
@@ -147,7 +150,7 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
         assert(tcons.fields.size == subps.size)
         val pairs = tcons.fields zip subps
         val subMaps = pairs.map(p => mapForPattern(Annotated(adtSelector(in, p._1.id), Seq(DropVCs)).copiedFrom(p._1), p._2))
-        val together = subMaps.flatten.toMap
+        val together = subMaps.flatten.toOrderedMap
         bindIn(b) ++ together
 
       case TuplePattern(b, subps) =>
@@ -155,13 +158,13 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
         assert(tpes.size == subps.size)
 
         val maps = subps.zipWithIndex.map { case (p, i) => mapForPattern(tupleSelect(in, i+1, subps.size), p)}
-        val map = maps.flatten.toMap
+        val map = maps.flatten.toOrderedMap
         bindIn(b) ++ map
 
       case up @ UnapplyPattern(b, _, _, _, subps) =>
         bindIn(b) ++ unwrapTuple(up.get(in), subps.size).zip(subps).flatMap {
           case (e, p) => mapForPattern(e, p)
-        }.toMap
+        }.toOrderedMap
 
       case other =>
         bindIn(other.binder)

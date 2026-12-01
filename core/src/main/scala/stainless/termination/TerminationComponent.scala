@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import inox.collections.*
+
 import io.circe.*
 import stainless.extraction.ExtractionSummary
 
@@ -56,8 +58,8 @@ class TerminationRun private(override val component: TerminationComponent.type,
 
     Future.successful(new TerminationAnalysis {
       override val program: p.type = p
-      override val results: Map[p.trees.FunDef, TerminationReport.Status] = res.toMap
-      override val sources = functions.toSet
+      override val results: Map[p.trees.FunDef, TerminationReport.Status] = res.toOrderedMap
+      override val sources = functions.toOrderedSet
       override val extractionSummary = exSummary
     })
   }

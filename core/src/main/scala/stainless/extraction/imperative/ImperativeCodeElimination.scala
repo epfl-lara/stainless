@@ -4,6 +4,9 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
+
 import inox.utils.Position
 
 class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
@@ -75,11 +78,11 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
           val (tRes, tScope, tFun) = toFunction(tExpr)
           val (eRes, eScope, eFun) = toFunction(eExpr)
 
-          val modifiedVars: Seq[Variable] = (tFun.keys ++ eFun.keys).toSet.intersect(varsInScope).toSeq.sortBy(_.id)
+          val modifiedVars: Seq[Variable] = (tFun.keySet ++ eFun.keySet).toOrderedSet.intersect(varsInScope).toSeq.sortBy(_.id)
           val res = ValDef.fresh("res", ite.getType)
           val freshVars = modifiedVars.map(_.freshen)
           val freshResultVars = modifiedVars.map(_.freshen)
-          val newResultType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toMap, res.tpe)
+          val newResultType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toOrderedMap, res.tpe)
           val iteType = sigmaTypeWrap(freshResultVars.map(_.toVal), newResultType)
 
           val thenVal = tupleWrap(modifiedVars.map(v => tFun.getOrElse(v, v)) :+ tRes)
@@ -103,11 +106,11 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
           val (csesRes, csesScope, csesFun) = csesRhs.map(toFunction).unzip3
           val (scrutRes, scrutScope, scrutFun) = toFunction(scrut)
 
-          val modifiedVars: Seq[Variable] = csesFun.flatMap(_.keys).toSet.intersect(varsInScope).toSeq.sortBy(_.id)
+          val modifiedVars: Seq[Variable] = csesFun.flatMap(_.keySet).toOrderedSet.intersect(varsInScope).toSeq.sortBy(_.id)
           val res = ValDef.fresh("res", m.getType).setPos(m)
           val freshVars = modifiedVars.map(_.freshen)
           val freshResultVars = modifiedVars.map(_.freshen)
-          val newResultType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toMap, res.tpe)
+          val newResultType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toOrderedMap, res.tpe)
           val matchType = sigmaTypeWrap(freshResultVars.map(_.toVal), newResultType)
 
           val csesVals = csesRes.zip(csesFun).map {
@@ -184,7 +187,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
           val modifiedVars = modifiedVars0.map(v => argFun.getOrElse(v, v))
           val freshVars = modifiedVars.map(_.freshen)
           val freshResultVars = modifiedVars.map(_.freshen)
-          val newToType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toMap, tpe.to)
+          val newToType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toOrderedMap, tpe.to)
           val newReturnType = sigmaTypeWrap(freshResultVars.map(_.toVal), newToType)
           val newInvoc = ApplyLetRec(id, fd.tparams.map(_.tp),
             FunctionType(tpe.from ++ modifiedVars.map(_.getType), newReturnType).copiedFrom(tpe),
@@ -231,8 +234,8 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                 val freeVars = variablesOf(inner.fullBody)
                 val transitiveVars = collect[Variable] {
                   case ApplyLetRec(id, _, _, _, _) =>
-                    state.localsMapping.get(id).map(_._2.toSet).getOrElse(Set())
-                  case _ => Set()
+                    state.localsMapping.get(id).map(_._2.toOrderedSet).getOrElse(OrderedSet())
+                  case _ => OrderedSet()
                 } (inner.fullBody)
 
                 (freeVars ++ transitiveVars).intersect(state.varsInScope).toSeq.sortBy(_.id)
@@ -244,8 +247,8 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
 
                 def mkRecState(fresh: Seq[Variable]): State = {
                   assert(modifiedVars.corresponds(fresh)((m, f) => m.getType == f.getType))
-                  val map = modifiedVars.zip(fresh).toMap
-                  State(state.parent, Set(),
+                  val map = modifiedVars.zip(fresh).toOrderedMap
+                  State(state.parent, OrderedSet(),
                     state.localsMapping.map { case (v, (fd, mvs)) =>
                       (v, (fd, mvs.map(v => map.getOrElse(v, v))))
                     } + (fd.id -> (fd, fresh)))
@@ -259,9 +262,9 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                               // found in the body of the function so that we can catch these invalid uses in ImperativeCleanup
                               rewriteOldExpr: Boolean)
                              (bodyWrapper: (Expr, Seq[Variable]) => Expr): (Expr, Expr => Expr, Seq[Variable]) = {
-                  assert(extraVarReplace.keySet.intersect(modifiedVars.toSet).isEmpty)
+                  assert(extraVarReplace.keySet.intersect(modifiedVars.toOrderedSet).isEmpty)
                   val freshVarDecls: Seq[Variable] = modifiedVars.map(_.freshen)
-                  val rewritingMap: Map[Variable, Variable] = modifiedVars.zip(freshVarDecls).toMap
+                  val rewritingMap: Map[Variable, Variable] = modifiedVars.zip(freshVarDecls).toOrderedMap
 
                   val freshBody = postMap {
                     case Assignment(v, e) => rewritingMap.get(v).map(nv => Assignment(nv, e))
@@ -278,7 +281,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                   (res, scope, freshVarDecls.map(fun))
                 }
 
-                val (fdRes, fdScope, fdDecls) = recHelper(bd, Map.empty, rewriteOldExpr = false) {
+                val (fdRes, fdScope, fdDecls) = recHelper(bd, OrderedMap.empty, rewriteOldExpr = false) {
                   case (freshBody, freshVarDecls) =>
                     freshVars.zip(freshVarDecls).foldLeft(freshBody) {
                       (body, p) => LetVar(p._2.toVal, p._1, body)
@@ -287,7 +290,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                 val newRes = Tuple(fdDecls :+ fdRes)
                 val newBody = fdScope(newRes)
                 val freshResultVars = modifiedVars.map(_.freshen)
-                val newBasicType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toMap, transformPureType(inner.returnType))
+                val newBasicType = typeOps.replaceFromSymbols(modifiedVars.zip(freshResultVars).toOrderedMap, transformPureType(inner.returnType))
                 val newReturnType = sigmaTypeWrap(freshResultVars.map(_.toVal), newBasicType)
 
                 val newSpecs = specs.map {
@@ -312,7 +315,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                     val newRes = ValDef(res.id.freshen, newReturnType)
                     val (pcRes, pcScope, _) = recHelper(
                       postBody,
-                      Map(res.toVariable -> TupleSelect(newRes.toVariable, modifiedVars.length + 1)),
+                      OrderedMap(res.toVariable -> TupleSelect(newRes.toVariable, modifiedVars.length + 1)),
                       rewriteOldExpr = true
                     ) {
                       case (freshBody, freshVarDecls) =>
@@ -325,7 +328,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
                   case spec => spec.transform { cond =>
                     val (res, scope, _) = toFunction(cond)
                     val scoped = scope(res)
-                    replaceFromSymbols((modifiedVars zip freshVars).toMap, scoped)
+                    replaceFromSymbols((modifiedVars zip freshVars).toOrderedMap, scoped)
                   }
                 }
 
@@ -352,24 +355,24 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
         //TODO: handle vars in scope, just like LetRec
         case ld @ Lambda(params, body) =>
           val (bodyVal, bodyScope, bodyFun) = toFunction(body)
-          (Lambda(params, bodyScope(bodyVal)).copiedFrom(ld), (e: Expr) => e, Map())
+          (Lambda(params, bodyScope(bodyVal)).copiedFrom(ld), (e: Expr) => e, OrderedMap())
 
         case f @ Forall(params, body) =>
           // Recall that Forall cannot mutate variables from the scope
           val (bodyVal, bodyScope, bodyFun) = toFunction(body)
-          (Forall(params, bodyScope(bodyVal)).copiedFrom(f), (e: Expr) => e, Map())
+          (Forall(params, bodyScope(bodyVal)).copiedFrom(f), (e: Expr) => e, OrderedMap())
 
         case c @ Choose(res, pred) =>
           //Recall that Choose cannot mutate variables from the scope
           val (predVal, predScope, predFun) = toFunction(pred)
-          (Choose(res, predScope(predVal)).copiedFrom(c), (e: Expr) => e, Map())
+          (Choose(res, predScope(predVal)).copiedFrom(c), (e: Expr) => e, OrderedMap())
 
         case and @ And(exprs) =>
           val results = exprs.map(toFunction)
           (
             And(results.map(r => r._2(r._1))).setPos(and),
             (e: Expr) => e,
-            results.map(_._3).foldLeft(Map[Variable, Variable]())(_ ++ _)
+            results.map(_._3).foldLeft(OrderedMap[Variable, Variable]())(_ ++ _)
           )
 
         case or @ Or(exprs) =>
@@ -377,7 +380,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
           (
             Or(results.map(r => r._2(r._1))).setPos(or),
             (e: Expr) => e,
-            results.map(_._3).foldLeft(Map[Variable, Variable]())(_ ++ _)
+            results.map(_._3).foldLeft(OrderedMap[Variable, Variable]())(_ ++ _)
           )
 
         case i @ Implies(lhs, rhs) =>
@@ -427,7 +430,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
 
     def toFunctionArguments0(args: Seq[Expr])(scopeExpr: (Expr, Expr, Position) => Expr)(using State): (Seq[Expr], Expr => Expr, Map[Variable, Variable]) = {
       val rec = args.map(toFunction)
-      val funScan = rec.scanLeft(Map.empty[Variable, Variable])(_ ++ _._3)
+      val funScan = rec.scanLeft(OrderedMap.empty[Variable, Variable])(_ ++ _._3)
       val scope = rec.zip(funScan.init).foldRight(identity[Expr]) {
         case (((rarg, argScope, _), accFun), accScope) =>
           (body: Expr) => {
@@ -446,7 +449,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
         case alr @ ApplyLetRec(id, tparams, tpe, tps, args) if localsMapping contains id =>
           val (fd, modifiedVars) = localsMapping(id)
           val freshVars = modifiedVars.map(_.freshen)
-          val newBasicType = typeOps.replaceFromSymbols(modifiedVars.zip(freshVars).toMap, tpe.to)
+          val newBasicType = typeOps.replaceFromSymbols(modifiedVars.zip(freshVars).toOrderedMap, tpe.to)
           val newReturnType = sigmaTypeWrap(freshVars.map(_.toVal), newBasicType)
           val newInvoc = ApplyLetRec(
             id,
@@ -492,7 +495,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
         case Postcondition(ld @ Lambda(params, body)) =>
           // Remove `Old` trees for function parameters on which no effect occurred
           val newBody = replaceSingle(
-            fdparams.map(vd => Old(vd.toVariable) -> vd.toVariable).toMap,
+            fdparams.map(vd => Old(vd.toVariable) -> vd.toVariable).toOrderedMap,
             body
           )
           Postcondition(Lambda(params, toFn(newBody)).copiedFrom(ld)).setPos(spec)
@@ -502,7 +505,7 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
     }
 
     if (exprOps.exists(requireRewriting)(fd.fullBody)) {
-      given State = State(fd, Set(), Map())
+      given State = State(fd, OrderedSet(), OrderedMap())
       def topLevelRewrite(expr: Expr): Expr = {
         val (res, scope, _) = toFunction(expr)
         scope(res)
@@ -526,12 +529,12 @@ class ImperativeCodeElimination(override val s: Trees)(override val t: s.type)
 
   override protected def combineSummaries(allSummaries: AllSummaries): ExtractionSummary = {
     val affectedFns = allSummaries.fnsSummary.collect { case FunctionSummary.Transformed(fid) => fid }
-    ExtractionSummary.Leaf(ImperativeCodeElimination)(ImperativeCodeElimination.SummaryData(affectedFns.toSet))
+    ExtractionSummary.Leaf(ImperativeCodeElimination)(ImperativeCodeElimination.SummaryData(affectedFns.toOrderedSet))
   }
 }
 
 object ImperativeCodeElimination extends ExtractionPipelineCreator {
-  case class SummaryData(affectedFns: Set[Identifier] = Set.empty) {
+  case class SummaryData(affectedFns: Set[Identifier] = OrderedSet.empty) {
     def ++(other: SummaryData): SummaryData = SummaryData(affectedFns ++ other.affectedFns)
     def hasRun: Boolean = affectedFns.nonEmpty
   }

@@ -4,6 +4,8 @@ package stainless
 package genc
 package phases
 
+import inox.collections.*
+
 import extraction._
 import extraction.throwing. { trees => tt }
 import tt._
@@ -62,7 +64,7 @@ object ArraysLengthsExtraction {
       }
     )
 
-    val grouped = arrayLengths.groupBy(_._1)
+    val grouped = arrayLengths.orderedGroupBy(_._1)
     val duplicate = grouped.find {
       case (id, ys) => ys.length > 1
     }
@@ -70,7 +72,7 @@ object ArraysLengthsExtraction {
     if (duplicate.nonEmpty)
       ctx.reporter.fatalError(s"Cannot specify two lengths for array ${duplicate.head._1.asString} in a class invariant")
 
-    arrayLengths.toMap
+    arrayLengths.toOrderedMap
   }
 
 }

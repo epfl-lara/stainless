@@ -1,0 +1,3 @@
+[ Error  ] MutableThisCapture.scala:9:33: This lambda reads thiss as a whole (e.g. passed to a function, or as a receiver), of mutable type, and may outlive f (as its result, or stored into a mutable object): it would not see the later mutations of thiss. Such a lambda can only read the val fields of immutable type of the mutable objects it captures.
+               def f(): BigInt => BigInt = x => this.g()(x)
+                                           ^^^^^^^^^^^^^^^^

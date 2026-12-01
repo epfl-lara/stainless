@@ -1,6 +1,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 import stainless.extraction.xlang.{trees => xt}
 
 object LibraryFilter {
@@ -35,7 +37,7 @@ object LibraryFilter {
       (for {
         fd <- symbols.functions.values
         if shouldRemoveLibraryFlag(fd, symbols)
-      } yield fd.id).toSet
+      } yield fd.id).toOrderedSet
 
     def removeLibrary(fd: xt.FunDef): xt.FunDef =
       if (funsToRemoveLibrary.contains(fd.id))

@@ -6,7 +6,7 @@ package utils
 
 import java.util.concurrent.ConcurrentHashMap
 
-class ConcurrentCache[A,B](underlying: ConcurrentHashMap[A,B] = new ConcurrentHashMap[A,B]) {
+class ConcurrentCache[A,B](underlying: ConcurrentHashMap[A,B] = new ConcurrentHashMap[A,B]) {  // scalafix:ok NoHashCollections; lookups only
   def get(key: A): Option[B] = Option(underlying.get(key))
   def update(key: A, value: B): Unit = underlying.put(key, value)
   def getOrElseUpdate(key: A, value: => B): B = {

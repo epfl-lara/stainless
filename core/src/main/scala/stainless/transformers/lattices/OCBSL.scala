@@ -2,6 +2,8 @@ package stainless
 package transformers
 package lattices
 
+import inox.collections.*
+
 import inox.solvers
 
 trait OCBSL extends Core {
@@ -50,7 +52,7 @@ trait OCBSL extends Core {
         }
       }
     }
-    rec(0, Set.empty, Set.empty)
+    rec(0, OrderedSet.empty, OrderedSet.empty)
   }
 
   // Convert a >= b and a > b to !(a < b) and !(a <= b) respectively.

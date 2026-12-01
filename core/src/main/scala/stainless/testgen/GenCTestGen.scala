@@ -1,6 +1,8 @@
 package stainless
 package testgen
 
+import inox.collections.*
+
 import stainless.extraction.throwing.{trees => tt}
 import stainless.extraction.xlang.{trees => xt}
 import stainless.genc._
@@ -50,7 +52,7 @@ object GenCTestGen {
         }
     }
 
-    val testNames: Set[String] = xtTestCases.map(_._2.id.name).toSet
+    val testNames: Set[String] = xtTestCases.map(_._2.id.name).toOrderedSet
     val testCaseSyms = xt.NoSymbols
       .withFunctions(xtTestCases.map(_._1) ++ xtTestCases.map(_._2))
       .withClasses(origSyms.classes.values.toSeq)
@@ -136,7 +138,7 @@ object GenCTestGen {
           None
         } else {
           val lastTestNbr = fnLineIndices.maxBy(_._1)._1
-          val existingBodies = fnLineIndices.flatMap((_, fnStartIx) => fnBodyContent(lines, fnStartIx)).toSet
+          val existingBodies = fnLineIndices.flatMap((_, fnStartIx) => fnBodyContent(lines, fnStartIx)).toOrderedSet
           Some((lastTestNbr, existingBodies))
         }
       } finally {

@@ -66,10 +66,29 @@ jobs:
           fi
         done <<< "$runs"
 
+  # Whether the tests may reuse the VCs proven valid by the nightly run (see the vc-cache-mode action)
+  vc-cache-mode:
+    name: Choose the VC cache mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github/actions
+    - id: mode
+      uses: ./.github/actions/vc-cache-mode
+
   tests:
-    needs: previous
+    needs: [previous, vc-cache-mode]
     if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
     uses: ./.github/workflows/stainless-tests.yml
+    with:
+      vc-cache: ${{ needs.vc-cache-mode.outputs.mode || 'off' }}
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.

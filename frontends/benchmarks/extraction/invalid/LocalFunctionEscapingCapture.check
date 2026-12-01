@@ -1,0 +1,3 @@
+[ Error  ] LocalFunctionEscapingCapture.scala:5:34: This lambda reads the var field m of a, and may outlive mk (as its result, or stored into a mutable object): it would not see the later mutations of a. Such a lambda can only read the val fields of immutable type of the mutable objects it captures.
+               def mk(): BigInt => BigInt = x => a.m
+                                            ^^^^^^^^

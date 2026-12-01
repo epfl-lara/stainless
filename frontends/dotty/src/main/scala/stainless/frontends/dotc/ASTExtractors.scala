@@ -1,6 +1,9 @@
 package stainless
 package frontends.dotc
 
+import inox.collections.*
+
+
 import scala.language.implicitConversions
 import scala.annotation.tailrec
 import dotty.tools.dotc._
@@ -28,7 +31,7 @@ trait ASTExtractors {
   def moduleFromName(nameStr: String): TermSymbol = requiredModule(typeName(nameStr))
 
   // Classes we ignore when considering the parents of a given class.
-  lazy val ignoredClasses = Set(
+  lazy val ignoredClasses = OrderedSet(
     defn.ObjectType,
     defn.EnumClass.typeRef,
     defn.SerializableType,
@@ -44,7 +47,7 @@ trait ASTExtractors {
   /** Values parameters and arguments of these types are stripped when
     * extracting code to Inox.
     */
-  lazy val ignoredParameterTypes = Set(
+  lazy val ignoredParameterTypes = OrderedSet(
     defn.ClassTagClass,
   )
 
@@ -56,7 +59,7 @@ trait ASTExtractors {
   // Annotations that are propagated to symbols owned by an owner containing these.
   // Note: we do not necessarily want @opaque/@inlineOnce function to have their inner functions
   // automatically annotated with @opaque/@inlineOnce, we therefore leave them out
-  private val propagatedAnnotations: Set[String] = Set(
+  private val propagatedAnnotations: Set[String] = OrderedSet(
     "stainless.annotation.ignore",
     "stainless.annotation.library",
     "stainless.annotation.extern",
@@ -105,7 +108,7 @@ trait ASTExtractors {
       } else {
         None
       }
-    }).flatten.foldLeft[(Set[String], Seq[(String, Seq[tpd.Tree])])]((Set(), Seq())) {
+    }).flatten.foldLeft[(Set[String], Seq[(String, Seq[tpd.Tree])])]((OrderedSet(), Seq())) {
       case (acc @ (keys, _), (key, _)) if keys contains key => acc
       case ((keys, seq), (key, args)) => (keys + key, seq :+ (key -> args))
     }._2
@@ -155,7 +158,7 @@ trait ASTExtractors {
     all.flatMap { (java, stainless) =>
       val (javaSym, stainlessSym) = (getClassIfDefined(java), getClassIfDefined(stainless))
       if (javaSym.exists && stainlessSym.exists) Some(javaSym -> stainlessSym.asClass) else None
-    }.toMap
+    }.toOrderedMap
   }
 
   protected lazy val setSym         = classFromName("stainless.lang.Set")
@@ -170,17 +173,17 @@ trait ASTExtractors {
   /** The opaque types `UByte`, `UShort`, `UInt` and `ULong` of `stainless.math.Unsigned`, with their size. */
   protected lazy val unsignedTypeSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
     unsignedModuleClass.info.decl(typeName(name)).symbol -> size
-  }.toMap
+  }.toOrderedMap
   /** The (module classes of the) companion objects of these types, with the size of the type. */
   protected lazy val unsignedCompanionSyms: Map[Symbol, Int] = unsignedTypeNames.map { (name, size) =>
     unsignedModuleClass.info.decl(termName(name)).symbol.moduleClass -> size
-  }.toMap
+  }.toOrderedMap
   /** The `@extern` functions of `stainless.math.UnsignedStrings` that stand for `toStringUnsigned`, by size. */
   protected lazy val unsignedToStringSyms: Map[Int, Symbol] = {
     val stringsModuleClass = moduleFromName("stainless.math.UnsignedStrings").moduleClass
     unsignedTypeNames.map { (name, size) =>
       size -> stringsModuleClass.info.decl(termName(name.toLowerCase + "ToString")).symbol
-    }.toMap
+    }.toOrderedMap
   }
 
   protected lazy val optionSymbol = classFromName("stainless.lang.Option")
@@ -217,7 +220,7 @@ trait ASTExtractors {
 
   object TupleSymbol {
     // It is particularly time expensive so we cache this.
-    private val cache = MutableMap[Symbol, Option[Int]]()
+    private val cache = MutableOrderedMap[Symbol, Option[Int]]()
     private val cardinality = """Tuple(\d{1,2})""".r
     def unapply(sym: Symbol): Option[Int] = cache.getOrElse(sym, {
       // First, extract a guess about the cardinality of the Tuple.
@@ -318,11 +321,11 @@ trait ASTExtractors {
 
   def hasStringType(t: tpd.Tree) = isStringSym(t.tpe.typeSymbol)
 
-  private lazy val bvtypes = Set(defn.ByteType, defn.ShortType, defn.IntType, defn.LongType)
+  private lazy val bvtypes = OrderedSet(defn.ByteType, defn.ShortType, defn.IntType, defn.LongType)
 
   def hasBVType(t: tpd.Tree) = bvtypes.exists(bv => t.tpe frozen_<:< bv)
 
-  private lazy val fptypes = Set(defn.FloatType, defn.DoubleType)
+  private lazy val fptypes = OrderedSet(defn.FloatType, defn.DoubleType)
 
   def hasFPType(t: tpd.Tree) = fptypes.exists(fp => t.tpe frozen_<:< fp)
 

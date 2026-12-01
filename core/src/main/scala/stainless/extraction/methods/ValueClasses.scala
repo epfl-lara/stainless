@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 import inox.utils.Position
 
 /** Erase value classes (ie. classes which extend [[AnyVal]])
@@ -31,7 +33,7 @@ class ValueClasses(override val s: Trees, override val t: Trees)
     import ctx.symbols
     TypeDefKey(td) + SetKey(
       symbols.dependencies(td.id).filter { id =>
-        (symbols.dependencies(id) & ctx.valueClasses.keys.toSet).nonEmpty
+        (symbols.dependencies(id) & ctx.valueClasses.keys.toOrderedSet).nonEmpty
       }
     )
   })
@@ -40,7 +42,7 @@ class ValueClasses(override val s: Trees, override val t: Trees)
     import ctx.symbols
     ClassKey(cd) + SetKey(
       symbols.dependencies(cd.id).filter { id =>
-        (symbols.dependencies(id) & ctx.valueClasses.keys.toSet).nonEmpty
+        (symbols.dependencies(id) & ctx.valueClasses.keys.toOrderedSet).nonEmpty
       }
     )
   })
@@ -49,7 +51,7 @@ class ValueClasses(override val s: Trees, override val t: Trees)
     import ctx.symbols
     FunctionKey(fd) + SetKey(
       symbols.dependencies(fd.id).filter { id =>
-        (symbols.dependencies(id) & ctx.valueClasses.keys.toSet).nonEmpty
+        (symbols.dependencies(id) & ctx.valueClasses.keys.toOrderedSet).nonEmpty
       }
     )
   })
@@ -67,12 +69,12 @@ class ValueClasses(override val s: Trees, override val t: Trees)
       cd.flags.collectFirst {
         case HasADTInvariant(id) => symbols.getFunction(id)
       }
-    }.toMap
+    }.toOrderedMap
 
     val invToClass = invariants.flatMap {
       case (id, Some(inv)) => Some(inv.id -> valueClasses(id))
       case _ => None
-    }.toMap
+    }.toOrderedMap
 
     val valueClassConversions = symbols.functions.filter { case (id, fd) =>
       fd.isSynthetic && !fd.isMethod && (fd.returnType match {

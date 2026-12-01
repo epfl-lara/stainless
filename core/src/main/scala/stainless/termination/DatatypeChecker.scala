@@ -3,6 +3,10 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+import scala.collection.mutable.LinkedHashSet
+
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 class DatatypeChecker(val checker: TerminationChecker) {
@@ -32,18 +36,18 @@ class DatatypeChecker(val checker: TerminationChecker) {
     }
   }
 
-  private val dependencyCache: MutableMap[Identifier, MutableSet[Identifier]] = MutableMap.empty
+  private val dependencyCache: MutableMap[Identifier, MutableSet[Identifier]] = MutableOrderedMap.empty
   private def dependencies(id: Identifier): Set[Identifier] = dependencyCache.get(id) match {
-    case Some(ids) => ids.toSet
+    case Some(ids) => ids.toOrderedSet
     case None =>
-      val deps: MutableSet[Identifier] = MutableSet.empty
+      val deps: MutableSet[Identifier] = LinkedHashSet.empty
       val finder = new DependencyFinder(deps)
       dependencyCache(id) = deps
       lookupFunction(id) match {
         case Some(fd) => finder.traverse(fd)
         case None     => finder.traverse(getSort(id))
       }
-      deps.toSet
+      deps.toOrderedSet
   }
 
   def check(fd: FunDef): Option[NonTerminating] = {
@@ -59,7 +63,7 @@ class DatatypeChecker(val checker: TerminationChecker) {
         case NAryType(tps, _)       => tps.forall(isPositive(_, pol, seen))
       }
 
-      !isPositive(ADTType(sort.id, sort.typeArgs), true, Set.empty)
+      !isPositive(ADTType(sort.id, sort.typeArgs), true, OrderedSet.empty)
     }
 
     if (notWellFormed.isEmpty) None else Some(NotWellFormed(notWellFormed))

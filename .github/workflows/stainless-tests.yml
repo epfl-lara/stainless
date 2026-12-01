@@ -28,6 +28,13 @@ on:
         description: Java options added to those of the tests, such as -Dskip-slow-tests=true
         type: string
         default: ''
+      vc-cache:
+        description: >
+          `off` to verify every VC with the solvers; `use` to reuse the VCs proven valid by the
+          last nightly run; `produce` to start from an empty VC cache and save it for the
+          following runs (the nightly run)
+        type: string
+        default: 'off'
     outputs:
       stainless-sha:
         description: The Stainless commit that was tested
@@ -37,6 +44,8 @@ on:
         value: ${{ jobs.build.outputs.tree }}
 
 env:
+  # Relative to the workspace: actions/cache only restores a cache saved with the same path
+  VC_CACHE_DIR: .vc-cache
   JAVA_OPTS: >-
     -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
     -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
@@ -94,11 +103,14 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install sbt
       run: |
         wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
     - name: Build and Package
       # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
       run: sbt -batch sbtVersion Universal/stage test:compile it:compile
@@ -122,7 +134,7 @@ jobs:
   # run in the last shard.
   tests:
     needs: build
-    name: tests (shard ${{ matrix.shard }} of 2)
+    name: shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     # A shard takes about 12 minutes. Without this limit, a test that hangs
     # keeps a runner busy until GitHub cancels the job, after 6 hours.
@@ -147,17 +159,65 @@ jobs:
       with:
         distribution: temurin
         java-version: 25
-        cache: sbt
     - name: Install solvers
       uses: ./.github/actions/install-solvers
     - name: Install sbt
       run: |
         wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      # The build job saved them under the same build files, so this finds them and runs nothing
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
+        save: 'false'
     - name: Put Stainless on the PATH
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+    - name: Restore the VC cache of the last nightly run
+      if: inputs.vc-cache == 'use'
+      id: vc-cache
+      continue-on-error: true
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ env.VC_CACHE_DIR }}
+        # Never saved: the prefix in restore-keys finds the most recent cache
+        key: vccache-tests-none
+        restore-keys: vccache-tests-
+    - name: Prepare the VC cache
+      id: vc-cache-opt
+      if: inputs.vc-cache != 'off'
+      env:
+        MODE: ${{ inputs.vc-cache }}
+        RESTORED: ${{ steps.vc-cache.outputs.cache-matched-key }}
+      run: |
+        # The nightly run starts from an empty cache, so that it verifies every VC with the solvers
+        if [ "$MODE" = produce ]; then rm -rf "$VC_CACHE_DIR"; fi
+        mkdir -p "$VC_CACHE_DIR"
+        file="$VC_CACHE_DIR/vccachehash.bin"
+        before=$(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 ))
+        echo "before=$before" >> "$GITHUB_OUTPUT"
+        echo "opt=-Dvc-cache-dir=$PWD/$VC_CACHE_DIR" >> "$GITHUB_OUTPUT"
+        if [ "$MODE" = use ]; then
+          echo "VC cache: $before VCs from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 it:test ${{ matrix.then }}
+      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} it:test ${{ matrix.then }}
+    - name: VC cache statistics
+      if: ${{ !cancelled() && inputs.vc-cache != 'off' }}
+      env:
+        BEFORE: ${{ steps.vc-cache-opt.outputs.before }}
+      run: |
+        file="$VC_CACHE_DIR/vccachehash.bin"
+        after=$(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 ))
+        echo "VC cache: $after VCs after the tests, $(( after - BEFORE )) added by this run" | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Upload the VC cache of the shard
+      if: ${{ !cancelled() && inputs.vc-cache == 'produce' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: vc-cache-tests-shard-${{ matrix.shard }}
+        path: ${{ env.VC_CACHE_DIR }}/vccachehash.bin
+        retention-days: 3
+        if-no-files-found: warn
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
       if: ${{ !cancelled() }}
@@ -181,3 +241,34 @@ jobs:
         name: stainless-test-reports-${{ strategy.job-index }}
         path: '**/target/**/TEST-*.xml'
         if-no-files-found: ignore
+
+  # Merges the VC caches of the shards and saves them for the following runs. The VCs are saved
+  # even when some tests fail: only the VCs proven valid are in the cache.
+  vc-cache:
+    name: Save the VC cache
+    needs: tests
+    if: ${{ !cancelled() && inputs.vc-cache == 'produce' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Checkout the merge script
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.stainless-repository || github.repository }}
+        ref: ${{ inputs.stainless-ref }}
+        sparse-checkout: scripts/merge-vc-cache.py
+        sparse-checkout-cone-mode: false
+    - name: Download the VC caches of the shards
+      uses: actions/download-artifact@v7
+      with:
+        pattern: vc-cache-tests-shard-*
+        path: ${{ runner.temp }}/shards
+    - name: Merge them
+      run: |
+        python3 scripts/merge-vc-cache.py "$VC_CACHE_DIR/vccachehash.bin" "$RUNNER_TEMP"/shards/*/vccachehash.bin |
+          tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Save the VC cache
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ env.VC_CACHE_DIR }}
+        key: vccache-tests-${{ github.run_id }}-${{ github.run_attempt }}

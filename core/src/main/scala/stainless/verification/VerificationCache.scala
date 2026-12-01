@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 
 import java.io.File
 import java.io.InputStream
@@ -58,7 +60,16 @@ trait VerificationCache extends VerificationChecker { self =>
 
   private val binaryCacheFlag = context.options.findOptionOrDefault(utils.Caches.optBinaryCache)
 
-  override def checkVC(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) = {
+  override def checkVC(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) =
+    // A precondition satisfiability check is valid when its condition is *not* valid (see
+    // VerificationChecker.checkVC), yet it is built with `satisfiability = false`, so its key would be
+    // that of the validity check of the same condition, whose result is the opposite: with
+    // --sat-precond, the satisfiable precondition of `def f(x: BigInt) = x / 0` made the division by
+    // zero valid. These checks are therefore never cached.
+    if (vc.kind == VCKind.SATPrecondCheck) super.checkVC(vc, origVC, sf)
+    else checkVCWithCache(vc, origVC, sf)
+
+  private def checkVCWithCache(vc: VC, origVC: VC, sf: SolverFactory { val program: self.program.type }) = {
     reporter.debug(s" - Checking cache: '${vc.kind}' VC for ${vc.fid} @${vc.getPos}...")(using DebugSectionVerification)
 
     // NOTE This algorithm is not 100% perfect: it is possible that two equivalent VCs in
@@ -144,7 +155,7 @@ object VerificationCache {
   import serializer.{given, _}
 
   /** The statuses that the cache of inconclusive VCs records, with their code in its file. */
-  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = Map(
+  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = OrderedMap(
     1.toByte -> VCStatus.Unknown,
     2.toByte -> VCStatus.Timeout,
     3.toByte -> VCStatus.ResourceLimit,
@@ -255,7 +266,7 @@ object VerificationCache {
     }
 
     // Implementation details
-    private val underlying = TrieMap[CacheKey, Byte]() // Thread safe
+    private val underlying = TrieMap[CacheKey, Byte]() // scalafix:ok NoHashCollections; lookups only (thread safe)
     private val noStatus: Byte = 0
 
     // output stream used to save verified VCs
@@ -272,12 +283,12 @@ object VerificationCache {
    */
   private object CacheLoader {
 
-    private val db = scala.collection.mutable.Map[File, Cache]()
+    private val db = MutableOrderedMap[File, Cache]()
 
     /** The run (its context) that last emptied each cache: a cache is emptied once per run, as
       * several checkers of a run load it, and a process can do several runs (`--watch`, tests).
       */
-    private val resetBy = scala.collection.mutable.Map[File, java.lang.ref.WeakReference[inox.Context]]()
+    private val resetBy = MutableOrderedMap[File, java.lang.ref.WeakReference[inox.Context]]()
 
     /**
      * Opens an ObjectInputStream and catches corruption errors

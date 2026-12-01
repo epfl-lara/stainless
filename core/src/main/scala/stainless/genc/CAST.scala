@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import ir.Operators._
 import ir.PrimitiveTypes._
 import ir.Literals._
@@ -29,7 +31,7 @@ object CAST { // C Abstract Syntax Tree
   sealed abstract class Tree {
     override def toString = {
       val sb = new StringBuffer()
-      new CPrinter("stainless.h", true, Set(), Seq(), sb).print(this)
+      new CPrinter("stainless.h", true, OrderedSet(), Seq(), sb).print(this)
       sb.toString
     }
 

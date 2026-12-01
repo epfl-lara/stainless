@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import CAST._
 import CPrinterHelpers._
 import ir.PrimitiveTypes._
@@ -443,7 +445,7 @@ class CPrinter(
 
 
   /** Hardcoded list of required include files from C standard library **/
-  private lazy val includes_ = Set("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h") map Include.apply
+  private lazy val includes_ = OrderedSet("assert.h", "stdbool.h", "stdint.h", "stddef.h", "string.h") map Include.apply
 
   private def buildIncludes(includes: Set[Include]): Seq[String] =
     (includes_ ++ includes).toSeq.sortBy(_.file).map(i => s"#include <${i.file}>") ++
