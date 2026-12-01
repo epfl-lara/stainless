@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 trait TransformerWithType extends TreeTransformer {
   val s: Trees
   val t: Trees
@@ -442,7 +444,7 @@ trait TransformerWithType extends TreeTransformer {
 
     case s.LargeArray(elems, dflt, size, base) =>
       t.LargeArray(
-        elems.view.mapValues (transform(_, base)).toMap,
+        elems.view.mapValues (transform(_, base)).toOrderedMap,
         transform(dflt, base),
         transform(size, s.Int32Type()),
         transform(base)
@@ -479,7 +481,7 @@ trait TransformerWithType extends TreeTransformer {
       ).copiedFrom(expr)
 
     case s.ApplyLetRec(id, tparams, tpe, tps, args) =>
-      val s.FunctionType(from, _) = s.typeOps.instantiateType(tpe.getType, (tparams zip tps).toMap): @unchecked
+      val s.FunctionType(from, _) = s.typeOps.instantiateType(tpe.getType, (tparams zip tps).toOrderedMap): @unchecked
       t.ApplyLetRec(
         transform(id),
         tparams map (tp => transform(tp).asInstanceOf[t.TypeParameter]),

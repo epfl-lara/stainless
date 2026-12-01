@@ -3,6 +3,8 @@
 package stainless
 package utils
 
+import inox.collections.*
+
 import scala.quoted._
 
 import inox.utils._
@@ -24,7 +26,7 @@ def stainlessClassSerializerMacroImpl[T](stainlessSerializer: Expr[StainlessSeri
   // For instance, if we see the type `inox.ast.Expressions.Assume`,
   // we replace it with `StainlessSerializer.this.trees.Assume`.
   // (see docstring of classSerializerMacroWorkhorse for an actual example)
-  val prefixesToSubst = Set(
+  val prefixesToSubst = OrderedSet(
     This(TypeTree.of[inox.ast.Trees].tpe.typeSymbol).tpe,
     This(TypeTree.of[inox.ast.Expressions].tpe.typeSymbol).tpe,
     This(TypeTree.of[inox.ast.Types].tpe.typeSymbol).tpe,

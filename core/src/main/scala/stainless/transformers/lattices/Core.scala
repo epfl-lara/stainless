@@ -2,6 +2,9 @@ package stainless
 package transformers
 package lattices
 
+import inox.collections.*
+
+
 import inox.solvers
 import inox.utils.LruCache
 
@@ -16,15 +19,15 @@ trait Core extends Definitions { ocbsl =>
 
   private val codemapThreshold = 150000
 
-  private val sig2codeMap = mutable.Map.empty[Signature, Code]
-  private val code2sigMap = mutable.Map.empty[Code, Signature]
-  private val codeTpeMap = mutable.Map.empty[Code, Type]
+  private val sig2codeMap = MutableOrderedMap.empty[Signature, Code]
+  private val code2sigMap = MutableOrderedMap.empty[Code, Signature]
+  private val codeTpeMap = MutableOrderedMap.empty[Code, Type]
 
-  private val fnBodyMap = mutable.Map.empty[Identifier, CodeRes]
+  private val fnBodyMap = MutableOrderedMap.empty[Identifier, CodeRes]
 
   private var varIdCounter: Int = 0
-  private val varId2Var = mutable.Map.empty[VarId, Variable]
-  private val var2VarId = mutable.Map.empty[Variable, VarId]
+  private val varId2Var = MutableOrderedMap.empty[VarId, Variable]
+  private val var2VarId = MutableOrderedMap.empty[Variable, VarId]
 
   private val codePurityInst = new CodePurity
 
@@ -42,11 +45,11 @@ trait Core extends Definitions { ocbsl =>
   final val two: Code = codeOfIntLit(2, IntegerType())
 
   private val plugCacheThreshold = 10000
-  private val pluggedMap = mutable.Map.empty[(CodeRes, Ctxs, Env), (Occurrences, Code)]
-  private val unplugMap = mutable.Map.empty[(Code, Env), Map[Ctxs, (CodeRes, Occurrences)]]
+  private val pluggedMap = MutableOrderedMap.empty[(CodeRes, Ctxs, Env), (Occurrences, Code)]
+  private val unplugMap = MutableOrderedMap.empty[(Code, Env), Map[Ctxs, (CodeRes, Occurrences)]]
 
   private val negCodeCacheThreshold = 10000
-  private val negCodeCache = mutable.Map.empty[Code, Code]
+  private val negCodeCache = MutableOrderedMap.empty[Code, Code]
 
   // An lru and not a map cache because we do necessarily need the cached computation for the entire VC simplification process
   private val code2linCombLru = new inox.utils.LruCache[Code, LinComb](1000)
@@ -154,10 +157,10 @@ trait Core extends Definitions { ocbsl =>
 
     def apply(c: Code): Occurrence = c2u.getOrElse(c, Occurrence.Zero)
 
-    def +(c: Code, occ: Occurrence): Occurrences = this ++ Occurrences(Map(c -> occ))
+    def +(c: Code, occ: Occurrence): Occurrences = this ++ Occurrences(OrderedMap(c -> occ))
 
     def ++(that: Occurrences): Occurrences = Occurrences((c2u.keySet ++ that.c2u.keySet)
-      .map(c => c -> (this (c) ++ that(c))).toMap)
+      .map(c => c -> (this (c) ++ that(c))).toOrderedMap)
 
     def setTo(c: Code, o: Occurrence): Occurrences = Occurrences(c2u + (c -> o))
 
@@ -192,7 +195,7 @@ trait Core extends Definitions { ocbsl =>
       })
     }
 
-    def withRemovedBinding(bound: Code): Occurrences = withRemovedBindings(Set(bound))
+    def withRemovedBinding(bound: Code): Occurrences = withRemovedBindings(OrderedSet(bound))
 
     def withRemovedBindings(bound: Set[Code]): Occurrences = Occurrences(c2u.map {
       case (c, Occurrence.Once(inCtxs, nesting, kind)) =>
@@ -202,14 +205,14 @@ trait Core extends Definitions { ocbsl =>
   }
 
   object Occurrences {
-    def empty: Occurrences = Occurrences(Map.empty)
+    def empty: Occurrences = Occurrences(OrderedMap.empty)
 
     def of(c: Code)(using env: Env, ctxs: Ctxs): Occurrences = {
       assert(CodeRes.isTerminal(c))
       if (isLit(c)) Occurrences.empty
       else {
         val impures = ctxs.impureParts
-        Occurrences(Map(c -> Occurrence.Once(impures, env.nesting, OccurrenceKind.Expanded)))
+        Occurrences(OrderedMap(c -> Occurrence.Once(impures, env.nesting, OccurrenceKind.Expanded)))
       }
     }
   }
@@ -229,13 +232,13 @@ trait Core extends Definitions { ocbsl =>
   }
 
   object LetValSubst {
-    def empty: LetValSubst = LetValSubst(Map.empty)
+    def empty: LetValSubst = LetValSubst(OrderedMap.empty)
   }
 
   case class LinComb(terms: Map[Code, BigInt], cst: BigInt, tpe: Type) {
     def +(that: LinComb): LinComb = {
       assert(tpe == that.tpe)
-      val resTerms = (terms.keySet ++ that.terms.keySet).foldLeft(Map.empty[Code, BigInt]) {
+      val resTerms = (terms.keySet ++ that.terms.keySet).foldLeft(OrderedMap.empty[Code, BigInt]) {
         case (acc, c) => (terms.get(c), that.terms.get(c)) match {
           case (Some(l1), Some(l2)) =>
             val l = l1 + l2
@@ -249,10 +252,10 @@ trait Core extends Definitions { ocbsl =>
       LinComb(resTerms, cst + that.cst, tpe)
     }
     def -(that: LinComb): LinComb = this + -that
-    def unary_- : LinComb = LinComb(terms.view.mapValues(-_).toMap, -cst, tpe)
+    def unary_- : LinComb = LinComb(terms.view.mapValues(-_).toOrderedMap, -cst, tpe)
   }
   object LinComb {
-    def empty(tpe: Type): LinComb = LinComb(Map.empty, 0, tpe)
+    def empty(tpe: Type): LinComb = LinComb(OrderedMap.empty, 0, tpe)
   }
   //endregion
 
@@ -288,7 +291,7 @@ trait Core extends Definitions { ocbsl =>
     assert(
       ctxs.collect {
         case bd@Ctx.BoundDef(_) => bd
-      }.groupBy(_.terminal).forall(_._2.size == 1),
+      }.orderedGroupBy(_.terminal).forall(_._2.size == 1),
       "Multiple binding of same code")
 
     lazy val hc: Int = java.util.Objects.hash(ctxs)
@@ -299,13 +302,13 @@ trait Core extends Definitions { ocbsl =>
       case (acc, Ctx.Assumed(c)) => acc :+ c
       case (acc, _) => acc
     }
-    lazy val allCondsSet: Set[Code] = allConds.toSet
+    lazy val allCondsSet: Set[Code] = allConds.toOrderedSet
 
     lazy val bound: Seq[Code] = ctxs.collect {
       case Ctx.BoundDef(c) => c
     }
 
-    private val impurePartsCache = mutable.Map.empty[Env, Ctxs]
+    private val impurePartsCache = MutableOrderedMap.empty[Env, Ctxs]
 
     def impureParts(using env: Env): Ctxs = {
       if (env.forceBinding) return this
@@ -359,7 +362,7 @@ trait Core extends Definitions { ocbsl =>
       else Some((Ctxs(ctxs.init), ctxs.last))
     }
 
-    def withRemovedBinding(c: Code): Ctxs = withRemovedBindings(Set(c))
+    def withRemovedBinding(c: Code): Ctxs = withRemovedBindings(OrderedSet(c))
 
     def withRemovedBindings(cs: Set[Code]): Ctxs = {
       Ctxs(ctxs.filterNot {
@@ -521,7 +524,7 @@ trait Core extends Definitions { ocbsl =>
           }
         }
 
-        val inlined = inliner.transform(in, Map.empty, ())(using env, prev)
+        val inlined = inliner.transform(in, OrderedMap.empty, ())(using env, prev)
         assert(prev.isPrefixOf(inlined.ctxs))
         // Note: here, we "restart from the beginning", we discard the current `partialCr`
         val (u, c, minCr) = inlined.ctxs.plugged(prev, inlined.terminal)
@@ -578,7 +581,7 @@ trait Core extends Definitions { ocbsl =>
     }
   }
 
-  private val pluggedOccMap = mutable.Map.empty[(Env, Code), mutable.Map[Ctxs, (Occurrences, CodeRes)]]
+  private val pluggedOccMap = MutableOrderedMap.empty[(Env, Code), mutable.Map[Ctxs, (Occurrences, CodeRes)]]
 
   case class CodeRes(terminal: Code, ctxs: Ctxs) {
     assert(CodeRes.isTerminal(terminal), s"$terminal is not a terminal (but a ${code2sig(terminal)})")
@@ -596,20 +599,20 @@ trait Core extends Definitions { ocbsl =>
         // Note: we don't necessarily have minimizedCr.terminal == terminal due to lambda inlining
 
         locally {
-          val currEntry = unplugMap.getOrElse((c, env), Map.empty)
+          val currEntry = unplugMap.getOrElse((c, env), OrderedMap.empty)
           val newEntry = currEntry + (inCtxs -> (minimizedCr, u2))
           unplugMap += (c, env) -> newEntry
         }
 
         locally {
-          val currEntry = pluggedOccMap.getOrElseUpdate((env, c), mutable.Map.empty)
+          val currEntry = pluggedOccMap.getOrElseUpdate((env, c), MutableOrderedMap.empty)
           if (debug) {
             val u2WithoutMany = Occurrences(u2.c2u.filter(_._2.isOnce))
             val alreadyThere = currEntry.get(inCtxs)
             val got = alreadyThere.map { case (expected0, _) =>
               val expected = Occurrences(expected0.c2u.filter(_._2.isOnce))
-              val eq = u2WithoutMany.c2u.toSet.intersect(expected.c2u.toSet)
-              val diff = (u2WithoutMany.c2u.toSet ++ expected.c2u.toSet) -- eq
+              val eq = u2WithoutMany.c2u.toOrderedSet.intersect(expected.c2u.toOrderedSet)
+              val diff = (u2WithoutMany.c2u.toOrderedSet ++ expected.c2u.toOrderedSet) -- eq
               (expected, eq, diff)
             }
             assert(got.forall(_._1 == u2WithoutMany))
@@ -827,7 +830,7 @@ trait Core extends Definitions { ocbsl =>
       case FiniteArray(elems, base) => codeOfExprsBound(elems, tpe)(mkFiniteArray(_, base))
       case LargeArray(elems, default, size, base) =>
         if (elems.nonEmpty) throw UnsupportedOperationException("elems is not empty")
-        codeOfExprsBound(default, size, tpe)(mkLargeArray(Map.empty, _, _, base))
+        codeOfExprsBound(default, size, tpe)(mkLargeArray(OrderedMap.empty, _, _, base))
       case ArraySelect(array, index) => codeOfExprsBound(array, index, tpe)(mkArraySelect)
       case ArrayUpdated(array, index, v) => codeOfExprsBound(array, index, v, tpe)(mkArrayUpdated)
       case ArrayLength(array) => codeOfExprsBound(array, tpe)(mkArrayLength)
@@ -1047,7 +1050,7 @@ trait Core extends Definitions { ocbsl =>
     }
     val allBoundDisjs = ctxs.bound.reverse.collect(c => code2sig(c) match {
       case OrSig(children, _) => children -> codeOfDisjs(children)
-    }).toMap
+    }).toOrderedMap
     val unflattenedSimp = allBoundDisjs.foldLeft(simp) {
       case (simp, (subseq, disj)) => tryUnflatten(simp, subseq, disj)
     }
@@ -1805,7 +1808,7 @@ trait Core extends Definitions { ocbsl =>
         terms.foldLeft(LinComb.empty(tpe))(_ + toLinComb(_))
       case MinusSig(lhs, rhs) => toLinComb(lhs) - toLinComb(rhs)
       case Signature(Label.UMinus, Seq(c2)) => -toLinComb(c2)
-      case IntLikeLitSig(l) => LinComb(Map.empty, l, tpe)
+      case IntLikeLitSig(l) => LinComb(OrderedMap.empty, l, tpe)
       case Signature(Label.Times, terms) =>
         val (fcts, vars) = terms.partitionMap(t => code2sig(t) match {
           case IntLikeLitSig(l) => Left(l)
@@ -1813,8 +1816,8 @@ trait Core extends Definitions { ocbsl =>
         })
         val fct = fcts.foldLeft(BigInt(1))(_ * _)
         val varsCode = if (vars.size == 1) vars.head else codeOfSig(mkTimes(vars), tpe)
-        LinComb(Map(varsCode -> fct), 0, tpe)
-      case _ => LinComb(Map(c -> 1), 0, tpe)
+        LinComb(OrderedMap(varsCode -> fct), 0, tpe)
+      case _ => LinComb(OrderedMap(c -> 1), 0, tpe)
     }
   })
 
@@ -1927,15 +1930,15 @@ trait Core extends Definitions { ocbsl =>
   final class CodePurity extends CodeTryFolder[Unit, Purity] {
     override type Extra = Unit
 
-    private val visitingFns = mutable.Set.empty[Identifier]
-    private val purityCache = mutable.Map.empty[Identifier, Boolean]
-    private val fnBlockedBy = mutable.Map.empty[Identifier, Set[Identifier]] // K = fn blocked by fn in V
-    private val codeBlockedBy = mutable.Map.empty[Code, Set[Identifier]] // K = code blocked by fns in V
-    private val blocking = mutable.Map.empty[Identifier, (Set[Identifier], Set[Code])] // K = fn blocking fn and codes in V
-    private val alreadyVisiting = mutable.Set.empty[Code]
+    private val visitingFns = mutable.LinkedHashSet.empty[Identifier]
+    private val purityCache = MutableOrderedMap.empty[Identifier, Boolean]
+    private val fnBlockedBy = MutableOrderedMap.empty[Identifier, Set[Identifier]] // K = fn blocked by fn in V
+    private val codeBlockedBy = MutableOrderedMap.empty[Code, Set[Identifier]] // K = code blocked by fns in V
+    private val blocking = MutableOrderedMap.empty[Identifier, (Set[Identifier], Set[Code])] // K = fn blocking fn and codes in V
+    private val alreadyVisiting = mutable.LinkedHashSet.empty[Code]
 
     private val codePurityCacheThreshold = 10000
-    private val codePurityCache = mutable.Map.empty[(Env, Ctxs, Code), Boolean]
+    private val codePurityCache = MutableOrderedMap.empty[(Env, Ctxs, Code), Boolean]
 
     def codePurity(c: Code)(using env: Env, ctxs: Ctxs): Purity = {
       codePurityCache.get((env, ctxs, c)) match {
@@ -1951,7 +1954,7 @@ trait Core extends Definitions { ocbsl =>
       res
     }
 
-    def functionsPurity(): Map[Identifier, Boolean] = purityCache.toMap
+    def functionsPurity(): Map[Identifier, Boolean] = purityCache.toOrderedMap
 
     def setFunctionPurityCache(fnPurityCache: Map[Identifier, Boolean]): Unit =
       purityCache ++= fnPurityCache
@@ -2068,7 +2071,7 @@ trait Core extends Definitions { ocbsl =>
           case Delayed(blockers) =>
             codeBlockedBy += c -> blockers
             for (blocker <- blockers) {
-              val (blockedFns, blockedCodes) = blocking.getOrElse(blocker, (Set.empty, Set.empty))
+              val (blockedFns, blockedCodes) = blocking.getOrElse(blocker, (OrderedSet.empty, OrderedSet.empty))
               blocking += blocker -> (blockedFns, blockedCodes + c)
             }
         }
@@ -2083,13 +2086,13 @@ trait Core extends Definitions { ocbsl =>
           val (blockedFns, blockedCodes) = blocking.remove(fn).get
           for (blockedFn <- blockedFns) {
             assert(fnBlockedBy.contains(blockedFn))
-            assert(fnBlockedBy(blockedFn) == Set(fn))
+            assert(fnBlockedBy(blockedFn) == OrderedSet(fn))
             fnBlockedBy -= blockedFn
             purityCache += blockedFn -> isPure
           }
           for (blockedCode <- blockedCodes) {
             assert(codeBlockedBy.contains(blockedCode))
-            assert(codeBlockedBy(blockedCode) == Set(fn))
+            assert(codeBlockedBy(blockedCode) == OrderedSet(fn))
             codeBlockedBy -= blockedCode
           }
         }
@@ -2100,12 +2103,12 @@ trait Core extends Definitions { ocbsl =>
         // We add ourselves to the list of blocked peeps
         fnBlockedBy += fn -> blockers
         for (blocker <- blockers) {
-          val (blockedFns, blockedCodes) = blocking.getOrElse(blocker, (Set.empty, Set.empty))
+          val (blockedFns, blockedCodes) = blocking.getOrElse(blocker, (OrderedSet.empty, OrderedSet.empty))
           blocking += blocker -> (blockedFns + fn, blockedCodes)
         }
 
         // We update the blocked ones to point towards the ones blocking us, and not us! We are shifting the blame.
-        val (blockedFnsByThisFn, blockedCodeByThisCode) = blocking.remove(fn).getOrElse((Set.empty, Set.empty))
+        val (blockedFnsByThisFn, blockedCodeByThisCode) = blocking.remove(fn).getOrElse((OrderedSet.empty, OrderedSet.empty))
         for (blockedFn <- blockedFnsByThisFn) {
           assert(fnBlockedBy.contains(blockedFn))
           val upd = fnBlockedBy(blockedFn) - fn ++ blockers
@@ -2120,7 +2123,7 @@ trait Core extends Definitions { ocbsl =>
 
       if (visitingFns.contains(fn)) {
         if (!opts.assumeChecked) Impure
-        else Delayed(Set(fn))
+        else Delayed(OrderedSet(fn))
       } else {
         purityCache.get(fn) match {
           case Some(true) => Pure
@@ -2260,7 +2263,7 @@ trait Core extends Definitions { ocbsl =>
     override type Extra = Unit
 
     private val cacheThreshold = 10000
-    private val cache = mutable.Map.empty[(Env, Ctxs, Code), (Occurrences, CodeRes)]
+    private val cache = MutableOrderedMap.empty[(Env, Ctxs, Code), (Occurrences, CodeRes)]
 
     def clearCaches(): Unit = {
       if (cache.size > cacheThreshold) {
@@ -2322,7 +2325,7 @@ trait Core extends Definitions { ocbsl =>
       override def transformImpl(c: Code, repl: Map[Code, Code], extra: Unit)(using env: Env, ctxs: Ctxs): CodeRes = code2sig(c) match {
         case Signature(lab: Label.LambdaLike, Seq(body)) if !ctxs.isBoundDef(c) => // We do not modify bound lambdas
           val freshParams = lab.params.map(v => v -> freshened(v))
-          val freshParamsRepl = freshParams.map { case (old, nw) => codeOfVarId(old) -> codeOfVarId(nw) }.toMap
+          val freshParamsRepl = freshParams.map { case (old, nw) => codeOfVarId(old) -> codeOfVarId(nw) }.toOrderedMap
           val newLab = lab.replacedParams(freshParams.map(_._2))
           val newLam = codeOfSig(mkLambdaLike(newLab, body), codeTpe(c))
           val rec = super.transformImpl(newLam, repl ++ freshParamsRepl, ())
@@ -2336,7 +2339,7 @@ trait Core extends Definitions { ocbsl =>
 
     val bodyTpe = codeTpe(body)
     assert(argsSubst.forall { case (_, arg) => outerCtxs.isLitVarOrBoundDef(arg) })
-    val initRepl = argsSubst.map { case (param, arg) => codeOfVarId(param) -> arg }.toMap
+    val initRepl = argsSubst.map { case (param, arg) => codeOfVarId(param) -> arg }.toOrderedMap
     val inlined = impl.transform(body, initRepl, ())(using env, outerCtxs)
     assert(codeTpe(inlined.terminal) == bodyTpe)
     inlined
@@ -2351,14 +2354,14 @@ trait Core extends Definitions { ocbsl =>
 
   case class RevEnv(revLetDefs: Map[Code, VarId]) {
     def withLetBounds(vs: Seq[(VarId, Code)]): RevEnv =
-      RevEnv(revLetDefs ++ vs.map { case (v, c) => c -> v }.toMap)
+      RevEnv(revLetDefs ++ vs.map { case (v, c) => c -> v }.toOrderedMap)
 
     def withLetBounds(v: VarId, c: Code): RevEnv =
       RevEnv(revLetDefs + (c -> v))
   }
 
   object RevEnv {
-    def empty: RevEnv = RevEnv(Map.empty)
+    def empty: RevEnv = RevEnv(OrderedMap.empty)
   }
 
   object uncoder extends CodeUnfolder[RevRes] {
@@ -2368,7 +2371,7 @@ trait Core extends Definitions { ocbsl =>
       renv.revLetDefs.get(c) match {
         case Some(vIx) =>
           assert(ctxs.isLitVarOrBoundDef(c))
-          val rres = RevRes(varId2Var(vIx), Set(vIx))
+          val rres = RevRes(varId2Var(vIx), OrderedSet(vIx))
           return (rres, CodeRes(c, ctxs))
         case None => ()
       }
@@ -2417,9 +2420,9 @@ trait Core extends Definitions { ocbsl =>
 
     override def combinePasses(scrut: RevRes, cases: Seq[RevRes], renv: RevEnv): RevRes = sys.error("passes expression are explicitly handled")
 
-    override def unfoldVar(v: VarId, renv: RevEnv): RevRes = RevRes(varId2Var(v), Set(v))
+    override def unfoldVar(v: VarId, renv: RevEnv): RevRes = RevRes(varId2Var(v), OrderedSet(v))
 
-    override def unfoldLit[A](l: Literal[A], renv: RevEnv): RevRes = RevRes(l, Set.empty)
+    override def unfoldLit[A](l: Literal[A], renv: RevEnv): RevRes = RevRes(l, OrderedSet.empty)
 
     override def combineEnsuring(body: RevRes, pred: RevRes, renv: RevEnv): RevRes = {
       val predLam = pred.expr match {
@@ -2457,7 +2460,7 @@ trait Core extends Definitions { ocbsl =>
       RevRes(IfExpr(cond.expr, thn.expr, els.expr), cond.used ++ thn.used ++ els.used)
 
     override def combineOr(disjs: Seq[RevRes], renv: RevEnv): RevRes =
-      RevRes(Or(disjs.map(_.expr)), disjs.flatMap(_.used).toSet)
+      RevRes(Or(disjs.map(_.expr)), disjs.flatMap(_.used).toOrderedSet)
 
     override def combineCtorAlike(lab: Label, args: Seq[RevRes], renv: RevEnv): RevRes = {
       val eargs = args.map(_.expr)
@@ -2590,7 +2593,7 @@ trait Core extends Definitions { ocbsl =>
         case Label.FiniteArray(base) => FiniteArray(eargs, base)
         case Label.LargeArray(elemsIndices, base) =>
           val elems :+ default :+ size = eargs: @unchecked
-          LargeArray(elemsIndices.zip(elems).toMap, default, size, base)
+          LargeArray(elemsIndices.zip(elems).toOrderedMap, default, size, base)
         case Label.ArraySelect =>
           val Seq(arr, i) = eargs
           ArraySelect(arr, i)
@@ -2617,7 +2620,7 @@ trait Core extends Definitions { ocbsl =>
 
         case lab => sys.error(s"uncodeOf: what is this: $lab")
       }
-      RevRes(expr, args.flatMap(_.used).toSet)
+      RevRes(expr, args.flatMap(_.used).toOrderedSet)
     }
 
     /////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2635,7 +2638,7 @@ trait Core extends Definitions { ocbsl =>
               val disjRR = RevRes(not(disjRR0.expr), disjRR0.used)
               (accRR :+ disjRR, disjCr.ctxs.withNegatedCond(disjCr.terminal))
           }._1
-          val rr = RevRes(And(rrs.map(_.expr)), rrs.flatMap(_.used).toSet)
+          val rr = RevRes(And(rrs.map(_.expr)), rrs.flatMap(_.used).toOrderedSet)
           val cr = fstCr.derived(c).derived(codeOfSig(mkNot(c), BoolTy))
           (rr, cr)
 
@@ -2691,7 +2694,7 @@ trait Core extends Definitions { ocbsl =>
         .map { case (v, c) =>
           val vd = new ValDef(varId2Var(v))
           c -> vd
-        }.toMap
+        }.toOrderedMap
       val convertedPattern = convertPattern(cScrut, cse.pattern, scrutVds)
       UncodedCase(convertedPattern, rguard, rrhs, patConds :+ cse.guard)
     }
@@ -2711,7 +2714,7 @@ trait Core extends Definitions { ocbsl =>
           val newUsed = used ++ uncoded.guard.used ++ uncoded.rhs.used
           rec(rest, transformedCases :+ theCase, newUsed)(using ctxs.withCond(negCaseConds))
       }
-      rec(cases, Seq.empty, Set.empty)
+      rec(cases, Seq.empty, OrderedSet.empty)
     }
   }
 
@@ -2831,7 +2834,7 @@ trait Core extends Definitions { ocbsl =>
         else {
           val PatBdgsAndConds(_, oldBdgs, _) = addPatternBindingsAndConds(ctxs0.addBoundDef(oldScrut), oldScrut, matchCase.pattern)
           assert(oldBdgs.size == newBdgs.size)
-          repl0 ++ oldBdgs.zip(newBdgs).toMap
+          repl0 ++ oldBdgs.zip(newBdgs).toOrderedMap
         }
       }
 
@@ -3208,7 +3211,7 @@ trait Core extends Definitions { ocbsl =>
     }
 
     unplugged(c).map(_._1)
-      .getOrElse(tear.transform(c, Map.empty, ()))
+      .getOrElse(tear.transform(c, OrderedMap.empty, ()))
   }
 
   //endregion
@@ -3555,7 +3558,7 @@ trait Core extends Definitions { ocbsl =>
           val cons = getConstructor(id, adt.tps)
           val sort = cons.sort
           // All other constructors (excluding `id`) for the ADT
-          val alts = (sort.constructors.toSet - cons).map(_.id)
+          val alts = (sort.constructors.toOrderedSet - cons).map(_.id)
 
           if (alts.exists(alt => implied(codeIsCtor(alt)))) Some(false)
           else if (alts.forall(alt => implied(codeNotCtor(alt)))) Some(true)

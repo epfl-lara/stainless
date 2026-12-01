@@ -4,6 +4,9 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
+
 trait AssignmentRewrites extends HeapApproximationAnalyses {
   import s._
 
@@ -32,7 +35,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
   /** Binds to fresh variables the arguments, receivers and indices that the refreshes need to name. */
   def normalizeBody(body: Expr)(using symbols: Symbols): Expr = {
     object normalizer extends ConcreteOOSelfTreeTransformer {
-      private val introducedIds = scala.collection.mutable.Set.empty[Identifier]
+      private val introducedIds = scala.collection.mutable.LinkedHashSet.empty[Identifier]
 
       override def transform(e: Expr): Expr = {
         def needsArgumentBindings(call: Expr): Boolean = {
@@ -164,9 +167,9 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       /** The indices and keys read in `e` that may change while `e` runs. */
       private def changingIndices(e: Expr): Set[Expr] = exprOps.collect[Expr] {
-        case ArraySelect(_, index) if !symbols.isImmutableExpression(index) => Set(index)
-        case MutableMapApply(_, key) if !symbols.isImmutableExpression(key) => Set(key)
-        case _ => Set.empty
+        case ArraySelect(_, index) if !symbols.isImmutableExpression(index) => OrderedSet(index)
+        case MutableMapApply(_, key) if !symbols.isImmutableExpression(key) => OrderedSet(key)
+        case _ => OrderedSet.empty
       }(e)
 
       /** `body` under the bindings `bindings`, in order. */
@@ -259,13 +262,13 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
   /** The refreshes to run after each mutation, write back and call of `analysis`, keyed by the expression they follow. */
   def resolveRefreshes(analysis: HeapApproximationAnalysis)(using symbols: Symbols): Map[ExpressionID, Seq[Refresh]] = {
     def resolveDeclarations(functionAnalysis: HeapApproximationAnalysis): Map[Identifier, ValDef] = {
-      val params = functionAnalysis.graph.params.map(vd => vd.id -> vd).toMap
+      val params = functionAnalysis.graph.params.map(vd => vd.id -> vd).toOrderedMap
       val locals = functionAnalysis.graph.points.values
         .collect {
           case ProgramPoint(_, Let(vd, _, _), _) => vd.id -> vd
           case ProgramPoint(_, LetVar(vd, _, _), _) => vd.id -> vd
         }
-        .toMap
+        .toOrderedMap
 
       params ++ locals
     }
@@ -276,13 +279,13 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           case e @ WriteBack(_) =>
             exprOps.collect[Identifier] {
               case result @ CallResult() => exprOps.variablesOf(result).map(_.id)
-              case _ => Set.empty
+              case _ => OrderedSet.empty
             }(e.value)
 
           case _ =>
-            Set.empty[Identifier]
+            OrderedSet.empty[Identifier]
         })
-        .toSet
+        .toOrderedSet
 
     def resolveResultCalls(functionAnalysis: HeapApproximationAnalysis): Map[Identifier, ProgramPoint] =
       functionAnalysis.graph.points.values
@@ -290,7 +293,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           case ProgramPoint(_, Let(vd, call @ (_: FunctionInvocation | _: ApplyLetRec | _: Application), _), _) =>
             vd.id -> functionAnalysis.graph.points(ExpressionID(call))
         }
-        .toMap
+        .toOrderedMap
 
     def functionRefreshes(functionAnalysis: HeapApproximationAnalysis, capturedMutations: Map[Identifier, Set[Identifier]]): Seq[(ExpressionID, Seq[Refresh])] = {
       val declarations = resolveDeclarations(functionAnalysis)
@@ -310,7 +313,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         val bound = reachable.filter(target => !traversed(target.value))
 
         bound.targets.toSeq.flatMap { target =>
-          val dependencies = heap.resolveDependencies(HeapTargetSet(Set(target))).toSeq.filterNot(dependency => pendingResults(dependency.variable))
+          val dependencies = heap.resolveDependencies(HeapTargetSet(OrderedSet(target))).toSeq.filterNot(dependency => pendingResults(dependency.variable))
           val source = dependencies.find(_.values.exists(collections))
           val aliases = dependencies.filterNot { dependency =>
             source.exists(sourcePath => sourcePath == dependency || (sourcePath.accessors == dependency.accessors && sourcePath.targets.head == dependency.targets.head))
@@ -349,7 +352,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           throw AliasingRewriteException.ambiguousAlias(tree)
         }
 
-        val conditionsByPath = aliases.groupMapReduce(dependency => (dependency.variable, dependency.accessors))(_.condition)(_ ++ _)
+        val conditionsByPath = aliases.orderedGroupMapReduce(dependency => (dependency.variable, dependency.accessors))(_.condition)(_ ++ _)
         val refreshes = conditionsByPath.toSeq.map { case ((identifier, accessors), conditions) =>
           val holder = resolveVariable(tree, identifier)
 
@@ -364,7 +367,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         val path = VariablePath.of(receiver)
         val ownRefresh = Refresh(path.root, HeapAccessor.updated(path.root, path.accessors :+ accessor, value), BooleanLiteral(true).copiedFrom(tree))
 
-        ownRefresh +: aliasRefreshes(tree, heap, receiver, path, targets, Set.empty)
+        ownRefresh +: aliasRefreshes(tree, heap, receiver, path, targets, OrderedSet.empty)
       }
 
       def innerRefreshes(tree: Expr, heap: HeapPointApproximation, before: Option[HeapPointApproximation], path: VariablePath, excluded: Set[Identifier]): Seq[Refresh] = {
@@ -447,7 +450,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
         val before = resolveCallHeap(functionAnalysis.graph.points(ExpressionID(tree)))
 
-        captures.flatMap(vd => pathRefreshes(tree, heap, before, VariablePath(vd.toVariable, Seq.empty), Set.empty))
+        captures.flatMap(vd => pathRefreshes(tree, heap, before, VariablePath(vd.toVariable, Seq.empty), OrderedSet.empty))
       }
 
       def refreshesAt(point: ProgramPoint): Option[Seq[Refresh]] = (point.e, functionAnalysis.heapAt.get(point.id)) match {
@@ -465,14 +468,14 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
     val capturedMutations: Map[Identifier, Set[Identifier]] = analysis.functionAnalyses
       .collect { case function: LocalFunctionAnalysis => function.definition.fd.id -> function.resolveCapturedMutations }
-      .toMap
-      .withDefaultValue(Set.empty)
+      .toOrderedMap
+      .withDefaultValue(OrderedSet.empty)
 
     analysis.analyses
       .flatMap { functionAnalysis =>
         functionRefreshes(functionAnalysis, capturedMutations)
       }
-      .toMap
+      .toOrderedMap
   }
 
   /** The assertions that the indices of each update and call of `analysis` differ from those of the slots other variables hold. */
@@ -537,7 +540,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       functionAnalysis.graph.points.values.toSeq.flatMap(point => assertionsAt(point).map(point.id -> _))
     }
 
-    analysis.analyses.flatMap(assertionsOf).toMap
+    analysis.analyses.flatMap(assertionsOf).toOrderedMap
   }
 
   /** Rejects a lambda, other than a postcondition, that captures a variable assigned in `body` or promoted to a `var`.
@@ -559,13 +562,13 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     }
 
     val assigned = exprOps.collect[Identifier] {
-      case Assignment(v, _) => Set(v.id)
-      case _ => Set.empty
+      case Assignment(v, _) => OrderedSet(v.id)
+      case _ => OrderedSet.empty
     }(body)
 
     val postconditions = exprOps.collect[ExpressionID] {
-      case Ensuring(_, postcondition) => Set(ExpressionID(postcondition))
-      case _ => Set.empty
+      case Ensuring(_, postcondition) => OrderedSet(ExpressionID(postcondition))
+      case _ => OrderedSet.empty
     }(body)
 
     exprOps.preTraversal {
@@ -593,12 +596,12 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           subExpressions.map(_ -> bound)
       }
 
-      children.foldLeft(Map(ExpressionID(e) -> bound)) { case (boundAt, (child, childBound)) =>
+      children.foldLeft(OrderedMap(ExpressionID(e) -> bound)) { case (boundAt, (child, childBound)) =>
         boundAt ++ visit(child, childBound)
       }
     }
 
-    visit(body, Set.empty)
+    visit(body, OrderedSet.empty)
   }
 
   /** `body` with the refreshes and assertions inserted, and the refreshed variables promoted to `var`s. */
@@ -610,7 +613,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     promotions: Set[Identifier]
   )(using Symbols): Expr = {
     object transformer extends ConcreteOOSelfTreeTransformer {
-      private val declaredIds = scopes.values.flatten.toSet
+      private val declaredIds = scopes.values.flatten.toOrderedSet
 
       override def transform(e: Expr): Expr =
         distinctIndices
@@ -685,7 +688,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       /** Whether `e` mentions a variable of the body that is not in scope at `tree`. */
       private def isOutOfScope(tree: Expr, e: Expr): Boolean = {
-        val scope = scopes.getOrElse(ExpressionID(tree), Set.empty)
+        val scope = scopes.getOrElse(ExpressionID(tree), OrderedSet.empty)
 
         exprOps.variablesOf(e).exists(variable => declaredIds(variable.id) && !scope(variable.id))
       }
@@ -722,7 +725,7 @@ class AssignmentRewrite(override val s: Trees)(override val t: s.type)(using ove
       def rewrite(body: Expr, analysis: HeapApproximationAnalysis): Expr = {
         val refreshes = resolveRefreshes(analysis)
         val distinctIndices = resolveDistinctIndices(analysis)
-        val promotions = refreshes.values.flatten.map(_.holder.id).toSet
+        val promotions = refreshes.values.flatten.map(_.holder.id).toOrderedSet
         ensureLambdaCaptures(body, promotions)
 
         val scopes = resolveScopes(body)

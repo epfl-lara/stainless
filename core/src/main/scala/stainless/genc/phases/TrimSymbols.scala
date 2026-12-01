@@ -4,6 +4,8 @@ package stainless
 package genc
 package phases
 
+import scala.collection.mutable.LinkedHashSet
+
 import extraction.throwing.{trees => tt}
 
 import ExtraOps._
@@ -104,7 +106,7 @@ class Trimmer(override val s: tt.type, // to get `FunAbsOps` implicit class for 
 
   import symbols.given
 
-  val kept = MutableSet[Identifier]()
+  val kept = LinkedHashSet[Identifier]()
 
   private def register(cid: Identifier): Unit = {
     val cd = symbols.getClass(cid)
@@ -135,7 +137,7 @@ class Trimmer(override val s: tt.type, // to get `FunAbsOps` implicit class for 
   def transform(syms: s.Symbols): t.Symbols = {
     kept ++= syms.functions.values.filter(isRoot).map(_.id)
     syms.classes.values.filter(isRoot).foreach(cd => register(cd.id))
-    val visited = MutableSet[Identifier]()
+    val visited = LinkedHashSet[Identifier]()
     val newFunctions = collection.mutable.ArrayBuffer[t.FunDef]()
     val newClasses = collection.mutable.ArrayBuffer[t.ClassDef]()
 

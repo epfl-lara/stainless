@@ -22,7 +22,7 @@ class AtomicMarks[A] {
 
   private type UnusedType = Unit
   private val unusedValue = ()
-  private val underlying = scala.collection.concurrent.TrieMap[A, UnusedType]()
+  private val underlying = scala.collection.concurrent.TrieMap[A, UnusedType]()  // scalafix:ok NoHashCollections; lookups only
 
 }
 

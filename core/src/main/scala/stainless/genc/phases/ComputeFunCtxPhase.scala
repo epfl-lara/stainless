@@ -4,6 +4,9 @@ package stainless
 package genc
 package phases
 
+import inox.collections.*
+
+
 import extraction.throwing.trees._
 
 import scala.collection.mutable.{ Map => MutableMap }
@@ -26,7 +29,7 @@ class ComputeFunCtxPhase(using override val context: inox.Context) extends LeonP
 
   def run(syms: Symbols): FunCtxDB = {
 
-    val db = MutableMap[LocalFunDef, Seq[VarInfo]]()
+    val db = MutableOrderedMap[LocalFunDef, Seq[VarInfo]]()
 
     def toVarInfo(vd: ValDef) = VarInfo(vd, vd.tpe, vd.flags.contains(IsVar))
 
@@ -66,7 +69,7 @@ class ComputeFunCtxPhase(using override val context: inox.Context) extends LeonP
     // Process every top level function to register function contexts for their inner functions;
     for (fd <- syms.functions.values) rec(fd.fullBody, fd.params map toVarInfo)
 
-    db.toMap // Make it immutable
+    db.toOrderedMap // Make it immutable
   }
 
 }

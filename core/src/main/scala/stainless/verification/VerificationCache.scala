@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 
 import java.io.File
 import java.io.InputStream
@@ -153,7 +155,7 @@ object VerificationCache {
   import serializer.{given, _}
 
   /** The statuses that the cache of inconclusive VCs records, with their code in its file. */
-  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = Map(
+  private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = OrderedMap(
     1.toByte -> VCStatus.Unknown,
     2.toByte -> VCStatus.Timeout,
     3.toByte -> VCStatus.ResourceLimit,
@@ -264,7 +266,7 @@ object VerificationCache {
     }
 
     // Implementation details
-    private val underlying = TrieMap[CacheKey, Byte]() // Thread safe
+    private val underlying = TrieMap[CacheKey, Byte]() // scalafix:ok NoHashCollections; lookups only (thread safe)
     private val noStatus: Byte = 0
 
     // output stream used to save verified VCs
@@ -281,12 +283,12 @@ object VerificationCache {
    */
   private object CacheLoader {
 
-    private val db = scala.collection.mutable.Map[File, Cache]()
+    private val db = MutableOrderedMap[File, Cache]()
 
     /** The run (its context) that last emptied each cache: a cache is emptied once per run, as
       * several checkers of a run load it, and a process can do several runs (`--watch`, tests).
       */
-    private val resetBy = scala.collection.mutable.Map[File, java.lang.ref.WeakReference[inox.Context]]()
+    private val resetBy = MutableOrderedMap[File, java.lang.ref.WeakReference[inox.Context]]()
 
     /**
      * Opens an ObjectInputStream and catches corruption errors

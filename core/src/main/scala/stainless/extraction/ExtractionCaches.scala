@@ -3,6 +3,8 @@
 package stainless
 package extraction
 
+import inox.collections.*
+
 trait ExtractionCaches { self: ExtractionContext =>
 
   /** A super type for all cache keys.
@@ -22,7 +24,7 @@ trait ExtractionCaches { self: ExtractionContext =>
 
 
   private sealed class FunctionKey private(private val fd: s.FunDef) extends CacheKey {
-    override def dependencies = Set(fd.id)
+    override def dependencies = OrderedSet(fd.id)
 
     // We can't use the `FunDef` as a key directly here as its equality is
     // overridden to only consider the `id`, which is insufficient for our
@@ -51,7 +53,7 @@ trait ExtractionCaches { self: ExtractionContext =>
   }
 
   private sealed class SortKey private(private val sort: s.ADTSort) extends CacheKey {
-    override def dependencies = Set(sort.id)
+    override def dependencies = OrderedSet(sort.id)
 
     // We again can't use the `ADTSort` as a key for the same reasons as exposed
     // in the `FunctionKey` case.
@@ -96,7 +98,7 @@ trait ExtractionCaches { self: ExtractionContext =>
 
   /** A [[CacheKey]] that simply composes a sequence of sub-keys. */
   protected sealed class SeqKey(private val keys: Seq[CacheKey]) extends CacheKey {
-    override val dependencies = keys.flatMap(_.dependencies).toSet
+    override val dependencies = keys.flatMap(_.dependencies).toOrderedSet
 
     override def hashCode: Int = keys.hashCode
     override def equals(that: Any): Boolean = that match {
@@ -139,7 +141,7 @@ trait ExtractionCaches { self: ExtractionContext =>
     * Note that the value should not contain any definitions as they will
     * not register as dependencies of this key! */
   protected sealed class ValueKey[T](private val value: T) extends CacheKey {
-    override def dependencies = Set()
+    override def dependencies = OrderedSet()
 
     override def hashCode: Int = value.hashCode
     override def equals(that: Any): Boolean = that match {

@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+
 import scala.collection.mutable.{Map => MutableMap, ListBuffer => MutableList}
 
 trait TerminationChecker { self =>
@@ -75,7 +78,7 @@ trait TerminationChecker { self =>
   }
 
   object measureCache {
-    private val cache: MutableMap[FunDef, Expr] = MutableMap.empty
+    private val cache: MutableMap[FunDef, Expr] = MutableOrderedMap.empty
 
     def add(p: (FunDef, Expr)) = cache += p
     def get = cache

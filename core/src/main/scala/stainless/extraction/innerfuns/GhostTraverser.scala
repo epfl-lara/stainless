@@ -4,11 +4,14 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
+
 trait GhostTraverser extends transformers.GhostTraverser {
   val trees: Trees
   import trees._
 
-  private var localFuns = Map.empty[Identifier, LocalFunDef]
+  private var localFuns = OrderedMap.empty[Identifier, LocalFunDef]
 
   private def withLocalFuns[A](fds: Seq[LocalFunDef])(a: => A): A = {
     val prev = localFuns
@@ -20,8 +23,8 @@ trait GhostTraverser extends transformers.GhostTraverser {
 
   override def traverse(fd: FunDef): Unit = {
     val lfds = exprOps.collect[LocalFunDef] {
-      case LetRec(lfds, _) => lfds.toSet
-      case _ => Set.empty
+      case LetRec(lfds, _) => lfds.toOrderedSet
+      case _ => OrderedSet.empty
     } (fd.fullBody)
 
     withLocalFuns(lfds.toSeq) {

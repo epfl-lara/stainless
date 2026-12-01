@@ -5,6 +5,8 @@
 package stainless
 package genc
 
+import inox.collections.*
+
 import extraction._
 
 class LeonInlining(override val s: oo.Trees, override val t: oo.Trees)(using override val context: inox.Context)
@@ -86,7 +88,7 @@ class LeonInlining(override val s: oo.Trees, override val t: oo.Trees)(using ove
         // body doesn't contain other function invocations.
 
         if (args.forall(isValue)) {
-          transform(exprOps.replaceFromSymbols(tfd.params.zip(args).toMap, exprOps.freshenLocals(specced.letsAndBody)))
+          transform(exprOps.replaceFromSymbols(tfd.params.zip(args).toOrderedMap, exprOps.freshenLocals(specced.letsAndBody)))
         } else {
           // We need to keep the body as-is for `@synthetic` methods, such as
           // `copy` or implicit conversions for implicit classes, in order to

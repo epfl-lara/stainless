@@ -22,8 +22,8 @@
 
 /* ------------------------------- type aliases ----- */
 
-typedef void* State;
 typedef FILE* FileInputStream;
+typedef void* State;
 typedef FILE* FileOutputStream;
 
 

@@ -4,6 +4,8 @@ package stainless
 package extraction
 package innerfuns
 
+import inox.collections.*
+
 trait Definitions extends extraction.Trees { self: Trees =>
 
   case class LocalFunDef(
@@ -17,7 +19,7 @@ trait Definitions extends extraction.Trees { self: Trees =>
     def getType(using Symbols): Type = returnType.getType
 
     def freeVariables: Set[Variable] =
-      tparams.flatMap(tpd => typeOps.variablesOf(tpd.tp)).toSet ++
+      tparams.flatMap(tpd => typeOps.variablesOf(tpd.tp)).toOrderedSet ++
       params.foldRight(typeOps.variablesOf(returnType) ++ exprOps.variablesOf(fullBody)) {
         case (vd, vars) => vars - vd.toVariable ++ typeOps.variablesOf(vd.tpe)
       }

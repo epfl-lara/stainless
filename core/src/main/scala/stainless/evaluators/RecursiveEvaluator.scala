@@ -3,6 +3,9 @@
 package stainless
 package evaluators
 
+import inox.collections.*
+
+
 abstract class RecursiveEvaluator(override val program: Program,
                                   override val context: inox.Context)
                                  (using override protected val semantics: program.Semantics)
@@ -36,7 +39,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         case Some(l: Lambda) if l.params.size == call.args.size =>
           e(l.body)(using rctx.withNewVars(l.paramSubst(call.args.map(e))), gctx)
         case _ =>
-          onChooseInvocation(exprOps.replaceFromSymbols(exprOps.variablesOf(c).map(v => v -> e(v)).toMap, c).asInstanceOf[Choose], rctx.interpretations)
+          onChooseInvocation(exprOps.replaceFromSymbols(exprOps.variablesOf(c).map(v => v -> e(v)).toOrderedMap, c).asInstanceOf[Choose], rctx.interpretations)
       }
 
     case Require(pred, body) =>
@@ -152,7 +155,7 @@ abstract class RecursiveEvaluator(override val program: Program,
                            (using rctx: RC, gctx: GC): Option[Map[ValDef, Expr]] = {
 
     def obind(ob: Option[ValDef], e: Expr): Map[ValDef, Expr] = {
-      Map.empty[ValDef, Expr] ++ ob.map(_ -> e)
+      OrderedMap.empty[ValDef, Expr] ++ ob.map(_ -> e)
     }
 
     def matchesPattern(pat: Pattern, expr: Expr): Option[Map[ValDef, Expr]] = (pat, expr) match {

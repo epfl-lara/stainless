@@ -2,6 +2,9 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
+
 // This phases collect all constructs for which we should warn about
 // These are then displayed in the final extraction summary report
 class ConstructsUsage(override val s: Trees)(override val t: s.type)(using override val context: inox.Context)
@@ -48,10 +51,10 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
     private val isLib = syms.lookupClass(outermostId).map(_.flags)
       .getOrElse(syms.functions(outermostId).flags)
       .contains(Library)
-    private var freeFnsUsage = Map.empty[UsedConstruct, Set[FreeFunction]]
-    private var classesUsage = Map.empty[UsedConstruct, Set[Identifier]]
-    private var methodsOrInnerUsage = Map.empty[(UsedConstruct, Identifier), Set[MethodOrInner]]
-    private var fieldsUsage = Map.empty[(UsedConstruct, Identifier), Set[Identifier]]
+    private var freeFnsUsage = OrderedMap.empty[UsedConstruct, Set[FreeFunction]]
+    private var classesUsage = OrderedMap.empty[UsedConstruct, Set[Identifier]]
+    private var methodsOrInnerUsage = OrderedMap.empty[(UsedConstruct, Identifier), Set[MethodOrInner]]
+    private var fieldsUsage = OrderedMap.empty[(UsedConstruct, Identifier), Set[Identifier]]
 
     enum Env {
       case OuterFreeFun // Outermost function i.e. `outermostId`
@@ -102,20 +105,20 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
 
     def buildSummary: SummaryData = {
       def buildForConstruct(c: UsedConstruct): SummaryData = {
-        val freeFns = freeFnsUsage.getOrElse(c, Set.empty)
+        val freeFns = freeFnsUsage.getOrElse(c, OrderedSet.empty)
         // All classes ids for which there is at least one field, method or definition itself that uses `c`
-        val allClassesIds = classesUsage.getOrElse(c, Set.empty) ++
+        val allClassesIds = classesUsage.getOrElse(c, OrderedSet.empty) ++
           methodsOrInnerUsage.keySet.filter(_._1 == c).map(_._2) ++
           fieldsUsage.keySet.filter(_._1 == c).map(_._2)
         if (freeFns.isEmpty && allClassesIds.isEmpty) SummaryData()
         else {
           val classes = allClassesIds.map { clsId =>
-            val clsDeclAffected = classesUsage.getOrElse(c, Set.empty)(clsId)
-            val methods = methodsOrInnerUsage.getOrElse((c, clsId), Set.empty)
-            val fields = fieldsUsage.getOrElse((c, clsId), Set.empty)
+            val clsDeclAffected = classesUsage.getOrElse(c, OrderedSet.empty)(clsId)
+            val methods = methodsOrInnerUsage.getOrElse((c, clsId), OrderedSet.empty)
+            val fields = fieldsUsage.getOrElse((c, clsId), OrderedSet.empty)
             Class(clsId, clsDeclAffected, methods, fields)
           }
-          val usage = Map(c -> ConstructsOccurrences(freeFns, classes))
+          val usage = OrderedMap(c -> ConstructsOccurrences(freeFns, classes))
           if (isLib) SummaryData(libUsage = usage)
           else SummaryData(userUsage = usage)
         }
@@ -208,25 +211,25 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
     def addUsedConstruct(c: UsedConstruct, env: Env): Unit = {
       env match {
         case Env.OuterFreeFun =>
-          val curr = freeFnsUsage.getOrElse(c, Set.empty)
+          val curr = freeFnsUsage.getOrElse(c, OrderedSet.empty)
           freeFnsUsage += c -> (curr + FreeFunction.Outer(outermostId))
         case Env.InnerFreeFun(lfd) =>
-          val curr = freeFnsUsage.getOrElse(c, Set.empty)
+          val curr = freeFnsUsage.getOrElse(c, OrderedSet.empty)
           freeFnsUsage += c -> (curr + FreeFunction.Inner(lfd.id, outermostId))
         case Env.Method(m, cls) =>
-          val curr = methodsOrInnerUsage.getOrElse((c, cls), Set.empty)
+          val curr = methodsOrInnerUsage.getOrElse((c, cls), OrderedSet.empty)
           methodsOrInnerUsage += (c, cls) -> (curr + MethodOrInner.Method(m.id))
         case Env.InnerOfMethod(lfd, method, cls) =>
-          val curr = methodsOrInnerUsage.getOrElse((c, cls), Set.empty)
+          val curr = methodsOrInnerUsage.getOrElse((c, cls), OrderedSet.empty)
           methodsOrInnerUsage += (c, cls) -> (curr + MethodOrInner.Inner(lfd.id, method))
         case Env.OuterClass =>
-          val curr = classesUsage.getOrElse(c, Set.empty)
+          val curr = classesUsage.getOrElse(c, OrderedSet.empty)
           classesUsage += c -> (curr + outermostId)
         case Env.InnerClass(id) =>
-          val curr = classesUsage.getOrElse(c, Set.empty)
+          val curr = classesUsage.getOrElse(c, OrderedSet.empty)
           classesUsage += c -> (curr + id)
         case Env.Field(id, cls) =>
-          val curr = fieldsUsage.getOrElse((c, cls), Set.empty)
+          val curr = fieldsUsage.getOrElse((c, cls), OrderedSet.empty)
           fieldsUsage += (c, cls) -> (curr + id)
       }
     }
@@ -260,12 +263,12 @@ object ConstructsUsage extends ExtractionPipelineCreator {
     def isAffected: Boolean = freeFns.nonEmpty || classes.exists(_.isAffected)
 
     def ++(other: ConstructsOccurrences): ConstructsOccurrences = {
-      val thisClasses = classes.map(c => c.id -> c).toMap
-      val otherClasses = other.classes.map(c => c.id -> c).toMap
+      val thisClasses = classes.map(c => c.id -> c).toOrderedMap
+      val otherClasses = other.classes.map(c => c.id -> c).toOrderedMap
       val combinedClasses = merge(thisClasses, otherClasses) { (c1, c2) =>
         assert(c1.id == c2.id)
         Class(c1.id, c1.clsDeclAffected || c2.clsDeclAffected, c1.methods ++ c2.methods, c1.fields ++ c2.fields)
-      }.values.toSet
+      }.values.toOrderedSet
       ConstructsOccurrences(freeFns ++ other.freeFns, combinedClasses)
     }
   }
@@ -289,8 +292,8 @@ object ConstructsUsage extends ExtractionPipelineCreator {
     case Inner(id: Identifier, outerMethod: Identifier)
   }
 
-  case class SummaryData(userUsage: Map[UsedConstruct, ConstructsOccurrences] = Map.empty,
-                         libUsage: Map[UsedConstruct, ConstructsOccurrences] = Map.empty) {
+  case class SummaryData(userUsage: Map[UsedConstruct, ConstructsOccurrences] = OrderedMap.empty,
+                         libUsage: Map[UsedConstruct, ConstructsOccurrences] = OrderedMap.empty) {
     // If an occurrence is not affected, then it should not be present in the map
     assert(userUsage.values.forall(_.isAffected))
     assert(libUsage.values.forall(_.isAffected))
@@ -302,7 +305,7 @@ object ConstructsUsage extends ExtractionPipelineCreator {
   }
 
   private def merge[K, V](m1: Map[K, V], m2: Map[K, V])(f: (V, V) => V): Map[K, V] = {
-    (m1.keySet ++ m2.keySet).foldLeft(Map.empty[K, V]) {
+    (m1.keySet ++ m2.keySet).foldLeft(OrderedMap.empty[K, V]) {
       case (acc, k) => acc + (k -> ((m1.get(k), m2.get(k)) match {
         case (Some(v1), Some(v2)) => f(v1, v2)
         case (Some(v1), None) => v1

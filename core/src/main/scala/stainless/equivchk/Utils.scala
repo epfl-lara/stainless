@@ -1,10 +1,12 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
+
 import stainless.extraction.trace.Trees
 import stainless.{FreshIdentifier, Identifier}
 
-import scala.collection.immutable.SeqMap
 
 trait Utils {
   val trees: Trees
@@ -52,9 +54,9 @@ trait Utils {
     val newParamVars = candidate.params.map { param => param.toVariable }
     val fi = FunctionInvocation(model.id, newParamTps, newParamVars)
 
-    val specsSubst = (model.params.map(_.id) zip newParamVars).toMap ++ (model.params.map(_.id) zip newParamVars).toMap
+    val specsSubst = (model.params.map(_.id) zip newParamVars).toOrderedMap ++ (model.params.map(_.id) zip newParamVars).toOrderedMap
 
-    val specsTsubst = ((model.tparams zip fi.tps) ++ (model.tparams zip fi.tps)).map { case (tparam, targ) => tparam.tp.id -> targ }.toMap
+    val specsTsubst = ((model.tparams zip fi.tps) ++ (model.tparams zip fi.tps)).map { case (tparam, targ) => tparam.tp.id -> targ }.toOrderedMap
     val specsSpecializer = new Specializer(candidate, candidate.id, specsTsubst, specsSubst, replacement)
 
     val measures = BodyWithSpecs(candidate.fullBody).specs.filter(s =>
@@ -91,15 +93,15 @@ trait Utils {
     val fi = FunctionInvocation(model.id, newParamTps, newParamVars)
 
     val tpairs = model.tparams zip fi.tps
-    val tsubst = tpairs.map { case (tparam, targ) => tparam.tp.id -> targ }.toMap
-    val subst = (model.params.map(_.id) zip fi.args).toMap
+    val tsubst = tpairs.map { case (tparam, targ) => tparam.tp.id -> targ }.toOrderedMap
+    val subst = (model.params.map(_.id) zip fi.args).toOrderedMap
     val specializer = new Specializer(model, indPattern.id, tsubst, subst, replacement)
 
     val fullBodySpecialized = specializer.transform(exprOps.withoutSpecs(model.fullBody).get)
 
-    val specsSubst = (lemma.params.map(_.id) zip newParamVars).toMap ++ (model.params.map(_.id) zip newParamVars).toMap
-    val specsTsubst = ((lemma.tparams zip fi.tps) ++ (model.tparams zip fi.tps)).map { case (tparam, targ) => tparam.tp.id -> targ }.toMap
-    val specsSpecializer = new Specializer(indPattern, indPattern.id, specsTsubst, specsSubst, Map())
+    val specsSubst = (lemma.params.map(_.id) zip newParamVars).toOrderedMap ++ (model.params.map(_.id) zip newParamVars).toOrderedMap
+    val specsTsubst = ((lemma.tparams zip fi.tps) ++ (model.tparams zip fi.tps)).map { case (tparam, targ) => tparam.tp.id -> targ }.toOrderedMap
+    val specsSpecializer = new Specializer(indPattern, indPattern.id, specsTsubst, specsSubst, OrderedMap())
 
     val specs = BodyWithSpecs(model.fullBody).specs ++ BodyWithSpecs(lemma.fullBody).specs.filterNot(_.kind == MeasureKind)
     val pre = specs.filterNot(_.kind == PostconditionKind).map(spec => spec match {
@@ -121,8 +123,8 @@ trait Utils {
     (postLemma, postOrig) match {
       case (Some(Lambda(Seq(res1), cond1)), Some(Lambda(Seq(res2), cond2))) =>
         val res = ValDef.fresh("res", indPattern.returnType)
-        val freshCond1 = exprOps.replaceFromSymbols(Map(res1 -> res.toVariable), cond1)
-        val freshCond2 = exprOps.replaceFromSymbols(Map(res2 -> res.toVariable), cond2)
+        val freshCond1 = exprOps.replaceFromSymbols(OrderedMap(res1 -> res.toVariable), cond1)
+        val freshCond2 = exprOps.replaceFromSymbols(OrderedMap(res2 -> res.toVariable), cond2)
 
         val cond = andJoin(Seq(freshCond1, freshCond2))
         val post = Postcondition(Lambda(Seq(res), cond))
@@ -139,8 +141,8 @@ trait Utils {
   case class ElimTraceInduct(updatedFd: FunDef, helper: Option[FunDef])
 
   def elimTraceInduct(symbols: Symbols, fds: Seq[FunDef]): Map[Identifier, ElimTraceInduct] =
-  // SeqMap to have deterministic traversal
-    SeqMap.from(fds.flatMap(fd => elimTraceInduct(symbols, fd).map(res => fd.id -> res)))
+  // an OrderedMap, to have deterministic traversal
+    OrderedMap.from(fds.flatMap(fd => elimTraceInduct(symbols, fd).map(res => fd.id -> res)))
 
   def elimTraceInduct(symbols: Symbols, fd: FunDef): Option[ElimTraceInduct] = {
     def findModel(funNames: Seq[Expr]): Option[FunctionInvocation] = {
@@ -152,7 +154,7 @@ trait Utils {
             case _ if funInv.isDefined => // do nothing
             case fi@FunctionInvocation(tfd, tps, args) if fi.id != fd.id && symbols.isRecursive(tfd) && (funNames.contains(StringLiteral(tfd.name)) || funNames.contains(StringLiteral(""))) =>
               val paramVars = fd.params.map(_.toVariable)
-              val argCheck = args.forall(paramVars.contains) && args.toSet.size == args.size
+              val argCheck = args.forall(paramVars.contains) && args.toOrderedSet.size == args.size
               if (argCheck) funInv = Some(fi)
             case _ =>
           }(post)
@@ -167,11 +169,11 @@ trait Utils {
         findModel(funNames) match {
           case Some(finv) =>
             // make a helper lemma:
-            val helper = inductPattern(symbols, symbols.functions(finv.id), fd, "indProof", Map.empty).setPos(fd.getPos)
+            val helper = inductPattern(symbols, symbols.functions(finv.id), fd, "indProof", OrderedMap.empty).setPos(fd.getPos)
 
             // transform the main lemma
             val proof = FunctionInvocation(helper.id, finv.tps, fd.params.map(_.toVariable))
-            val returnType = typeOps.instantiateType(helper.returnType, (helper.typeArgs zip fd.typeArgs).toMap)
+            val returnType = typeOps.instantiateType(helper.returnType, (helper.typeArgs zip fd.typeArgs).toOrderedMap)
 
             val body = Let(ValDef.fresh("ind$proof", returnType), proof, exprOps.withoutSpecs(fd.fullBody).get)
             val withPre = exprOps.reconstructSpecs(BodyWithSpecs(fd.fullBody).specs, Some(body), fd.returnType)

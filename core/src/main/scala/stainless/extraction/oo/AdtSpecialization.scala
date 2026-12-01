@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 class AdtSpecialization(override val s: Trees, override val t: Trees)
                        (using override val context: inox.Context)
   extends CachingPhase
@@ -124,9 +126,9 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
   private def descendantKey(id: Identifier)(using symbols: s.Symbols): CacheKey =
     SetKey(
       (symbols.dependencies(id) + id)
-        .flatMap(id => Set(id) ++ symbols.lookupClass(id).toSeq.flatMap { cd =>
+        .flatMap(id => OrderedSet(id) ++ symbols.lookupClass(id).toSeq.flatMap { cd =>
           val rootCd = symbols.getClass(root(cd.id))
-          val classes = Set(rootCd.id) ++ rootCd.descendants.map(_.id)
+          val classes = OrderedSet(rootCd.id) ++ rootCd.descendants.map(_.id)
           classes ++ classes.flatMap(id => symbols.getClass(id).typeMembers)
         })
     )
@@ -182,7 +184,7 @@ class AdtSpecialization(override val s: Trees, override val t: Trees)
           sortTparams,
           constructors(cd.id).map { cid =>
             val consCd = context.symbols.getClass(cid)
-            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toMap
+            val tpMap = (consCd.tparams.map(tpd => context.transform(tpd).tp) zip sortTparams.map(_.tp)).toOrderedMap
             new t.ADTConstructor(
               constructorID(cid),
               cd.id,

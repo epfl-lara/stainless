@@ -3,6 +3,9 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
+
 import inox.utils.Position
 import io.circe.{Json, JsonObject}
 import stainless.equivchk.EquivalenceChecker._
@@ -68,7 +71,7 @@ class EquivalenceChecker(override val trees: Trees,
                         (using val context: inox.Context)
   extends Utils with stainless.utils.CtexRemapping { self =>
   import trees._
-  require(initWeights.keySet == allModels.toSet)
+  require(initWeights.keySet == allModels.toOrderedSet)
 
   //region Examination and rounds ADTs
 
@@ -138,8 +141,8 @@ class EquivalenceChecker(override val trees: Trees,
   }
 
   def getCurrentResults(): Results = {
-    val equiv = clusters.map { case (model, clst) => model -> clst.toSet }.toMap
-    Results(equiv, valid.toMap, unequivalent.toMap, unsafe.toMap, unknownsEquivalence.toMap, unknownsSafety.toMap, signatureMismatch.toSet, models.toMap)
+    val equiv = clusters.map { case (model, clst) => model -> clst.toOrderedSet }.toOrderedMap
+    Results(equiv, valid.toOrderedMap, unequivalent.toOrderedMap, unsafe.toOrderedMap, unknownsEquivalence.toOrderedMap, unknownsSafety.toOrderedMap, signatureMismatch.toOrderedSet, models.toOrderedMap)
   }
   //endregion
 
@@ -222,41 +225,41 @@ class EquivalenceChecker(override val trees: Trees,
   // Function called from a candidate (callee) -> candidate(s) (caller)
   // (may include themselves)
   private val candidatesCallee: Map[Identifier, Set[Identifier]] = {
-    allCandidates.foldLeft(Map.empty[Identifier, Set[Identifier]]) {
+    allCandidates.foldLeft(OrderedMap.empty[Identifier, Set[Identifier]]) {
       case (acc, cand) =>
         val callees = symbols.transitiveCallees(cand)
         callees.foldLeft(acc) {
           case (acc, callee) =>
-            val curr = acc.getOrElse(callee, Set.empty)
+            val curr = acc.getOrElse(callee, OrderedSet.empty)
             acc + (callee -> (curr + cand))
         }
     }
   }
 
-  // Note: we build the LinkedHashMap using `allModels` as insertion order to be deterministic
-  private val models = mutable.LinkedHashMap.from(allModels.map(m => m -> initWeights(m)))
+  // Note: we build the MutableOrderedMap using `allModels` as insertion order to be deterministic
+  private val models = MutableOrderedMap.from(allModels.map(m => m -> initWeights(m)))
   private val remainingCandidates = mutable.LinkedHashSet.from(allCandidates)
   // Candidate -> set of models for tested so far for the candidate, but resulted in an unknown
-  private val candidateTestedModels = mutable.Map.from(allCandidates.map(_ -> mutable.Set.empty[Identifier]))
+  private val candidateTestedModels = MutableOrderedMap.from(allCandidates.map(_ -> mutable.LinkedHashSet.empty[Identifier]))
   private var nbExaminedCandidates = allCandidates.size
   private var examinationState: ExaminationState = ExaminationState.PickNext
-  private val valid = mutable.Map.empty[Identifier, ValidData]
-  private val unequivalent = mutable.Map.empty[Identifier, UnequivalentData]
-  private val unsafe = mutable.Map.empty[Identifier, UnsafeData]
-  private val unknownsEquivalence = mutable.LinkedHashMap.empty[Identifier, UnknownEquivalenceData]
-  private val unknownsSafety = mutable.LinkedHashMap.empty[Identifier, UnknownSafetyData]
+  private val valid = MutableOrderedMap.empty[Identifier, ValidData]
+  private val unequivalent = MutableOrderedMap.empty[Identifier, UnequivalentData]
+  private val unsafe = MutableOrderedMap.empty[Identifier, UnsafeData]
+  private val unknownsEquivalence = MutableOrderedMap.empty[Identifier, UnknownEquivalenceData]
+  private val unknownsSafety = MutableOrderedMap.empty[Identifier, UnknownSafetyData]
   private val signatureMismatch = mutable.ArrayBuffer.empty[Identifier]
-  private val clusters = mutable.Map.empty[Identifier, mutable.ArrayBuffer[Identifier]]
+  private val clusters = MutableOrderedMap.empty[Identifier, mutable.ArrayBuffer[Identifier]]
 
   // Type -> multiplicity
   private case class UnordSig(args: Map[Type, Int])
   // Type -> list of values, whose length is the multiplicity of the type
   private case class UnordCtex(args: Map[Type, Seq[Expr]])
-  private val ctexsDb = mutable.Map.empty[UnordSig, mutable.Set[UnordCtex]]
+  private val ctexsDb = MutableOrderedMap.empty[UnordSig, mutable.Set[UnordCtex]]
 
   // Set of model subfn - candidate subfn for which we know (by counter example falsification) that do not match
   // This is useful for pruning invalid matching without having to re-evaluate the pair.
-  private val invalidFunctionsPairsCache = mutable.Set.empty[(Identifier, Identifier, ArgPermutation)]
+  private val invalidFunctionsPairsCache = mutable.LinkedHashSet.empty[(Identifier, Identifier, ArgPermutation)]
   //endregion
 
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -271,12 +274,12 @@ class EquivalenceChecker(override val trees: Trees,
     reportHelper(pr)(analysis, vc) {
       fun =>
         ordCtexs.foreach(addCtex)
-        val currUnsafeData = unsafe.getOrElse(fun, UnsafeData(Seq.empty, Map.empty))
+        val currUnsafeData = unsafe.getOrElse(fun, UnsafeData(Seq.empty, OrderedMap.empty))
         val newUnsafeData = currUnsafeData.copy(self = currUnsafeData.self :+ UnsafeCtex(vc.kind, vc.getPos, ctexVars, extractSolvingInfo(analysis, fun, Seq.empty)))
         unsafe += fun -> newUnsafeData
     } { cand =>
       // Note: we do not add the ctexs with `addCtex`, because counterex corresponds to the signature of `fun` not necessarily `cand`
-      val currUnsafeData = unsafe.getOrElse(cand, UnsafeData(Seq.empty, Map.empty))
+      val currUnsafeData = unsafe.getOrElse(cand, UnsafeData(Seq.empty, OrderedMap.empty))
       val currUnsafeCtexs = currUnsafeData.auxiliaries.getOrElse(fun, Seq.empty)
       val newUnsafeCtexs = currUnsafeCtexs :+ UnsafeCtex(vc.kind, vc.getPos, ctexVars, extractSolvingInfo(analysis, fun, Seq.empty))
       val newUnsafeData = currUnsafeData.copy(auxiliaries = currUnsafeData.auxiliaries + (fun -> newUnsafeCtexs))
@@ -289,11 +292,11 @@ class EquivalenceChecker(override val trees: Trees,
     reportHelper(pr)(analysis, vc) {
       fun =>
         remainingCandidates -= fun
-        val currUnknownData = unknownsSafety.getOrElse(fun, UnknownSafetyData(Seq.empty, Map.empty))
+        val currUnknownData = unknownsSafety.getOrElse(fun, UnknownSafetyData(Seq.empty, OrderedMap.empty))
         val newUnsafeData = currUnknownData.copy(self = currUnknownData.self :+ UnknownSafetyVC(vc.kind, vc.getPos, extractSolvingInfo(analysis, fun, Seq.empty)))
         unknownsSafety += fun -> newUnsafeData
     } { cand =>
-      val currUnknownData = unknownsSafety.getOrElse(cand, UnknownSafetyData(Seq.empty, Map.empty))
+      val currUnknownData = unknownsSafety.getOrElse(cand, UnknownSafetyData(Seq.empty, OrderedMap.empty))
       val currUnknownVCs = currUnknownData.auxiliaries.getOrElse(fun, Seq.empty)
       val newUnknownVCs = currUnknownVCs :+ UnknownSafetyVC(vc.kind, vc.getPos, extractSolvingInfo(analysis, fun, Seq.empty))
       val newUnknownData = currUnknownData.copy(auxiliaries = currUnknownData.auxiliaries + (fun -> newUnknownVCs))
@@ -306,7 +309,7 @@ class EquivalenceChecker(override val trees: Trees,
 
     val anyModel = symbols.functions(allModels.head)
     var picked: Option[Identifier] = None
-    val pruned = mutable.Map.empty[Identifier, PruningReason]
+    val pruned = MutableOrderedMap.empty[Identifier, PruningReason]
     while (picked.isEmpty && remainingCandidates.nonEmpty) {
       val candId = remainingCandidates.head
       remainingCandidates -= candId
@@ -338,26 +341,26 @@ class EquivalenceChecker(override val trees: Trees,
         if (topN.nonEmpty) {
           val strat = EquivCheckStrategy.init
           examinationState = ExaminationState.Examining(candId, RoundState(topN.head, topN.tail, strat, EquivLemmas.ToGenerate, 0L))
-          NextExamination.NewCandidate(candId, topN.head, strat, pruned.toMap)
+          NextExamination.NewCandidate(candId, topN.head, strat, pruned.toOrderedMap)
         } else {
           // This candidate has been tested with all models, so put it pack into unknowns
           unknownsEquivalence += candId -> UnknownEquivalenceData(SolvingInfo(0L, None, false, false))
           pickNextExamination() match {
-            case d@NextExamination.Done(_, _) => d.copy(pruned = pruned.toMap ++ d.pruned)
-            case nc@NextExamination.NewCandidate(_, _, _, _) => nc.copy(pruned = pruned.toMap ++ nc.pruned)
+            case d@NextExamination.Done(_, _) => d.copy(pruned = pruned.toOrderedMap ++ d.pruned)
+            case nc@NextExamination.NewCandidate(_, _, _, _) => nc.copy(pruned = pruned.toOrderedMap ++ nc.pruned)
           }
         }
       case None =>
         if (unknownsEquivalence.nonEmpty && unknownsEquivalence.size < nbExaminedCandidates) {
           nbExaminedCandidates = unknownsEquivalence.size
-          remainingCandidates ++= unknownsEquivalence.keys
+          remainingCandidates ++= unknownsEquivalence.keySet
           unknownsEquivalence.clear()
           pickNextExamination() match {
-            case d@NextExamination.Done(_, _) => d.copy(pruned = pruned.toMap ++ d.pruned)
-            case nc@NextExamination.NewCandidate(_, _, _, _) => nc.copy(pruned = pruned.toMap ++ nc.pruned)
+            case d@NextExamination.Done(_, _) => d.copy(pruned = pruned.toOrderedMap ++ d.pruned)
+            case nc@NextExamination.NewCandidate(_, _, _, _) => nc.copy(pruned = pruned.toOrderedMap ++ nc.pruned)
           }
         } else {
-          NextExamination.Done(pruned.toMap, getCurrentResults())
+          NextExamination.Done(pruned.toOrderedMap, getCurrentResults())
         }
     }
   }
@@ -388,7 +391,7 @@ class EquivalenceChecker(override val trees: Trees,
               val nextStrat = EquivCheckStrategy(EquivCheckOrder.CandidateFirst, None)
               val nextRS = RoundState(model, remainingModels, nextStrat, EquivLemmas.ToGenerate, currCumulativeSolvingTime + solvingInfo.time)
               examinationState = ExaminationState.Examining(cand, nextRS)
-              RoundConclusion.NextRound(cand, model, nextStrat, Set.empty)
+              RoundConclusion.NextRound(cand, model, nextStrat, OrderedSet.empty)
             } else {
               val subFnsMatching = allSubFnsMatches(model, cand)
               val pruned = pruneSubFnsMatching(subFnsMatching)
@@ -490,7 +493,7 @@ class EquivalenceChecker(override val trees: Trees,
       val allCtexs = analysis.vrs.collect {
         case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _, _)) =>
           ctexOrderedArguments(vc.fid, model.program)(model.vars).map(vc.fid -> _)
-      }.flatten.groupMap(_._1)(_._2)
+      }.flatten.orderedGroupMap(_._1)(_._2)
 
       if (report.totalInvalid != 0) {
         // no longer Conspiration because we now check some funs for termination as well
@@ -514,7 +517,7 @@ class EquivalenceChecker(override val trees: Trees,
           }
           unequivalent += cand -> UnequivalentData(ctexsMap, Some(solvingInfo.withAddedTime(currCumulativeSolvingTime)))
           examinationState = ExaminationState.PickNext
-          RoundConclusion.CandidateClassified(cand, Classification.Invalid(ctexsMap), Set.empty)
+          RoundConclusion.CandidateClassified(cand, Classification.Invalid(ctexsMap), OrderedSet.empty)
         }
       } else if (report.totalUnknown != 0) {
         nextRoundOrUnknown()
@@ -527,7 +530,7 @@ class EquivalenceChecker(override val trees: Trees,
         models(cand) = 0 // Welcome to the privileged club of models!
         clusters.getOrElseUpdate(model, mutable.ArrayBuffer.empty) += cand
         examinationState = ExaminationState.PickNext
-        RoundConclusion.CandidateClassified(cand, Classification.Valid(model), Set.empty)
+        RoundConclusion.CandidateClassified(cand, Classification.Valid(model), OrderedSet.empty)
       }
 
     case _ => sys.error("Trace must be in `Examining` state with `Generated` lemmas")
@@ -546,7 +549,7 @@ class EquivalenceChecker(override val trees: Trees,
     import exprOps._
 
     val candidateDecreased =
-      if (transferMeasure) copyMeasure(symbols, fd1, fd2, Map())
+      if (transferMeasure) copyMeasure(symbols, fd1, fd2, OrderedMap())
       else conf.candidate
 
     // For the top-level model and candidate function
@@ -572,10 +575,10 @@ class EquivalenceChecker(override val trees: Trees,
             // val decreased = //copyMeasure(symbols, symbols.functions(submod), symbols.functions(subcand), replMap)
             val subst = {
               val nweParamVarsPermuted = perm.m2c.map(newParamVars)
-              (symbols.functions(submod).params.map(_.id) zip nweParamVarsPermuted).toMap
+              (symbols.functions(submod).params.map(_.id) zip nweParamVarsPermuted).toOrderedMap
             }
-            val tsubst = (symbols.functions(submod).tparams zip newParamTps).map { case (tparam, targ) => tparam.tp.id -> targ }.toMap
-            val specsSpecializer = new Specializer(symbols.functions(subcand), subcand, tsubst, subst, Map())
+            val tsubst = (symbols.functions(submod).tparams zip newParamTps).map { case (tparam, targ) => tparam.tp.id -> targ }.toOrderedMap
+            val specsSpecializer = new Specializer(symbols.functions(subcand), subcand, tsubst, subst, OrderedMap())
 
             // remove the original decreases and insert model's decreases
             val measures = BodyWithSpecs(symbols.functions(subcand).fullBody).specs.filter(s =>
@@ -659,10 +662,10 @@ class EquivalenceChecker(override val trees: Trees,
           // f1 = candidate, f2 = model: we need to "undo" the ordering
           perm.m2c.map(newParamVars)
       }
-      (specsModel.params.map(_.id) zip nweParamVarsPermuted).toMap
+      (specsModel.params.map(_.id) zip nweParamVarsPermuted).toOrderedMap
     }
-    val tsubst = (specsModel.tparams zip newParamTps).map { case (tparam, targ) => tparam.tp.id -> targ }.toMap
-    val specializer = new Specializer(eqLemma0, eqLemma0.id, tsubst, subst, Map())
+    val tsubst = (specsModel.tparams zip newParamTps).map { case (tparam, targ) => tparam.tp.id -> targ }.toOrderedMap
+    val specializer = new Specializer(eqLemma0, eqLemma0.id, tsubst, subst, OrderedMap())
 
     val specs = BodyWithSpecs(specsModel.fullBody).specs.filter(s => s.kind == LetKind || s.kind == PreconditionKind)
     val pre = specs.map {
@@ -792,11 +795,11 @@ class EquivalenceChecker(override val trees: Trees,
       val perms = cartesianProduct(ctexSeq.map { case (_, args) => args.permutations.toSeq })
       findMap(perms.take(ctexEvalPermutationLimit).toSeq) { perm =>
         assert(perm.size == ctexSeq.size, "Cartesian product is hard to grasp, yes")
-        val permTpeMap: Map[Type, Seq[Expr]] = ctexSeq.map(_._1).zip(perm).toMap
+        val permTpeMap: Map[Type, Seq[Expr]] = ctexSeq.map(_._1).zip(perm).toOrderedMap
         assert(permTpeMap.forall { case (tpe, args) => args.forall(_.getType(using symbols) == tpe) })
 
         // For each type, the current index within permTpeMap
-        val tpeIxs = mutable.Map.from(ctexSeq.map(_._1 -> 0))
+        val tpeIxs = MutableOrderedMap.from(ctexSeq.map(_._1 -> 0))
         val ordArgs = for (vd <- model.params) yield {
           val vdTpeInst = substTypeParams(model.tparams, vd.tpe)(using subst)
           val arg = permTpeMap(vdTpeInst)(tpeIxs(vdTpeInst))
@@ -814,7 +817,7 @@ class EquivalenceChecker(override val trees: Trees,
 
     // Substitute tparams with IntegerType()
     val argsTpe = model.params.map(vd => substTypeParams(model.tparams, vd.tpe)(using subst))
-    val unordSig = UnordSig(argsTpe.groupMapReduce(identity)(_ => 1)(_ + _))
+    val unordSig = UnordSig(argsTpe.orderedGroupMapReduce(identity)(_ => 1)(_ + _))
     val ctexs = ctexsDb.getOrElse(unordSig, mutable.ArrayBuffer.empty)
     findMap(ctexs.toSeq)(passUnordCtex)
       .map { case (ctex, eval) =>
@@ -885,7 +888,7 @@ class EquivalenceChecker(override val trees: Trees,
         case None => (None, invalidPairs)
         case Some(m) =>
           // If this matching contains pairs that are invalid, skip it and go to the next
-          val mpairs = m.pairs.map { case ((mod, cand), perm) => (mod, cand, perm) }.toSet
+          val mpairs = m.pairs.map { case ((mod, cand), perm) => (mod, cand, perm) }.toOrderedSet
           if (mpairs.intersect(invalidPairs).nonEmpty) loop(matching.tail, invalidPairs)
           else {
             // Otherwise, try to falsify this matching by finding an invalid pair
@@ -904,7 +907,7 @@ class EquivalenceChecker(override val trees: Trees,
           }
       }
     }
-    val startInvPairs = invalidFunctionsPairsCache.toSet
+    val startInvPairs = invalidFunctionsPairsCache.toOrderedSet
     val (next, invalidPairs) = loop(matching, startInvPairs)
     val extra = invalidPairs -- startInvPairs
     invalidFunctionsPairsCache ++= extra
@@ -926,7 +929,7 @@ class EquivalenceChecker(override val trees: Trees,
 
     def compatibleRetTpe(mod: FunDef, cand: FunDef): Boolean = {
       // To check return type, substitute all cand tparams by mod's
-      val substMap = cand.tparams.zip(mod.tparams).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toMap
+      val substMap = cand.tparams.zip(mod.tparams).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toOrderedMap
       mod.returnType == typeOps.instantiateType(cand.returnType, substMap)
     }
 
@@ -974,8 +977,8 @@ class EquivalenceChecker(override val trees: Trees,
     } yield (ms.id, cs.id, argPerm)
 
     val allValidPairs2: Map[(Identifier, Identifier), Seq[ArgPermutation]] =
-      allValidPairs.groupMap { case (ms, cs, _) => (ms, cs) }(_._3)
-        .view.mapValues(_.toSeq.sortBy(_.m2c)).toMap // Sort the arg. permutation to ensure deterministic traversal
+      allValidPairs.orderedGroupMap { case (ms, cs, _) => (ms, cs) }(_._3)
+        .view.mapValues(_.toSeq.sortBy(_.m2c)).toOrderedMap // Sort the arg. permutation to ensure deterministic traversal
 
     // Matches between identifiers, with all possible permutation
     val resMatching0: Set[Matching[Identifier, Seq[ArgPermutation]]] = allMatching(allValidPairs2)
@@ -990,7 +993,7 @@ class EquivalenceChecker(override val trees: Trees,
         perms.map(perm => (mod, cand, perm))
       }
       cartesianProduct(tuples).map { pairs =>
-        val pairs2 = pairs.map { case (mod, cand, perm) => (mod, cand) -> perm }.toMap
+        val pairs2 = pairs.map { case (mod, cand, perm) => (mod, cand) -> perm }.toOrderedMap
         assert(m.pairs.keySet == pairs2.keySet, "Cartesian product is hard")
         assert(pairs2.forall { case ((mod, cand), perm) => m.pairs((mod, cand)).contains(perm) }, "Making sense of all of this is hard")
         Matching(pairs2)
@@ -1041,7 +1044,7 @@ class EquivalenceChecker(override val trees: Trees,
     if (allCandidates.contains(fun)) {
       remainingCandidates -= fun
       onMainFault(fun)
-      Some(Set(fun))
+      Some(OrderedSet(fun))
     } else candidatesCallee.get(fun) match {
       case Some(cands) =>
         // This means this erroneous or safety-unknown `fun` is called by all candidates in `cands`.
@@ -1062,9 +1065,9 @@ class EquivalenceChecker(override val trees: Trees,
   private def addCtex(ctex: Seq[Expr]): Unit = {
     val currNbCtex = ctexsDb.map(_._2.size).sum
     if (currNbCtex < maxCtex) {
-      val sig = UnordSig(ctex.groupMapReduce(_.getType(using symbols))(_ => 1)(_ + _))
-      val unordCtex = UnordCtex(ctex.groupBy(_.getType(using symbols)))
-      val arr = ctexsDb.getOrElseUpdate(sig, mutable.Set.empty)
+      val sig = UnordSig(ctex.orderedGroupMapReduce(_.getType(using symbols))(_ => 1)(_ + _))
+      val unordCtex = UnordCtex(ctex.orderedGroupBy(_.getType(using symbols)))
+      val arr = ctexsDb.getOrElseUpdate(sig, mutable.LinkedHashSet.empty)
       arr += unordCtex
     }
   }
@@ -1078,10 +1081,10 @@ class EquivalenceChecker(override val trees: Trees,
 
   // deps refers to equivalence lemma, proofs and sublemmas.
   private def extractSolvingInfo(analysis: VerificationAnalysis, cand: Identifier, deps: Seq[Identifier]): SolvingInfo = {
-    val all = (cand +: deps).toSet
-    val (time, solvers, fromCache, trivial) = analysis.vrs.foldLeft((0L, Set.empty[String], true, true)) {
+    val all = (cand +: deps).toOrderedSet
+    val (time, solvers, fromCache, trivial) = analysis.vrs.foldLeft((0L, OrderedSet.empty[String], true, true)) {
       case ((time, solvers, fromCache, trivial), (vc, vcRes)) if all(vc.fid) =>
-        (time + vcRes.time.getOrElse(0L), solvers ++ vcRes.solverName.toSet, fromCache && vcRes.isValidFromCache, trivial && vcRes.isTrivial)
+        (time + vcRes.time.getOrElse(0L), solvers ++ vcRes.solverName.toOrderedSet, fromCache && vcRes.isValidFromCache, trivial && vcRes.isTrivial)
       case (acc, _) => acc
     }
     val solver = if (solvers.isEmpty) None else Some(solvers.mkString(", "))
@@ -1220,7 +1223,7 @@ object EquivalenceChecker {
       return failure(FailureReason.NoFunctions)
     }
 
-    val overlapping = models.toSet.intersect(functions.toSet)
+    val overlapping = models.toOrderedSet.intersect(functions.toOrderedSet)
     if (overlapping.nonEmpty) {
       return failure(FailureReason.OverlappingModelsAndFunctions(overlapping))
     }
@@ -1232,7 +1235,7 @@ object EquivalenceChecker {
     }
 
     val norm = {
-      val allNorms = syms.functions.values.filter(elem => isNorm(elem.id)).map(_.id).toSet
+      val allNorms = syms.functions.values.filter(elem => isNorm(elem.id)).map(_.id).toOrderedSet
       if (allNorms.size > 1) return failure(FailureReason.MultipleNormFunctions(allNorms))
       else if (allNorms.isEmpty) None
       else {
@@ -1249,11 +1252,11 @@ object EquivalenceChecker {
         case ExtractedTest.Failure(reason) => Left(fd.id -> reason)
       }
     }
-    val testsNok = testsNok0.toMap
+    val testsNok = testsNok0.toOrderedMap
     if (testsNok.nonEmpty) {
       return failure(FailureReason.IllFormedTests(testsNok))
     }
-    val testsOk = testsOk0.toMap
+    val testsOk = testsOk0.toOrderedMap
 
     val initWeightsPath = context.options.findOptionOrDefault(optInitWeights)
       .toSeq.map { case (fn, w) => CheckFilter.fullNameToPath(fn) -> w }
@@ -1262,7 +1265,7 @@ object EquivalenceChecker {
       indexOfPath(Some(initWeightsPath.map(_._1)), mod)
         .map(ix => mod -> initWeightsPath(ix)._2)
         .getOrElse(mod -> initScore)
-    }.toMap
+    }.toOrderedMap
     class EquivalenceCheckerImpl(override val trees: ts.type, override val symbols: syms.type)
       extends EquivalenceChecker(ts, models, functions, norm, n, initWeights, maxPerm, maxCtex, defaultMaxStepsEval, transfer)(testsOk, symbols)
     val ec = new EquivalenceCheckerImpl(ts, syms)
@@ -1294,7 +1297,7 @@ object EquivalenceChecker {
   ): Boolean = {
     import ts._
     // To check signature, substitute all t2 tparams by t1's
-    val substMap = tparams2.zip(tparams1).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toMap
+    val substMap = tparams2.zip(tparams1).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toOrderedMap
 
     def tpeOk(t1: Type, t2: Type): Boolean = t1 == typeOps.instantiateType(t2, substMap)
 
@@ -1306,7 +1309,7 @@ object EquivalenceChecker {
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
   case class ArgPermutation(m2c: Seq[Int]) {
-    require(m2c.toSet == m2c.indices.toSet, "Permutations are hard")
+    require(m2c.toOrderedSet == m2c.indices.toOrderedSet, "Permutations are hard")
 
     def reverse: ArgPermutation =
     // zipWithIndex will give (candidate ix, model ix)
@@ -1323,37 +1326,37 @@ object EquivalenceChecker {
   private def allArgsPermutations(ts: Trees)(vdparams1: Seq[ts.ValDef], tparams1: Seq[ts.TypeParameterDef],
                                              vdparams2: Seq[ts.ValDef], tparams2: Seq[ts.TypeParameterDef]): Set[ArgPermutation] = {
     import ts._
-    if (vdparams1.size != vdparams2.size || tparams1.size != tparams2.size) return Set.empty
+    if (vdparams1.size != vdparams2.size || tparams1.size != tparams2.size) return OrderedSet.empty
 
     val params1 = vdparams1.map(_.tpe)
     val params2 = vdparams2.map(_.tpe)
 
-    def multiplicity(tps: Seq[Type]): Map[Type, Int] = tps.groupMapReduce(identity)(_ => 1)(_ + _)
+    def multiplicity(tps: Seq[Type]): Map[Type, Int] = tps.orderedGroupMapReduce(identity)(_ => 1)(_ + _)
 
     // Substitute all t2 tparams by t1's
-    val substMap = tparams2.zip(tparams1).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toMap
+    val substMap = tparams2.zip(tparams1).map { case (tpd2, tpd1) => tpd2.tp -> (tpd1.tp: Type) }.toOrderedMap
 
     val params2Substed = params2.map(typeOps.instantiateType(_, substMap))
     val p1Mult = multiplicity(params1)
     val p2Mult = multiplicity(params2Substed)
-    if (p1Mult != p2Mult) return Set.empty
+    if (p1Mult != p2Mult) return OrderedSet.empty
 
     // Type -> list of their index in params2
-    val ixsTpe2 = params2Substed.zipWithIndex.groupMap(_._1)(_._2)
+    val ixsTpe2 = params2Substed.zipWithIndex.orderedGroupMap(_._1)(_._2)
     // A graph whose nodes are the index of the arguments for params1 and params2
     // There is an edge iff the types are the same
     val edges = params1.zipWithIndex.flatMap { case (tp, ix1) =>
       ixsTpe2(tp).map(ix2 => ix1 -> ix2)
-    }.toSet
+    }.toOrderedSet
     // Sanity check: must of the same type
     assert(edges.forall { case (ix1, ix2) => params1(ix1) == params2Substed(ix2) }, "Constructing a graph for matching types is hard, isn't it?")
-    allMatching(edges.map(_ -> ()).toMap)
+    allMatching(edges.map(_ -> ()).toOrderedMap)
       .map(m => ArgPermutation(m.pairs.keys.toSeq.sortBy(_._1).map(_._2)))
   }
 
   private def isMatching[T](pairs: Set[(T, T)]): Boolean = {
-    val l2rs = pairs.groupMap(_._1)(_._2)
-    val r2ls = pairs.groupMap(_._2)(_._1)
+    val l2rs = pairs.orderedGroupMap(_._1)(_._2)
+    val r2ls = pairs.orderedGroupMap(_._2)(_._1)
     l2rs.forall(_._2.size == 1) && r2ls.forall(_._2.size == 1)
   }
 
@@ -1371,8 +1374,8 @@ object EquivalenceChecker {
       edges.filter { case (_, right) => right != r }
 
     def rec(left: Set[N], edges: Set[(N, N)]): Set[Mtching] = {
-      if (edges.isEmpty) Set.empty
-      else if (isMatching(edges)) Set(Mtching(edges))
+      if (edges.isEmpty) OrderedSet.empty
+      else if (isMatching(edges)) OrderedSet(Mtching(edges))
       else {
         assert(left.nonEmpty)
         val l = left.head
@@ -1383,13 +1386,13 @@ object EquivalenceChecker {
           skip.flatMap { m =>
             // r's that are not matched in the sub problem are added back to the matching solution
             val unmatchedRs = allR -- m.pairs.map(_._2)
-            if (unmatchedRs.isEmpty) Set(m)
+            if (unmatchedRs.isEmpty) OrderedSet(m)
             else unmatchedRs.map(r => Mtching(m.pairs + ((l, r))))
           }
         }
         val subs = allR.flatMap { r =>
           val subs = rec(left.tail, rmLeft(rmRight(edges, r), l))
-          if (subs.isEmpty) Set(Mtching(Set((l, r))))
+          if (subs.isEmpty) OrderedSet(Mtching(OrderedSet((l, r))))
           else subs.map(m => Mtching(m.pairs + ((l, r))))
         }
         subs ++ skipping
@@ -1397,7 +1400,7 @@ object EquivalenceChecker {
     }
 
     rec(edges.keySet.map(_._1), edges.keySet)
-      .map(m => Matching(m.pairs.map(e => e -> edges(e)).toMap))
+      .map(m => Matching(m.pairs.map(e => e -> edges(e)).toOrderedMap))
   }
 
   //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1474,8 +1477,8 @@ object EquivalenceChecker {
     }
     val instTparams = syms.unify(elemsTpe, modelTpe, anyModelFd.tparams.map(_.tp)) match {
       case Some(mapping0) =>
-        assert(mapping0.map(_._1).toSet == anyModelFd.tparams.map(_.tp).toSet)
-        val mapping = mapping0.toMap
+        assert(mapping0.map(_._1).toOrderedSet == anyModelFd.tparams.map(_.tp).toOrderedSet)
+        val mapping = mapping0.toOrderedMap
         anyModelFd.tparams.map(tpd => mapping(tpd.tp))
       case None => return ExtractedTest.Failure(TestExtractionFailure.UnificationFailure)
     }
