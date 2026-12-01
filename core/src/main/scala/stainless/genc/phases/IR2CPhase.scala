@@ -579,7 +579,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
   private def getStructFor(cd: ClassDef): C.Struct = {
     val candidate = if (cd.isAbstract) cd.hierarchyTop else cd
 
-    structCache get candidate match {
+    structCache.get(candidate) match {
       case None =>
         val struct =
           if (candidate.isAbstract) buildStructForHierarchy(candidate)

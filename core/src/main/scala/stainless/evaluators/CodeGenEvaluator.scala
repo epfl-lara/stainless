@@ -112,7 +112,8 @@ class CodeGenEvaluator(override val program: Program,
               throw new runtime.CodeGenRuntimeException(msg)
           }
 
-        case None =>
+        // no interpretation in the model, or not one of the choose's parameters: solve the choose
+        case _ =>
           val groundChoose = exprOps.replaceFromSymbols(inputsMap, tpChoose)
           try {
             self.onChooseInvocation(groundChoose.asInstanceOf[Choose], model.interpretations)
