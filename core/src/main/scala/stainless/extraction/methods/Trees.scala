@@ -107,6 +107,15 @@ trait Trees extends throwing.Trees { self =>
     protected val symbols: this.type
     import symbols.given
 
+    // The methods of each class, in the order of `functions`. Many phases ask for the methods of
+    // every class, so filtering all the functions on each call took time quadratic in the program.
+    private lazy val methodsMap: Map[Identifier, Seq[SymbolIdentifier]] =
+      functions.values.toSeq
+        .flatMap(fd => fd.flags.collect { case IsMethodOf(id) => id -> fd.id.asInstanceOf[SymbolIdentifier] })
+        .orderedGroupMap(_._1)(_._2)
+
+    private[methods] def methodsOf(id: Identifier): Seq[SymbolIdentifier] = methodsMap.getOrElse(id, Seq.empty)
+
     override protected def ensureWellFormedFunction(fd: FunDef): Unit = {
       val res = fd.getClassDef.fold(fd) { cd =>
         val it = new InstantiateThis(cd.typed.toType)
@@ -266,11 +275,7 @@ trait Trees extends throwing.Trees { self =>
     def isGhost: Boolean = cd.flags contains Ghost
     def isValueClass: Boolean = cd.flags contains ValueClass
 
-    def methods(using s: Symbols): Seq[SymbolIdentifier] = {
-      s.functions.values
-        .filter(_.flags contains IsMethodOf(cd.id))
-        .map(_.id.asInstanceOf[SymbolIdentifier]).toSeq
-    }
+    def methods(using s: Symbols): Seq[SymbolIdentifier] = s.methodsOf(cd.id)
 
     def invariant(using s: Symbols): Option[FunDef] = {
       methods map s.functions find (_.flags contains IsInvariant)
