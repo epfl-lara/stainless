@@ -1179,8 +1179,14 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
   private def sortFunCall(test: Boolean, e: t.Expr, sort: Identifier, tps1: Seq[s.Type], tps2: Seq[s.Type],
                           hierarchy: Boolean = false)
                          (using scope: Scope): t.Expr = {
-    val (canon, tps, fvs, vars) = canonical(tps1 ++ tps2)
-    val (from, to) = canon.splitAt(tps1.size)
+    // An encoded type parameter is an `Object`, as `Any` is, so a conversion to or from it is the same as one
+    // to or from `Any`. Erasing it lets the conversions of a value to a generic position (such as an argument
+    // `LArray[T]` of a generic function) and to `Any` share their function, so that the solver doesn't need
+    // induction to show that copies of the same conversion agree. Tests keep their type parameters, which
+    // they may test by their codes.
+    val (args1, args2) = if (test) (tps1, tps2) else (tps1.map(erasedBy), tps2.map(erasedBy))
+    val (canon, tps, fvs, vars) = canonical(args1 ++ args2)
+    val (from, to) = canon.splitAt(args1.size)
     val encoded = tps.indices.filter(i => scope.tparams(tps(i))).toOrderedSet
     val boxed = tps.indices.filter(i => scope.boxed(tps(i)) && !scope.tparams(tps(i))).toOrderedSet
     val tested = if (test) tps.indices.filter(i => scope.testers.contains(tps(i))) else Seq()
