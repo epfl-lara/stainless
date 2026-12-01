@@ -4,6 +4,8 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
 import scala.collection.mutable.ListBuffer
 
 /** Inspect trees, detecting illegal structures. */
@@ -103,7 +105,7 @@ trait TreeSanitizer { self =>
   private class SealedClassesChildren(syms: Symbols, ctx: inox.Context) extends Sanitizer(syms, ctx) {
     import symbols.given
     private val hasLocalSubClasses: Identifier => Boolean =
-      symbols.localClasses.flatMap(_.globalAncestors.map(_.id)).toSet
+      symbols.localClasses.flatMap(_.globalAncestors.map(_.id)).toOrderedSet
 
     def sanitize(): Seq[MalformedStainlessCode] = {
       for {
@@ -121,8 +123,8 @@ trait TreeSanitizer { self =>
     import symbols.given
 
     private def classTypes(tpe: Type): Set[ClassType] = typeOps.collect[ClassType] {
-      case ct: ClassType => Set(ct)
-      case _ => Set.empty
+      case ct: ClassType => OrderedSet(ct)
+      case _ => OrderedSet.empty
     } (tpe)
 
     private def enclosingTypeParams(id: Identifier): Seq[TypeParameter] =
@@ -134,22 +136,22 @@ trait TreeSanitizer { self =>
     private def classTypesWithArgs(tpe: Type): Set[(ClassType, Seq[Type])] = typeOps.collect[(ClassType, Seq[Type])] {
       case PathType(path, ct) =>
         val subst = outerTypeSubst(path, ct.id)
-        Set(ct -> (enclosingTypeParams(ct.id).map(tp => subst.getOrElse(tp, tp)) ++ ct.tps))
-      case ct: ClassType => Set(ct -> ct.tps)
-      case _ => Set.empty
+        OrderedSet(ct -> (enclosingTypeParams(ct.id).map(tp => subst.getOrElse(tp, tp)) ++ ct.tps))
+      case ct: ClassType => OrderedSet(ct -> ct.tps)
+      case _ => OrderedSet.empty
     } (tpe)
 
     // The classes of a hierarchy end up in the same datatype, so they all depend on each other
     private val successors: Map[Identifier, Set[Identifier]] = symbols.classes.values.map { cd =>
       cd.id -> (cd.fields.flatMap(vd => classTypes(vd.tpe)).map(_.id) ++
-        cd.parents.map(_.id) ++ cd.children.map(_.id)).toSet
-    }.toMap
+        cd.parents.map(_.id) ++ cd.children.map(_.id)).toOrderedSet
+    }.toOrderedMap
 
     private def reaches(from: Identifier, to: Identifier): Boolean = {
-      val seen = scala.collection.mutable.Set(from)
+      val seen = scala.collection.mutable.LinkedHashSet(from)
       var next = List(from)
       while (next.nonEmpty) {
-        next = next.flatMap(id => successors.getOrElse(id, Set.empty)).filter(seen.add)
+        next = next.flatMap(id => successors.getOrElse(id, OrderedSet.empty)).filter(seen.add)
       }
       seen(to)
     }
@@ -191,7 +193,7 @@ trait TreeSanitizer { self =>
       }
       specced.specs
         .filter(spec => spec.kind != exprOps.PreconditionKind && spec.kind != exprOps.LetKind)
-        .groupBy(_.kind).map { case (kind, specs) =>
+        .orderedGroupBy(_.kind).map { case (kind, specs) =>
           if (specs.length > 1)
             errors += MalformedStainlessCode(fullBody, s"Duplicate `${kind.name}` specification.")
         }
@@ -222,7 +224,7 @@ trait TreeSanitizer { self =>
 
       case wh @ While(cond, body, optInv, optWeakInv, flags) =>
         traverse(cond)
-        checkBodyWithSpecs(body, kindsWhitelist = Some(Set(exprOps.MeasureKind)))
+        checkBodyWithSpecs(body, kindsWhitelist = Some(OrderedSet(exprOps.MeasureKind)))
         optInv.foreach(traverse)
         optWeakInv.foreach(traverse)
         flags.foreach(traverse)
@@ -242,7 +244,7 @@ trait TreeSanitizer { self =>
 
       case e: Lambda =>
         e.params.foreach(traverse)
-        checkBodyWithSpecs(e.body, kindsWhitelist = Some(Set(exprOps.PreconditionKind)))
+        checkBodyWithSpecs(e.body, kindsWhitelist = Some(OrderedSet(exprOps.PreconditionKind)))
 
       case _ => super.traverse(e)
     }
@@ -327,7 +329,7 @@ trait TreeSanitizer { self =>
     }
 
     val hasLocalSubClasses: Identifier => Boolean =
-      symbols.localClasses.flatMap(_.globalAncestors.map(_.id)).toSet
+      symbols.localClasses.flatMap(_.globalAncestors.map(_.id)).toOrderedSet
 
     def isOrHasNonSealedAncestors(ct: ClassType): Boolean = {
       val ancestors = (ct.tcd +: ct.tcd.ancestors)
@@ -469,18 +471,18 @@ trait TreeSanitizer { self =>
         .map(symbols.getFunction)
         .filter(fd => fd.isAbstract && fd.isGetter)
         .map(fd => symbolOf(fd) -> fd)
-        .toMap
+        .toOrderedMap
 
-      val abstractFieldSymbols = abstractFields.keys.toSet
+      val abstractFieldSymbols = abstractFields.keys.toOrderedSet
 
       cd.descendants.foreach {
         case desc if desc.isAbstract =>
           val methods = desc.methods
             .map(symbols.getFunction)
             .map(fd => symbolOf(fd) -> fd)
-            .toMap
+            .toOrderedMap
 
-          val methodSymbols = methods.keys.toSet
+          val methodSymbols = methods.keys.toOrderedSet
 
           val wrongOverrides = methodSymbols & abstractFieldSymbols
           wrongOverrides foreach { sym =>
@@ -490,7 +492,7 @@ trait TreeSanitizer { self =>
 
         case desc =>
           val methods = desc.methods.map(symbols.getFunction)
-          val fieldSymbols = desc.fields.map(symbolOf).toSet
+          val fieldSymbols = desc.fields.map(symbolOf).toOrderedSet
           val accessorSymbols = desc.fields.map { vd =>
             val accessor = methods.find { fd => fd.isGetter && fd.isAccessor(vd.id) }
             symbolOf(accessor.get) // Safe: All fields have accessors

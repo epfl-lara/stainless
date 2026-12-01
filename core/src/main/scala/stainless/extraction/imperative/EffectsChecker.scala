@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 sealed abstract class CheckResult
 object CheckResult {
   case object Ok extends CheckResult
@@ -386,7 +388,7 @@ trait EffectsChecker { self: EffectsAnalyzer =>
         val isInv = fd.flags.contains(IsInvariant)
         val fnName = if (isInv) "the invariant" else fd.id.asString
         val head = Seq(if (isInv) "Invariants cannot have side-effects" else "Functions marked @pure cannot have side-effects")
-        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toSet
+        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toOrderedSet
         val hint1 = {
           if (callsToImpure.isEmpty) Seq.empty[String]
           else Seq(s"Hint: $fnName calls the following impure functions:") ++
@@ -426,7 +428,7 @@ trait EffectsChecker { self: EffectsAnalyzer =>
       if (mutatedPure.nonEmpty) {
         val head = Seq(s"Function `${fd.id.asString}` has effect on the following @pure parameters:",
           mutatedPure.map(_.id.asString).mkString("  -", ", ", ""))
-        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toSet
+        val externs = callsToImpure.filter { case (id, _) => symbols.getFunction(id).flags.contains(Extern) }.map(_._1).toOrderedSet
         val hint1 = mutatedPure.flatMap { v =>
           val fns = callsToImpure.filter(_._2(v)).map(_._1)
           if (fns.isEmpty) Seq.empty
@@ -453,15 +455,15 @@ trait EffectsChecker { self: EffectsAnalyzer =>
         case FunctionInvocation(id, _, args) =>
           val invokedFd = symbols.getFunction(id)
           val effs = effects(invokedFd)
-          if (effs.isEmpty) Set.empty[(Identifier, Set[Variable])]
+          if (effs.isEmpty) OrderedSet.empty[(Identifier, Set[Variable])]
           else {
             // `effs` not only contains parameter variable but also locals, so we filter these out.
             val ixs = effs.map(eff => invokedFd.params.indexWhere(_.id == eff.receiver.id)).filter(_ >= 0)
-            val affectedParams = ixs.flatMap(ix => exprOps.variablesOf(args(ix)) & fd.params.map(_.toVariable).toSet)
-            Set((id, affectedParams))
+            val affectedParams = ixs.flatMap(ix => exprOps.variablesOf(args(ix)) & fd.params.map(_.toVariable).toOrderedSet)
+            OrderedSet((id, affectedParams))
           }
-        case _ => Set.empty[(Identifier, Set[Variable])]
-      }(fd.fullBody).groupMapReduce(_._1)(_._2)(_ ++ _)
+        case _ => OrderedSet.empty[(Identifier, Set[Variable])]
+      }(fd.fullBody).orderedGroupMapReduce(_._1)(_._2)(_ ++ _)
         .toSeq.sortBy(_._1)
     }
 

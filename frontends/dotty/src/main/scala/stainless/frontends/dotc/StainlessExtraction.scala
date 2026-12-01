@@ -3,7 +3,9 @@
 package stainless
 package frontends.dotc
 
-import scala.collection.mutable.{LinkedHashMap, ArrayBuffer}
+import inox.collections.*
+
+import scala.collection.mutable.ArrayBuffer
 
 import dotty.tools.io.AbstractFile
 import dotty.tools.dotc._
@@ -170,7 +172,7 @@ class StainlessExtraction(val inoxCtx: inox.Context) {
     // accross runs, so that we don't extract the same units multiple times in
     // watch mode. However that could also cause a memory leak if the map is
     // never cleared. To be investigated.
-    val extractedTastyUnits = LinkedHashMap[tpd.Tree, Option[ExtractedUnit]]()
+    val extractedTastyUnits = MutableOrderedMap[tpd.Tree, Option[ExtractedUnit]]()
 
     var depth = 0
 

@@ -3,6 +3,10 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+import scala.collection.mutable.LinkedHashSet
+
 import scala.collection.mutable.{Set => MutableSet, Map => MutableMap}
 
 object optIgnorePosts extends inox.FlagOptionDef("ignore-posts", false)
@@ -18,7 +22,7 @@ trait Strengthener { self: OrderingRelation =>
   import CallGraphOrderings.{given, _}
   import exprOps._
 
-  private val strengthenedPost: MutableMap[Identifier, Option[Lambda]] = MutableMap.empty
+  private val strengthenedPost: MutableMap[Identifier, Option[Lambda]] = MutableOrderedMap.empty
 
   def getPostconditions: MutableMap[Identifier, Lambda] =
     strengthenedPost.collect{ case (k,Some(v)) => k -> v }
@@ -116,11 +120,11 @@ trait Strengthener { self: OrderingRelation =>
   case object WeakDecreasing extends SizeConstraint
   case object NoConstraint extends SizeConstraint
 
-  private val strengthenedApp: MutableSet[FunDef] = MutableSet.empty
+  private val strengthenedApp: MutableSet[FunDef] = LinkedHashSet.empty
 
   protected def strengthened(fd: FunDef): Boolean = strengthenedApp(fd)
 
-  private val appConstraint: MutableMap[(Identifier, Identifier), SizeConstraint] = MutableMap.empty
+  private val appConstraint: MutableMap[(Identifier, Identifier), SizeConstraint] = MutableOrderedMap.empty
 
   def applicationConstraint(fid: Identifier, id: Identifier, largs: Seq[ValDef], args: Seq[Expr]): Expr =
     appConstraint.get(fid -> id) match {
@@ -149,7 +153,7 @@ trait Strengthener { self: OrderingRelation =>
         v -> ((soft, hard))
       }
 
-      val formulaMap = allFormulas.groupBy(_._1).view.mapValues(_.map(_._2).unzip).toMap
+      val formulaMap = allFormulas.orderedGroupBy(_._1).view.mapValues(_.map(_._2).unzip).toOrderedMap
 
       // Further definitions may be added by `checker.terminates(fd)`,
       // we therefore must create a fresh solver for each iteration.
@@ -167,11 +171,11 @@ trait Strengthener { self: OrderingRelation =>
         }
       }
 
-      val fdHOArgs = fdArgs.filter(_.tpe.isInstanceOf[FunctionType]).toSet
+      val fdHOArgs = fdArgs.filter(_.tpe.isInstanceOf[FunctionType]).toOrderedSet
 
       val invocations = collectWithPC(fd.fullBody) {
         case (fi @ FunctionInvocation(_, _, args), path)
-            if (fdHOArgs intersect args.collect { case v: Variable => v }.toSet).nonEmpty =>
+            if (fdHOArgs intersect args.collect { case v: Variable => v }.toOrderedSet).nonEmpty =>
           (path, args, (args zip fi.tfd.fd.params).collect {
             case (v: Variable, vd) if fdHOArgs(v) => v -> ((fi.id, vd.id))
           })
@@ -180,7 +184,7 @@ trait Strengthener { self: OrderingRelation =>
       val var2invocations: Seq[(Variable, ((Identifier, Identifier), Path, Seq[Expr]))] =
         for ((path, args, mapping) <- invocations; (v, p) <- mapping) yield v -> (p, path, args)
       val invocationMap: Map[Variable, Seq[((Identifier, Identifier), Path, Seq[Expr])]] =
-        var2invocations.groupBy(_._1).view.mapValues(_.map(_._2)).toMap
+        var2invocations.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
 
       def constraint(
           v: Variable,
@@ -212,12 +216,12 @@ trait Strengthener { self: OrderingRelation =>
           }
       }
 
-      val outers = invocationMap.view.mapValues(_.filter(_._1._1 != fd)).toMap
+      val outers = invocationMap.view.mapValues(_.filter(_._1._1 != fd)).toOrderedMap
       for (v <- fdHOArgs) {
         appConstraint(fd.id -> v.id) = constraint(v, outers.getOrElse(v, Seq.empty))
       }
 
-      val selfs = invocationMap.view.mapValues(_.filter(_._1._1 == fd)).toMap
+      val selfs = invocationMap.view.mapValues(_.filter(_._1._1 == fd)).toOrderedMap
       for (v <- fdHOArgs) {
         appConstraint(fd.id -> v.id) = constraint(v, selfs.getOrElse(v, Seq.empty))
       }

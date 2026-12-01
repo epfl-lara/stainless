@@ -4,6 +4,8 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
 /** Stores the non-constructor fields of mutable classes whose initialiser reads their mutable state.
   *
   * A non-constructor field (`val x = e` in a class body) is a `@field` method, which holds its initialiser
@@ -78,7 +80,7 @@ class StoredFields(override val s: Trees)(override val t: s.type)
         if (ok && !isThis(res)) Some(exprOps.freshenLocals(res)) else None
       }
 
-      rec(e, Set.empty)
+      rec(e, OrderedSet.empty)
     }
 
     /** The fields of each class that are stored, with the constructor fields that store them. */
@@ -89,9 +91,9 @@ class StoredFields(override val s: Trees)(override val t: s.type)
           .filter(fd => fd.isField(isLazy = false) && fd.getFieldDefPosition.isDefined)
           .sortBy(_.getFieldDefPosition.get)
 
-        val fields = cd.fields.map(vd => vd.id -> vd.toVariable).toMap
+        val fields = cd.fields.map(vd => vd.id -> vd.toVariable).toOrderedMap
         val stored = fds.foldLeft(Seq.empty[(FunDef, ValDef)]) { case (stored, fd) =>
-          val storedVars = stored.map { case (fd, vd) => fd.id -> vd.toVariable }.toMap
+          val storedVars = stored.map { case (fd, vd) => fd.id -> vd.toVariable }.toOrderedMap
           if (readsMutableState(cd, fd) && instantiate(cd, fd.fullBody, fields, storedVars).isDefined) {
             val flags = if (fd.flags contains Ghost) Seq(Ghost) else Seq()
             stored :+ (fd -> ValDef(storedFieldId(fd.id), fd.returnType, flags).copiedFrom(fd))
@@ -100,21 +102,21 @@ class StoredFields(override val s: Trees)(override val t: s.type)
 
         if (stored.isEmpty) None else Some(cd.id -> stored)
       }
-    }.toMap
+    }.toOrderedMap
 
     object transformer extends ConcreteOOSelfTreeTransformer(self.s, self.s) {
       override def transform(e: Expr): Expr = e match {
         case ClassConstructor(ct, args) if storedFields.contains(ct.id) =>
           val cd = symbols.getClass(ct.id)
-          val tpMap = (cd.typeArgs zip ct.tps).toMap
+          val tpMap = (cd.typeArgs zip ct.tps).toOrderedMap
           val targs = args.map(transform)
           val params = (cd.fields zip targs).map { case (vd, arg) =>
             ValDef.fresh(vd.id.name, arg.getType).copiedFrom(arg)
           }
-          val fields = (cd.fields.map(_.id) zip params.map(_.toVariable)).toMap
+          val fields = (cd.fields.map(_.id) zip params.map(_.toVariable)).toOrderedMap
 
           val inits = storedFields(ct.id).foldLeft(Seq.empty[(ValDef, Expr)]) { case (inits, (fd, svd)) =>
-            val stored = (storedFields(ct.id).map(_._1.id) zip inits.map(_._1.toVariable)).toMap
+            val stored = (storedFields(ct.id).map(_._1.id) zip inits.map(_._1.toVariable)).toOrderedMap
             val init = transform(typeOps.instantiateType(instantiate(cd, fd.fullBody, fields, stored).get, tpMap))
             // Marks the initialiser for the purity check of fields in `imperative.EffectsChecker`
             val marked = Annotated(init, Seq(Annotation("fieldInitializer", Seq(StringLiteral(fd.id.name))))).copiedFrom(init)
@@ -163,7 +165,7 @@ class StoredFields(override val s: Trees)(override val t: s.type)
   // The fields of a class depend on the initialisers of its fields, and the constructions and patterns of
   // a class depend on its fields
   private def classesKey(ids: Set[Identifier])(using symbols: Symbols): CacheKey = SetKey(
-    ids.flatMap(symbols.lookupClass).flatMap(cd => cd.methods.toSet.flatMap(id => symbols.dependencies(id) + id) + cd.id)
+    ids.flatMap(symbols.lookupClass).flatMap(cd => cd.methods.toOrderedSet.flatMap(id => symbols.dependencies(id) + id) + cd.id)
   )
 
   override protected final val funCache = new ExtractionCache[FunDef, (FunctionResult, FunctionSummary)]({ (fd, context) =>

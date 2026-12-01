@@ -6,6 +6,9 @@ enablePlugins(GitBranchPrompt)
 git.useGitDescribe := true
 // sbt-git 3 scopes the public alias to the project; inherited versions need this too.
 ThisBuild / git.useGitDescribe := true
+
+// SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
+ThisBuild / semanticdbEnabled := true
 useJGitOnlyForReads
 
 // Keep the seven-character descriptions used by the packaging scripts instead of

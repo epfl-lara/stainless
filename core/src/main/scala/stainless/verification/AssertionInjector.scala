@@ -3,6 +3,8 @@
 package stainless
 package verification
 
+import inox.collections.*
+
 import smtlib.theories.FloatingPoint.FPLit
 
 /**
@@ -76,7 +78,7 @@ class AssertionInjector(override val s: ast.Trees, override val t: ast.Trees, va
       }}}
 
     case s.LargeArray(elems, default, size, base) =>
-      val recElems = elems.view.mapValues(transform).toMap
+      val recElems = elems.view.mapValues(transform).toOrderedMap
       val recDefault = transform(default)
       bindIfCannotDuplicate(size, "sz") { sz =>
         t.Assert(

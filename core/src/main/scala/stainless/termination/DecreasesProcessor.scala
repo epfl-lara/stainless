@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+
 import scala.concurrent.duration._
 import scala.annotation.tailrec
 import solvers._
@@ -81,16 +84,16 @@ class DecreasesProcessor(override val checker: ProcessingPipeline)
 
   private object MeasureRegister {
     // change cache to contain only idenfier
-    private val cache: MutableMap[FunDef, Set[(Option[Relation], Expr, BigInt)]] = MutableMap.empty
-    private val measures: MutableMap[FunDef, Expr] = MutableMap.empty
+    private val cache: MutableMap[FunDef, Set[(Option[Relation], Expr, BigInt)]] = MutableOrderedMap.empty
+    private val measures: MutableMap[FunDef, Expr] = MutableOrderedMap.empty
     def add(fd: FunDef, r: Option[Relation], measure: Expr, index: BigInt) = cache.get(fd) match {
       case Some(s) => cache.update(fd, s + ((r, measure, index)))
-      case None    => cache += (fd -> Set((r, measure, index)))
+      case None    => cache += (fd -> OrderedSet((r, measure, index)))
     }
     def has(fd: FunDef): Boolean = get(fd).nonEmpty
     def get(fd: FunDef): Set[(Option[Relation], Expr, BigInt)] = cache.get(fd) match {
       case Some(s) => s
-      case None    => Set.empty
+      case None    => OrderedSet.empty
     }
     def addMeasure(fd: FunDef, measure: Expr): Unit = measures += fd -> measure
     def getMeasure(fd: FunDef): Option[Expr] = measures.get(fd)
@@ -127,7 +130,7 @@ class DecreasesProcessor(override val checker: ProcessingPipeline)
               case (oRel, oExpr, oIndex) =>
                 val nCall = Relation(fd, path, fi, false) // for now we don't need inLambda
                 val rel = oRel match { case Some(r) => nCall `compose` r; case None => nCall }
-                val (freshParams, subst) = freshenBindings(rel.call.tfd.params, Map.empty)
+                val (freshParams, subst) = freshenBindings(rel.call.tfd.params, OrderedMap.empty)
                 val fullPath = rel.path `withBindings` (freshParams zip rel.call.args)
                 val oExprP = exprOps.replaceFromSymbols(subst, oExpr)
                 val (nRel, nExpr, nIndex) = (Some(rel), bindingsToLets(fullPath.bindings, oExprP), oIndex + 1)
@@ -142,7 +145,7 @@ class DecreasesProcessor(override val checker: ProcessingPipeline)
 
     }
 
-    fds.map(fd => rec(fd, Set())) // probably accumulate the already seen functions
+    fds.map(fd => rec(fd, OrderedSet())) // probably accumulate the already seen functions
   }
 
   /*

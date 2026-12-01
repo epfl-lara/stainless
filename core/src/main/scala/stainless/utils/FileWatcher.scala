@@ -2,6 +2,9 @@
 
 package stainless.utils
 
+import inox.collections.*
+
+
 import java.io.{ File, PrintWriter }
 import java.util.concurrent.TimeUnit
 
@@ -19,7 +22,7 @@ import scala.concurrent.Future
 class FileWatcher(ctx: inox.Context, files: Set[File], action: () => Unit) {
 
   def run(): Unit = {
-    val times = MutableMap[File, Long]() ++ (files map { f => f -> f.lastModified })
+    val times = MutableOrderedMap[File, Long]() ++ (files map { f => f -> f.lastModified })
 
     ctx.reporter.info(s"\n\nWaiting for source changes... (or press Enter to reload)\n\n")
 

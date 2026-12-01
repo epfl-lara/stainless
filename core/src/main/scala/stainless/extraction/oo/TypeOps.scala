@@ -4,6 +4,8 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
 trait TypeOps extends innerfuns.TypeOps { self =>
   protected val trees: Trees
   import trees._
@@ -150,12 +152,12 @@ trait TypeOps extends innerfuns.TypeOps { self =>
   }
 
   def leastUpperClassBound(ct1: ClassType, ct2: ClassType): Option[ClassType] = {
-    val cd1Ans = ct1.tcd.ancestors.map(_.id).toSet + ct1.id
-    val cd2Ans = ct2.tcd.ancestors.map(_.id).toSet + ct2.id
+    val cd1Ans = ct1.tcd.ancestors.map(_.id).toOrderedSet + ct1.id
+    val cd2Ans = ct2.tcd.ancestors.map(_.id).toOrderedSet + ct2.id
     // With multiple inheritance, the first common ancestor need not be the least one:
     // we look for the common ancestor that derives from all others
     def least(tcds: Seq[TypedClassDef]): Option[TypedClassDef] = tcds.find { tcd =>
-      val ans = tcd.ancestors.map(_.id).toSet + tcd.id
+      val ans = tcd.ancestors.map(_.id).toOrderedSet + tcd.id
       tcds.forall(other => ans contains other.id)
     }
     val ans1 = least((ct1.tcd +: ct1.tcd.ancestors).filter(tcd => cd2Ans contains tcd.id))
@@ -183,8 +185,8 @@ trait TypeOps extends innerfuns.TypeOps { self =>
   }
 
   def greatestLowerClassBound(ct1: ClassType, ct2: ClassType): Option[ClassType] = {
-    val cd1Desc = ct1.tcd.descendants.map(_.id).toSet + ct1.id
-    val cd2Desc = ct2.tcd.descendants.map(_.id).toSet + ct2.id
+    val cd1Desc = ct1.tcd.descendants.map(_.id).toOrderedSet + ct1.id
+    val cd2Desc = ct2.tcd.descendants.map(_.id).toOrderedSet + ct2.id
     val desc1 = (ct1.tcd +: ct1.tcd.descendants).find(tcd => cd2Desc contains tcd.id)
     val desc2 = (ct2.tcd +: ct2.tcd.descendants).find(tcd => cd1Desc contains tcd.id)
     (desc1, desc2) match {

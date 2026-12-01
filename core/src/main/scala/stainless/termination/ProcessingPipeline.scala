@@ -3,6 +3,9 @@
 package stainless
 package termination
 
+import inox.collections.*
+
+
 import scala.concurrent.duration._
 import scala.collection.mutable.{PriorityQueue, Map => MutableMap, LinkedHashSet => MutableSet}
 
@@ -29,7 +32,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
 
     def apply(fds: Seq[FunDef]): Problem = new Problem {
       val funDefs = fds
-      lazy val funSet = funDefs.toSet
+      lazy val funSet = funDefs.toOrderedSet
     }
   }
 
@@ -99,15 +102,15 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
   private val problems = new PriorityQueue[(Problem, Int)]
   private var running: Boolean = false
 
-  private val clearedMap: MutableMap[FunDef, (String, Option[Expr], InductiveLemmas)] = MutableMap.empty
-  private val brokenMap: MutableMap[FunDef, (String, NonTerminating)] = MutableMap.empty
+  private val clearedMap: MutableMap[FunDef, (String, Option[Expr], InductiveLemmas)] = MutableOrderedMap.empty
+  private val brokenMap: MutableOrderedMap[FunDef, (String, NonTerminating)] = MutableOrderedMap.empty
 
   private val unsolved: MutableSet[Problem] = MutableSet.empty
   private val dependencies: MutableSet[Problem] = MutableSet.empty
 
   def isProblem(fd: FunDef): Boolean = {
     lazy val callees = transitiveCallees(fd)
-    lazy val problemDefs = problems.flatMap(_._1.funDefs).toSet
+    lazy val problemDefs = problems.flatMap(_._1.funDefs).toOrderedSet
     unsolved.exists(_.contains(fd)) ||
     dependencies.exists(_.contains(fd)) ||
     unsolved.exists(_.funDefs exists callees) ||
@@ -143,7 +146,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
     reporter.debug(sb.toString)
   }
 
-  private val terminationCache: MutableMap[FunDef, TerminationGuarantee] = MutableMap.empty
+  private val terminationCache: MutableMap[FunDef, TerminationGuarantee] = MutableOrderedMap.empty
 
   def terminates(fd: FunDef): TerminationGuarantee = terminationCache.get(fd) match {
     case Some(guarantee) =>
@@ -195,13 +198,13 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
         if (funDefs(fd1) && funDefs(fd2)) Some(fd1 -> fd2) else None
     }
 
-    val callGraph = pairs.groupBy(_._1).view.mapValues(_.map(_._2)).toMap
+    val callGraph = pairs.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
     val allComponents = inox.utils.SCC.scc(callGraph)
 
     val notWellFormed = (for (fd <- funDefs; reason <- dtChecker `check` fd) yield {
       processResult(Broken(fd, reason), "WF-checker")
       fd
-    }).toSet
+    }).toOrderedSet
 
     val problemComponents = allComponents.filter { fds =>
       fds.flatMap(fd => transitiveCallees(fd)) exists fds
@@ -219,7 +222,7 @@ trait ProcessingPipeline extends TerminationChecker with inox.utils.Interruptibl
 
     // Consider @unchecked functions as terminating.
     val (uncheckedProblems, toCheck) = newProblems.partition(_.forall(_.flags contains DropVCs))
-    for (fd <- uncheckedProblems.toSet.flatten) {
+    for (fd <- uncheckedProblems.toOrderedSet.flatten) {
       processResult(Cleared(fd, None, None), "Unchecked")
     }
 

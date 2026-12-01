@@ -4,6 +4,9 @@ package stainless
 package extraction
 package xlang
 
+import inox.collections.*
+
+
 import stainless.ast.{Symbol, SymbolIdentifier}
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -80,11 +83,11 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
   override def invalidate(id: Identifier): Unit = ()
 
   // The binder is the same for all types `p.C`, so that types with the same path are equal
-  private val binders = MutableMap[Identifier, Identifier]()
-  private val outerFields = MutableMap[Identifier, Identifier]()
-  private val outerAccessors = MutableMap[Identifier, Identifier]()
-  private val outerAccessorSymbols = MutableMap[Identifier, Symbol]()
-  private val outerRefAccessors = MutableMap[Identifier, Identifier]()
+  private val binders = MutableOrderedMap[Identifier, Identifier]()
+  private val outerFields = MutableOrderedMap[Identifier, Identifier]()
+  private val outerAccessors = MutableOrderedMap[Identifier, Identifier]()
+  private val outerAccessorSymbols = MutableOrderedMap[Identifier, Symbol]()
+  private val outerRefAccessors = MutableOrderedMap[Identifier, Identifier]()
   private lazy val invSymbol = Symbol("inv")
 
   private def fullName(id: Identifier): String = id match {
@@ -190,7 +193,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
       */
     def dependentFieldType(cd: ClassDef, vd: ValDef): Option[Type] = {
       val outer = outerFieldOf(cd)
-      val previous = (outer.toSeq ++ cd.fields.takeWhile(_.id != vd.id)).map(_.id).toSet
+      val previous = (outer.toSeq ++ cd.fields.takeWhile(_.id != vd.id)).map(_.id).toOrderedSet
       val ct = ClassType(cd.id, cd.typeArgs).copiedFrom(cd)
       val classes = enclosing(cd.id)
       var ok = true
@@ -199,7 +202,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
         else classes.indexWhere(c => derivesFrom(c, tct.id) || derivesFrom(thisType(c).id, tct.id))
       def path(e: Expr): Expr = {
         // The selections of previous fields are kept as is
-        val kept = MutableMap[Variable, Expr]()
+        val kept = MutableOrderedMap[Variable, Expr]()
         val e1 = exprOps.preMap {
           case cs @ ClassSelector(This(tct), fid) if tct.id == cd.id && previous(fid) =>
             val v = Variable.fresh("field", cs.getType).copiedFrom(cs)
@@ -218,7 +221,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
             Some(res)
           case _ => None
         } (e1)
-        exprOps.replace(kept.toMap.map { case (v, cs) => (v: Expr) -> cs }, e2)
+        exprOps.replace(kept.toOrderedMap.map { case (v, cs) => (v: Expr) -> cs }, e2)
       }
       val res = typeOps.postMap {
         case PathType(p, pct) if mentionsThis(p) => Some(PathType(path(p), pct).copiedFrom(vd))
@@ -240,12 +243,12 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
           case _ => None
         }
       }
-    }.filter(_._2.nonEmpty).toMap
+    }.filter(_._2.nonEmpty).toOrderedMap
 
     def freshenRefinements(tpe: Type): Type = typeOps.postMap {
       case rt @ RefinementType(vd, pred) =>
         val nvd = vd.freshen
-        Some(RefinementType(nvd, exprOps.replaceFromSymbols(Map(vd -> nvd.toVariable), pred)).copiedFrom(rt))
+        Some(RefinementType(nvd, exprOps.replaceFromSymbols(OrderedMap(vd -> nvd.toVariable), pred)).copiedFrom(rt))
       case _ => None
     } (tpe)
 
@@ -278,7 +281,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
       /** The type arguments of the classes enclosing `cls` and its ancestors, as seen within `cls`. */
       private lazy val contextSubst: Map[TypeParameter, Type] = cls match {
         case Some(id) => ancestorsTypeSubst(ClassType(id, symbols.getClass(id).typeArgs), enclosingTypeSubst(id))
-        case None => Map.empty
+        case None => OrderedMap.empty
       }
 
       /** The class type `ct`, with the type arguments of its enclosing classes, given by the outer instance `path`
@@ -291,7 +294,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
 
       /** The type of the outer instance of an instance of the (lifted) class type `ct`, a member class. */
       private def outerTypeOf(ct: ClassType): Type =
-        typeOps.instantiateType(transform(outerType(ct.id)), (liftedTypeParams(ct.id).map(_.tp) zip ct.tps).toMap)
+        typeOps.instantiateType(transform(outerType(ct.id)), (liftedTypeParams(ct.id).map(_.tp) zip ct.tps).toOrderedMap)
 
       override def transform(tpe: Type): Type = tpe match {
         case PathType(path, ct) =>
@@ -396,7 +399,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
     val (invariants, newInvariants) = {
       val existing = symbols.functions.values.filter(_.flags contains IsInvariant).flatMap { fd =>
         ownerClass(fd.flags).filter(fieldInvariants.contains).map(_ -> fd)
-      }.toMap
+      }.toOrderedMap
       // Invariants override each other, and share the same symbol
       val sym = symbols.functions.values.find(_.flags contains IsInvariant).map(_.id).collect {
         case sid: SymbolIdentifier => sid.symbol
@@ -415,7 +418,7 @@ class MemberClasses(override val s: Trees)(override val t: s.type)
       }
       (updated.toSeq, added.toSeq)
     }
-    val invariantIds = invariants.map(_.id).toSet
+    val invariantIds = invariants.map(_.id).toOrderedSet
 
     val functions = (symbols.functions.values.filterNot(fd => invariantIds(fd.id)) ++ invariants ++ newInvariants ++ accessors ++ outerRefs).map { fd =>
       new Transformer(ownerClass(fd.flags)).transform(fd)

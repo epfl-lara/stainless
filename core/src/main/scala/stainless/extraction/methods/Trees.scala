@@ -4,6 +4,9 @@ package stainless
 package extraction
 package methods
 
+import inox.collections.*
+
+
 trait Trees extends throwing.Trees { self =>
 
   override protected def unapplyScrut(scrut: Expr, up: UnapplyPattern)(using s: Symbols): Expr =
@@ -118,7 +121,7 @@ trait Trees extends throwing.Trees { self =>
 
       val methods = cd.methods.map(getFunction)
       val fds = methods.filter(fd => !fd.getFieldDefPosition.isEmpty && fd.isField(isLazy = false))
-      val fids = fds.map(_.id).toSet
+      val fids = fds.map(_.id).toOrderedSet
 
       for (fd <- fds) {
         val fid = fd.id
@@ -155,7 +158,7 @@ trait Trees extends throwing.Trees { self =>
         }(fd.fullBody)
       }
 
-      val ancestors = cd.ancestors(using this).map(cd => cd.id -> cd).toMap
+      val ancestors = cd.ancestors(using this).map(cd => cd.id -> cd).toOrderedMap
 
       // Check that type members overrides are well-typed
       cd.typeMembers.foreach { id =>
@@ -210,7 +213,7 @@ trait Trees extends throwing.Trees { self =>
           // Also instantiates the type parameters of the classes enclosing `acd`, if it is a member class
           val asubst = memberTypeSubst(This(cd.typed.toType)) ++ acd.tpSubst
 
-          val tpSubst = (fd.typeArgs zip sfd.typeArgs).toMap
+          val tpSubst = (fd.typeArgs zip sfd.typeArgs).toOrderedMap
 
           (fd.typeArgs zip sfd.typeArgs).foreach { case (tp, stp) =>
             val TypeBounds(lo, hi, _) = tp.bounds
@@ -347,11 +350,11 @@ class ExprOps(override val trees: Trees) extends throwing.ExprOps(trees) {
   /** Freshen the type parameters, fields, methods and type members of the given [[ClassDef]]. */
   def freshenClass(enclosingFn: FunDef, cd: ClassDef, methods: Seq[FunDef], typeMembers: Seq[TypeDef]): (FunDef, ClassDef, Seq[FunDef], Seq[TypeDef]) = {
     val typeArgs = freshenTypeParams(cd.typeArgs)
-    val tpSubst = (cd.typeArgs zip typeArgs).toMap
+    val tpSubst = (cd.typeArgs zip typeArgs).toOrderedMap
 
     val (fieldSubst, fields) = cd.fields
       .map(vd => vd.copy(tpe = typeOps.instantiateType(vd.tpe, tpSubst)))
-      .foldLeft((Map[Identifier, ValDef](), Seq[ValDef]())) { case ((paramSubst, params), vd) =>
+      .foldLeft((OrderedMap[Identifier, ValDef](), Seq[ValDef]())) { case ((paramSubst, params), vd) =>
         val nvd = ValDef(vd.id.freshen, vd.tpe, vd.flags).copiedFrom(vd)
         (paramSubst + (vd.id -> nvd), params :+ nvd)
       }

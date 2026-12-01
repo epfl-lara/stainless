@@ -4,6 +4,8 @@ package stainless
 package genc
 package ir
 
+import scala.collection.mutable.LinkedHashSet
+
 import collection.mutable.{ Set => MutableSet }
 
 /*
@@ -32,7 +34,7 @@ abstract class Visitor[S <: IR](val ir: S) {
   protected def visit(e: Expr): Unit = ()
   protected def visit(typ: Type): Unit = ()
 
-  private val funCache = MutableSet[FunDef]()
+  private val funCache = LinkedHashSet[FunDef]()
 
   private def rec(prog: Prog): Unit = {
     prog.decls.foreach { case (decl, _) => rec(decl) }

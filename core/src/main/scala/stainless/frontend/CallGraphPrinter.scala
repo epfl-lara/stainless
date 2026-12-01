@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import stainless.extraction.xlang.{trees => xt}
 
 import inox.utils.Graphs._
@@ -20,19 +22,19 @@ object CallGraphPrinter {
       !fd.isInvariant &&
       !fd.isSynthetic &&
       !fd.getPos.file.toString.contains("stainless_")
-    }.toSet
-    val map = displayedFds.groupBy(fd => fd.getPos.file)
+    }.toOrderedSet
+    val map = displayedFds.orderedGroupBy(fd => fd.getPos.file)
 
     val fw = new java.io.FileWriter("CallGraph.dot")
 
     fw.write("digraph G {\n")
 
-    val nodes = scala.collection.mutable.Set[String]()
-    var edges = scala.collection.mutable.Set[(String, String)]()
+    val nodes = scala.collection.mutable.LinkedHashSet[String]()
+    var edges = scala.collection.mutable.LinkedHashSet[(String, String)]()
 
     // print dependencies within each file
     for ((fullName, fds) <- map) {
-      val fdSet = fds.map(_.id).toSet
+      val fdSet = fds.map(_.id).toOrderedSet
       val name0 = fullName.getName.takeWhile(c => c != '.')
       val name = if (name0.isEmpty) "Unknown" else name0
 
@@ -69,7 +71,7 @@ object CallGraphPrinter {
     fw.write("\n\n")
     // print dependencies across files
     for ((fullName, fds) <- map) {
-      val fdSet = fds.map(_.id).toSet
+      val fdSet = fds.map(_.id).toOrderedSet
       for (fd1 <- fds)
         for (id2 <- (symbols.dependencies(fd1.id) & displayedFds.map(_.id)) -- fdSet) {
           val name1 = fd1.id.toString

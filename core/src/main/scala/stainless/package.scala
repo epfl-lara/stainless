@@ -91,7 +91,7 @@ package object stainless {
     object printer extends ast.ScalaPrinter { val trees: stainless.trees.type = stainless.trees }
   }
 
-  val stainlessSemantics: inox.SemanticsProvider { val trees: stainless.trees.type } =
+  lazy val stainlessSemantics: inox.SemanticsProvider { val trees: stainless.trees.type } =
     new inox.SemanticsProvider {
       val trees: stainless.trees.type = stainless.trees
 

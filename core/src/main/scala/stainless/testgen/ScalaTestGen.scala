@@ -3,6 +3,9 @@
 package stainless
 package testgen
 
+import inox.collections.*
+
+
 import stainless.extraction.xlang
 import xlang.{trees => xt}
 import stainless.verification._
@@ -43,7 +46,7 @@ object ScalaTestGen {
         XLangTestGen.generateTestCase(i + testCaseNbrOffset).map((_, fd) => (fd.id.name, fd.body.get))
     }
 
-    val existingTests = existingContent.toSet.flatMap(_.testBodies)
+    val existingTests = existingContent.toOrderedSet.flatMap(_.testBodies)
 
     val printer = new CustomPrinter
     val testCases = xtTestCases.flatMap { case (name, funBody) =>
@@ -108,7 +111,7 @@ object ScalaTestGen {
         }.unzip
         val (existingImports, importsIxs) = parseExistingImports(lines)
         val linesNoImports = lines.zipWithIndex.filterNot((_, ix) => importsIxs(ix)).map(_._1)
-        Some(ExistingContent(testNbrs.maxOption.getOrElse(0), existingTestBodies.toSet, existingImports, linesNoImports))
+        Some(ExistingContent(testNbrs.maxOption.getOrElse(0), existingTestBodies.toOrderedSet, existingImports, linesNoImports))
       } finally {
         existingContentSrc.close()
       }
@@ -134,35 +137,35 @@ object ScalaTestGen {
           (iden, idens) match {
             case (Some(iden), None) =>
               // Single identifier import (possibly with a prefix path) such as `import Foo` or `import aa.bb.Foo`
-              Some(Imports(Map(Path(prefixPath) -> Set(iden))) -> ix)
+              Some(Imports(OrderedMap(Path(prefixPath) -> OrderedSet(iden))) -> ix)
             case (None, Some(idensStr)) if prefixPath.nonEmpty =>
               // Multiple identifier imports with a prefix path such as `import aa.bb.{Foo, Qux, cc}`
-              val idens = idensStr.split(",").map(_.trim).toSet
-              Some(Imports(Map(Path(prefixPath) -> idens)) -> ix)
+              val idens = idensStr.split(",").map(_.trim).toOrderedSet
+              Some(Imports(OrderedMap(Path(prefixPath) -> idens)) -> ix)
             case _ => None // Should not happen, if it does, silently ignore
           }
         }
       }.unzip
-    val imports = importss.foldLeft(Imports(Map.empty))(_ ++ _)
-    (imports, ixs.toSet)
+    val imports = importss.foldLeft(Imports(OrderedMap.empty))(_ ++ _)
+    (imports, ixs.toOrderedSet)
   }
 
-  private val baseImports = Imports(Map(
-    Path(Seq("stainless")) -> Set("_"),
-    Path(Seq("stainless", "lang")) -> Set("_"),
-    Path(Seq("stainless", "collection")) -> Set("_"),
-    Path(Seq("stainless", "math")) -> Set("_"),
-    Path(Seq("stainless", "math", "Unsigned")) -> Set("_"),
+  private val baseImports = Imports(OrderedMap(
+    Path(Seq("stainless")) -> OrderedSet("_"),
+    Path(Seq("stainless", "lang")) -> OrderedSet("_"),
+    Path(Seq("stainless", "collection")) -> OrderedSet("_"),
+    Path(Seq("stainless", "math")) -> OrderedSet("_"),
+    Path(Seq("stainless", "math", "Unsigned")) -> OrderedSet("_"),
   ))
 
   private case class Path(parts: Seq[String])
 
   private case class Imports(imports: Map[Path, Set[String]]) {
     def ++(other: Imports): Imports = {
-      Imports((imports.keySet ++ other.imports.keySet).foldLeft(Map.empty) {
+      Imports((imports.keySet ++ other.imports.keySet).foldLeft(OrderedMap.empty) {
         case (acc, path) =>
-          val idens0 = imports.getOrElse(path, Set.empty) ++ other.imports.getOrElse(path, Set.empty)
-          val idens = if (idens0.contains("_")) Set("_") else idens0
+          val idens0 = imports.getOrElse(path, OrderedSet.empty) ++ other.imports.getOrElse(path, OrderedSet.empty)
+          val idens = if (idens0.contains("_")) OrderedSet("_") else idens0
           acc + (path -> idens)
       })
     }
@@ -187,12 +190,12 @@ object ScalaTestGen {
   }
 
   private class ImportsCollector extends xt.ConcreteOOSelfTreeTraverser {
-    var imports: Imports = Imports(Map.empty)
+    var imports: Imports = Imports(OrderedMap.empty)
 
     override def traverse(id: Identifier): Unit = id match {
       case sid: SymbolIdentifier =>
         assert(sid.symbol.path.nonEmpty)
-        imports ++= Imports(Map(Path(sid.symbol.path.init) -> Set(sid.symbol.path.last)))
+        imports ++= Imports(OrderedMap(Path(sid.symbol.path.init) -> OrderedSet(sid.symbol.path.last)))
       case _ => ()
     }
   }

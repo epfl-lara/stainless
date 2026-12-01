@@ -1,6 +1,9 @@
 package stainless
 package equivchk
 
+import inox.collections.*
+
+
 import inox.Context
 import io.circe.Json
 import stainless.extraction._
@@ -39,7 +42,7 @@ object optN extends inox.IntOptionDef("equivchk-n", EquivalenceChecker.defaultN,
 object optInitScore extends inox.IntOptionDef("equivchk-init-score", EquivalenceChecker.defaultInitScore, "<int>")
 object optInitWeights extends inox.OptionDef[Map[String, Int]] {
   val name = "equivchk-init-weights"
-  val default = Map.empty
+  val default = OrderedMap.empty
   val parser = s => {
     def tryParsePair(s: String): Option[(String, Int)] = {
       val ix = s.lastIndexOf(':')
@@ -58,7 +61,7 @@ object optInitWeights extends inox.OptionDef[Map[String, Int]] {
         case None => None
       }
     }
-    go(0, Map.empty)
+    go(0, OrderedMap.empty)
   }
   val usageRhs = "fn1:w1,fn2:w2,..."
 }
@@ -148,9 +151,9 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
       gen <- underlyingRun1.execute(toProcess, plainSyms, ExtractionSummary.Node(traceSummary, plainSummary))
       _ = checked.add(gen)
       invalidVCsCands = counterExamples(gen).flatMap {
-        case (vc, ctex) => ec.reportUnsafe(gen.program)(gen, vc, ctex).getOrElse(Set.empty)
+        case (vc, ctex) => ec.reportUnsafe(gen.program)(gen, vc, ctex).getOrElse(OrderedSet.empty)
       }.toSeq.distinct
-      unknownsSafetyCands = unknowns(gen).flatMap(ec.reportUnknown(gen.program)(gen, _).getOrElse(Set.empty)).toSeq.distinct
+      unknownsSafetyCands = unknowns(gen).flatMap(ec.reportUnknown(gen.program)(gen, _).getOrElse(OrderedSet.empty)).toSeq.distinct
       _ = debugInvalidVCsCandidates(invalidVCsCands)
       _ = debugUnknownsSafetyCandidates(unknownsSafetyCands)
       trRes <- equivCheck(ec, checked)
@@ -204,7 +207,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     }
 
     val allRecords = genRecors ++ valid ++ unsafe ++ unequiv ++ wrgs ++ unknwsSafety ++ unknwsEquiv
-    new EquivalenceCheckingAnalysis(ids.toSet, allRecords, general.extractionSummary, checked.get)
+    new EquivalenceCheckingAnalysis(ids.toOrderedSet, allRecords, general.extractionSummary, checked.get)
   }
 
   private def equivCheck(ec: EquivalenceChecker, checked: Checked): Future[ec.Results] = {
@@ -263,7 +266,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     analysis.vrs.collect {
       case (vc, VCResult(VCStatus.Invalid(VCStatus.CounterExample(model)), _, _, _, _)) =>
         vc -> model
-    }.toMap
+    }.toOrderedMap
   }
 
   private def unknowns(analysis: VerificationAnalysis) = {

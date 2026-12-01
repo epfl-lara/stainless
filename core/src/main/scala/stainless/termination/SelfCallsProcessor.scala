@@ -3,6 +3,8 @@
 package stainless
 package termination
 
+import scala.collection.mutable.LinkedHashSet
+
 import scala.collection.mutable.{Set => MutableSet}
 
 class SelfCallsProcessor(override val checker: ProcessingPipeline) extends Processor("Self Calls Processor", checker) {
@@ -26,7 +28,7 @@ class SelfCallsProcessor(override val checker: ProcessingPipeline) extends Proce
   }
 
   private def alwaysCalls(expr: Expr, fid: Identifier): Boolean = {
-    val seen: MutableSet[Identifier] = MutableSet.empty
+    val seen: MutableSet[Identifier] = LinkedHashSet.empty
     var result: Boolean = false
 
     transformWithPC(expr)((e, path, op) => e match {

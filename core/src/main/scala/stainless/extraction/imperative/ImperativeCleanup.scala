@@ -4,6 +4,8 @@ package stainless
 package extraction
 package imperative
 
+import inox.collections.*
+
 /** Cleanup the program after running imperative desugaring.
   *
   * This functions simplifies away typical pattern of expressions
@@ -56,7 +58,7 @@ class ImperativeCleanup(override val s: Trees, override val t: oo.Trees)
         case s.Let(vd, tuple, Lets(lets, s.Tuple(es))) =>
           vd.getType match {
             case s.TupleType(bases) =>
-              val letsMap = lets.map { case (vd, e) => (vd.id, e) }.toMap
+              val letsMap = lets.map { case (vd, e) => (vd.id, e) }.toOrderedMap
               // All let-bindings are used in the "returned" value `es`
               lazy val returnedLets = letsMap.keySet.filter(id => es.exists { case v: s.Variable => v.id == id; case _ => false })
               // All values in `es` are reconstruction of selections of `vd`

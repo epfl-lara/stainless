@@ -2,6 +2,8 @@
 
 package stainless
 
+import inox.collections.*
+
 import inox.{Reporter, Options, OptionDef, OptionValue}
 
 import java.io.File
@@ -74,9 +76,9 @@ object Configuration {
     val conf = ConfigFactory.parseFile(file)
     val entries = conf.entrySet.asScala.map { entry =>
       entry.getKey -> convert(entry.getKey, entry.getValue)
-    }.toMap
+    }.toOrderedMap
 
-    val optDefMap = options.view.groupBy(_.name).view.mapValues(_.head).toMap
+    val optDefMap = options.view.orderedGroupBy(_.name).view.mapValues(_.head).toOrderedMap
 
     val optValues = entries map { case (name, str) =>
       optDefMap.get(name) map { optDef =>

@@ -3,6 +3,8 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
 import coursier._
 import coursier.parse.DependencyParser
 
@@ -20,7 +22,7 @@ object optExtraDeps extends inox.OptionDef[Set[Dependency]] {
     import inox.OptionParsers._
 
     val name     = "extra-deps"
-    val default  = Set.empty[Dependency]
+    val default  = OrderedSet.empty[Dependency]
     val usageRhs = "org:name:version,..."
 
     private val depParser: OptionParser[Dependency] =
@@ -34,7 +36,7 @@ object optExtraResolvers extends inox.OptionDef[Set[Repository]] {
     import inox.OptionParsers._
 
     val name     = "extra-resolvers"
-    val default  = Set.empty[Repository]
+    val default  = OrderedSet.empty[Repository]
     val usageRhs = "URL,..."
 
     private val repoParser: OptionParser[Repository] =
@@ -48,7 +50,7 @@ class DependencyResolver(ctx: inox.Context, repositories: Set[Repository]) {
   import DependencyResolver._
   import ctx.{reporter, options}
 
-  private val defaultRepositories: Set[Repository] = Set(
+  private val defaultRepositories: Set[Repository] = OrderedSet(
     Repositories.bintray("epfl-lara", "maven")
   )
 
@@ -60,7 +62,7 @@ class DependencyResolver(ctx: inox.Context, repositories: Set[Repository]) {
     val fetch = Fetch()
       .withDependencies(deps.map(_.withTransitive(false)).toSeq)
       .addRepositories(repos.toSeq*)
-      .withClassifiers(Set(Classifier.sources))
+      .withClassifiers(OrderedSet(Classifier.sources))
 
     reporter.debug(s"Fetching ${deps map prettyName mkString ", "}...")
 

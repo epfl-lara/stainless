@@ -3,6 +3,10 @@
 package stainless
 package frontend
 
+import inox.collections.*
+
+import scala.collection.mutable.LinkedHashSet
+
 import stainless.utils.LibraryFilter
 import extraction.xlang.{TreeSanitizer, trees as xt}
 import extraction.utils.ConcurrentCache
@@ -79,7 +83,7 @@ class SplitCallBack(components: Seq[Component])(using override val context: inox
 
     processSymbols(symbols)
 
-    if (report != null) report = report.filter(recentIdentifiers.toSet)
+    if (report != null) report = report.filter(recentIdentifiers.toOrderedSet)
     recentIdentifiers.clear()
     toProcess.clear()
   }
@@ -119,10 +123,10 @@ class SplitCallBack(components: Seq[Component])(using override val context: inox
   private var report: Report = scala.compiletime.uninitialized
 
   /** Set of classes/functions seen during the last callback cycle. */
-  private val recentIdentifiers = MutableSet[Identifier]()
+  private val recentIdentifiers = LinkedHashSet[Identifier]()
 
   /** Set of functions that still need to be processed. */
-  private val toProcess = MutableSet[Identifier]()
+  private val toProcess = LinkedHashSet[Identifier]()
 
   /** Current set of symbols */
   private var symbols = xt.NoSymbols
@@ -137,17 +141,17 @@ class SplitCallBack(components: Seq[Component])(using override val context: inox
   /******************* Internal Helpers ***********************************************************/
 
   private def processSymbols(syms: xt.Symbols): Unit = {
-    val ignoreFlags = Set("library", "synthetic")
+    val ignoreFlags = OrderedSet("library", "synthetic")
     reportProgress("Preprocessing the symbols...")
     // Each function is processed with the functions it is mutually recursive with. The strongly connected
     // components are computed once, since computing the dependencies of every dependency of every function
     // is quadratic in the size of the program.
     val components: Map[Identifier, Set[Identifier]] =
-      syms.dependencyGraph.stronglyConnectedComponents.N.flatMap(scc => scc.map(_ -> scc)).toMap
-    val ids = syms.functions.keys
+      syms.dependencyGraph.stronglyConnectedComponents.N.flatMap(scc => scc.map(_ -> scc)).toOrderedMap
+    val ids = syms.functions.keySet
       .filterNot(id => syms.getFunction(id).flags.exists(f => ignoreFlags contains f.name))
-      .flatMap(id => components.getOrElse(id, Set(id)).filter(syms.lookupFunction(_).nonEmpty) + id)
-      .toSet
+      .flatMap(id => components.getOrElse(id, OrderedSet(id)).filter(syms.lookupFunction(_).nonEmpty) + id)
+      .toOrderedSet
     val toRun = this.synchronized {
       val res = ids.filter(toProcess)
       toProcess --= ids

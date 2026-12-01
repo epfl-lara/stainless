@@ -4,6 +4,9 @@ package stainless
 package extraction
 package oo
 
+import inox.collections.*
+
+
 trait ClassSymbols { self1: Trees =>
 
   def mkSymbols(
@@ -13,7 +16,7 @@ trait ClassSymbols { self1: Trees =>
     typeDefs: Map[Identifier, TypeDef],
   ): Symbols
 
-  val NoSymbols = mkSymbols(Map.empty, Map.empty, Map.empty, Map.empty)
+  val NoSymbols = mkSymbols(OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty)
 
   abstract class ClassSymbols(override val trees: self1.type) extends OOAbstractSymbols { self2: Symbols =>
     def this() = this(self1)

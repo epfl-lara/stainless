@@ -1,6 +1,9 @@
 package stainless
 package verification
 
+import inox.collections.*
+
+
 import CoqExpression._
 
 /**
@@ -430,7 +433,7 @@ case class CoqTacticPattern(context: Map[CoqIdentifier,CoqExpression], goal: Coq
 object CoqExpression {
   // Coq identifiers print as their name, so the identifiers that the encoder makes up only
   // need to be equal when they have the same name and are made from the same identifier.
-  private val madeUpIds = scala.collection.concurrent.TrieMap[(String, Option[Identifier]), Identifier]()
+  private val madeUpIds = scala.collection.concurrent.TrieMap[(String, Option[Identifier]), Identifier]()  // scalafix:ok NoHashCollections; lookups only
 
   /** The identifier named `name` that stands for `base` in Coq. */
   def derivedIdentifier(name: String, base: Identifier): Identifier =
@@ -497,7 +500,7 @@ object CoqExpression {
 
   def validCoqIdentifier(s: String) = s `matches` """[A-Z|a-z|_][\w_]*"""
 
-  val coqKeywords = Map(
+  val coqKeywords = OrderedMap(
     "forall" -> "_forall",
     "exists" -> "_exists",
     "exists2" -> "_exists2"
