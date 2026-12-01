@@ -4,6 +4,7 @@ package stainless.collection
 
 
 import scala.reflect.ClassTag
+import scala.compiletime.uninitialized
 import stainless.lang.{ghost => ghostExpr, *}
 import stainless.annotation.*
 import stainless.collection.{List, Cons, Nil}
@@ -22,42 +23,61 @@ object LArray {
     res.size == size && res.toList() == List.fill(size)(default)
   )
 
-  @opaque @pure def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
+  /** Trusted (`@extern`), as it creates the array; `LArrayUtils.lemmaArrayToListFill` proves the list part. */
+  @extern @pure
+  def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
     require(0 <= size)
-    val res = LArray(Array.fill[T](size)(default))
-    ghostExpr({
-      // before the fill lemma: its facts on `List.fill` make this simple conversion time out
-      LArrayUtils.lemmaConversionBackForth(size)
-      unfold(res.size)
-      assert(res.size == BigInt(size))
-      LArrayUtils.lemmaArrayToListFill(size, default, 0)
-      assert(res.isize == size)
-      unfold(res.toList())
-      assert(res.toList() == List.fill(BigInt(size))(default))
-    })
+    val res = new LArray[T](List.fill(BigInt(size))(default))
+    res.data = Array.fill[T](size)(default)
     res
   }.ensuring(res =>
     res.isize == size && res.size == BigInt(size) && res.toList() == List.fill(BigInt(size))(default)
   )
+
+  /** `a.equals(b)` holds if and only if `a` and `b` have the same elements.
+    *
+    * The postcondition of `equals` gives it only when `b` passes its type test `LArray[T]`, which checks the type of
+    * every element of `b.toList()`; `LArrayUtils.lemmaIsListOf` proves it by induction.
+    */
+  @ghost @opaque
+  def lemmaEquals[T](a: LArray[T], b: LArray[T]): Unit = {
+    LArrayUtils.lemmaIsListOf(b.toList())
+    assert(LArrayUtils.isLArray[T](b))
+  }.ensuring(_ => a.equals(b) == (a.toList() == b.toList()))
 }
 
 /** A mutable array, backed by a native `Array` at runtime, whose specification
   * is a `List`.
+  *
+  * Stainless does not see the array (it is `@ignore`d), as in `IArray`, so that `equals(other: Any)` can be visible:
+  * with a visible `Array` field, its type test makes Stainless reject the program with "ADT Object must appear only
+  * in strictly positive positions of Object".
+  *
+  * The specification is therefore the ghost field `_toList`, returned by `toList()`, rather than a `toList()` computed
+  * from the array. Without a field visible to Stainless, all `LArray`s would be equal for Stainless, and the
+  * postcondition of `update` would make it unsound.
+  *
+  * The methods that use the array are trusted (`@extern`): their postconditions, which relate the array to the list,
+  * are axioms. The lemmas of `LArrayUtils` prove the list part of these axioms on arrays. The constructor is private,
+  * so that the array and the list are only created together, by the companion object.
   */
-
 @mutable
 @library
-case class LArray[T](private val data: Array[T]) {
+case class LArray[T] private (@ghost private var _toList: List[T]) {
+  require(_toList.size <= BigInt(Int.MaxValue))
+
+  @ignore
+  private var data: Array[T] = uninitialized
 
   /** The abstraction of this array: its elements, in order. */
-  @ghost @pure @opaque
-  def toList(): List[T] = LArrayUtils.arrayToList(data, 0)
+  @ghost @pure
+  def toList(): List[T] = _toList
 
-  @ignore @extern @opaque @pure
+  @extern @pure
   override def equals(other: Any): Boolean = {
     other match {
-      case that: LArray[T] =>
-        if this.isize != that.isize then false
+      case that: LArray[T] @unchecked =>
+        if this.data.length != that.data.length then false
         else {
           var i = 0
           while (i < data.length) {
@@ -69,79 +89,79 @@ case class LArray[T](private val data: Array[T]) {
       case _ => false
     }
   }.ensuring(res =>
-    res == (other match {
-      case that: LArray[T] => this.toList() == that.toList()
-      case _               => false
-    })
+    other match {
+      case that: LArray[T] @unchecked => res == (this.toList() == that.toList())
+      case _ => res == false
+    }
   )
 
-  @opaque @pure
+  @extern @pure
   def size: BigInt = {
-    ghostExpr(unfold(toList()))
     BigInt(data.length)
-  }.ensuring(res =>
-    res == toList().size && 0 <= res && res <= BigInt(
-      Int.MaxValue
-    ) && res.toInt == data.length && res == BigInt(data.length)
-  )
+  }.ensuring(res => res == toList().size && 0 <= res && res <= BigInt(Int.MaxValue))
 
-  @opaque @pure
+  @extern @pure
   def isize: Int = {
     data.length
-  }.ensuring(res => res == size.toInt && BigInt(res) == size && 0 <= res)
+  }.ensuring(res => res == size.toInt && BigInt(res) == size && BigInt(res) == toList().size && 0 <= res)
 
-  @opaque @pure
+  @extern @pure
   def apply(i: BigInt): T = {
     require(0 <= i && i < size)
-    ghostExpr({
-      LArrayUtils.lemmaConversionBackForth(i)
-      LArrayUtils.lemmaToIntBigIntConversionBothDirections(i, data.length)
-      LArrayUtils.lemmaArrayToListApply(data, 0, i.toInt)
-      unfold(toList())
-    })
     data(i.toInt)
   }.ensuring(res => res == toList()(i))
 
-  @opaque @pure
+  @extern @pure
   def apply(i: Int): T = {
     require(0 <= i && i < isize)
-    ghostExpr(LArrayUtils.lemmaArrayToListApply(data, 0, i))
-    ghostExpr(unfold(toList()))
     data(i)
-  }.ensuring(res => res == toList()(BigInt(i)))
+  }.ensuring(res => {
+    LArrayUtils.compareIntPreservedByToBigInt(i, isize)
+    res == toList()(BigInt(i))
+  })
 
-  @opaque
+  @extern
   def update(i: BigInt, v: T): Unit = {
     require(0 <= i && i < size)
-    ghostExpr({
-      LArrayUtils.lemmaToIntBigIntConversionBothDirections(i, data.length)
-      LArrayUtils.lemmaConversionBackForth(i)
-      val afterUpdate = snapshot(this)
-      afterUpdate.data(i.toInt) = v
-      unfold(this.toList())
-      unfold(afterUpdate.toList())
-      LArrayUtils.lemmaArrayToListUpdated(data, 0, i.toInt, v)
-    })
     data(i.toInt) = v
+    _toList = _toList.updated(i, v)
   }.ensuring(_ => toList() == old(this).toList().updated(i, v))
 
-  @opaque
+  @extern
   def update(i: Int, v: T): Unit = {
     require(0 <= i && i < isize)
-    ghostExpr({
-      val afterUpdate = snapshot(this)
-      afterUpdate.data(i) = v
-      unfold(this.toList())
-      unfold(afterUpdate.toList())
-      LArrayUtils.lemmaArrayToListUpdated(data, 0, i, v)
-
-    })
     data(i) = v
-  }.ensuring(_ => toList() == old(this).toList().updated(BigInt(i), v))
+    _toList = _toList.updated(BigInt(i), v)
+  }.ensuring(_ => {
+    LArrayUtils.compareIntPreservedByToBigInt(i, old(this).isize)
+    assert(BigInt(old(this).isize) == old(this).toList().size)
+    assert(BigInt(i) < old(this).toList().size)
+    toList() == old(this).toList().updated(BigInt(i), v)
+  })
 }
 
 @library
 object LArrayUtils {
+
+  def isLArray[T](x: Any): Boolean = x match {
+    case _: LArray[T] @unchecked => true
+    case _            => false
+  }
+
+  def isListOf[T](x: Any): Boolean = x match {
+    case _: List[T] @unchecked => true
+    case _ => false
+  }
+
+  /** A `List[T]` passes the type test `List[T]`, which checks the type of its elements one by one. */
+  @ghost @opaque
+  def lemmaIsListOf[T](l: List[T]): Unit = {
+    decreases(l)
+    l match {
+      case Cons(_, t) => lemmaIsListOf(t)
+      case Nil() => ()
+    }
+  }.ensuring(_ => isListOf[T](l))
 
   /** The elements of `arr` from index `from` (included) to its end, in order.
     *
@@ -195,7 +215,7 @@ object LArrayUtils {
     else lemmaArrayToListUpdatedBefore(arr, from + 1, i, v)
   }.ensuring(_ => arrayToList(arr.updated(i, v), from) == arrayToList(arr, from).updated(BigInt(i) - BigInt(from), v))
 
-  @ghost @opaque @inlineOnce
+  @ghost @opaque
   def lemmaArrayToListFill[T: ClassTag](n: Int, d: T, from: Int): Unit = {
     require(0 <= from && from <= n)
     decreases(n - from)
@@ -207,6 +227,10 @@ object LArrayUtils {
       assert(Array.fill[T](n)(d)(from) == d)
       assert(BigInt(n) - BigInt(from) - 1 == BigInt(n) - BigInt(from + 1))
       unfold(List.fill(BigInt(n) - BigInt(from))(d))
+      assert(arrayToList(Array.fill[T](n)(d), from) == Cons(d, arrayToList(Array.fill[T](n)(d), from + 1)))
+      assert(List.fill(BigInt(n) - BigInt(from))(d) == Cons(d, List.fill(BigInt(n) - BigInt(from + 1))(d)))
+      assert(arrayToList(Array.fill[T](n)(d), from + 1) == List.fill(BigInt(n) - BigInt(from + 1))(d))
+      assert(arrayToList(Array.fill[T](n)(d), from) == List.fill(BigInt(n) - BigInt(from))(d))
     } else {
       assert(BigInt(n) - BigInt(from) == BigInt(0))
       unfold(List.fill(BigInt(n) - BigInt(from))(d))
