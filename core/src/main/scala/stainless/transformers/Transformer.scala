@@ -11,7 +11,7 @@ trait Transformer extends inox.transformers.Transformer { self =>
 
   // required override to get access to the pattern deconstructor
   override lazy val deconstructor: ast.TreeDeconstructor { val s: self.s.type; val t: self.t.type } = {
-    s.getDeconstructor(t).asInstanceOf[ast.TreeDeconstructor { val s: self.s.type; val t: self.t.type }]
+    s.deconstructorTo(t).asInstanceOf[ast.TreeDeconstructor { val s: self.s.type; val t: self.t.type }]
   }
 
   def transformCase(cse: s.MatchCase, env: Env): t.MatchCase = {
