@@ -29,12 +29,17 @@ runs:
           ~/.cache/coursier
           ~/.ivy2/cache
           ~/.sbt/boot
+        # "sbt-deps" rather than "sbt": the caches saved before Inox's compiler
+        # and compiler bridge were fetched would otherwise match exactly, and
+        # never be saved again with them.
         key: >-
-          sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-${{
+          sbt-deps-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-${{
           hashFiles('**/*.sbt', '**/project/build.properties', '**/project/*.scala') }}
         # A build change only adds or bumps a few dependencies: start from the
-        # previous cache and download the rest.
-        restore-keys: sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
+        # previous cache (or one saved without Inox's compiler) and download the rest.
+        restore-keys: |
+          sbt-deps-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
+          sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
     - name: Fetch sbt dependencies
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -42,9 +47,14 @@ runs:
         SBT_ARGS: ${{ inputs.sbt-args }}
       run: |
         # Resolution only downloads, so a failure is most likely a network
-        # error: retry it, waiting a bit longer each time.
+        # error: retry it, waiting a bit longer each time. The root project
+        # doesn't aggregate Inox, a separate build that Stainless depends on and
+        # compiles with another Scala version, so Inox's compiler (in its
+        # update) and compiler bridge are fetched too: otherwise they aren't
+        # cached, and a failed download of the bridge fails the tests with
+        # "Missing org.scala-lang:scala3-sbt-bridge".
         for attempt in 1 2 3 4; do
-          if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar; then exit 0; fi
+          if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar '{inox}root/update' '{inox}root/scalaCompilerBridgeBinaryJar'; then exit 0; fi
           if [ "$attempt" -lt 4 ]; then
             echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
             sleep $((attempt * 30))
