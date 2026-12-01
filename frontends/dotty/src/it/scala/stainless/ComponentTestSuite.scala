@@ -111,8 +111,8 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
   }
 }
 object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
-  /** Whether the tests that are marked slow are left out (`-Dskip-slow-tests=true`), as the pull
-    * request builds do: the nightly build runs them.
+  /** Whether the tests that are marked slow are left out (`-Dskip-slow-tests=true`), as Inox's
+    * downstream builds do: without the VC cache, these tests take up to a few minutes each.
     */
   val skipSlowTests: Boolean = sys.props.get("skip-slow-tests").contains("true")
 

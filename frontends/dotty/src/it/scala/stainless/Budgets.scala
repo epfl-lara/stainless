@@ -37,9 +37,9 @@ import inox.solvers.unrolling.optUnrollBound
  *  benchmarks that partially evaluate calls about 100 times what they need. The timeout of the suite
  *  stays as a backstop.
  *
- *  `slow` marks a benchmark slow with a solver: the pull request builds leave it out (see
- *  [[ComponentTestSuite.skipSlowTests]]), and the nightly build runs it. An override that only marks
- *  a benchmark slow doesn't count towards the [[maxOverrides]] of the suite.
+ *  `slow` marks a benchmark slow with a solver: Inox's downstream builds, which don't use the VC
+ *  cache, leave it out (see [[ComponentTestSuite.skipSlowTests]]). An override that only marks a
+ *  benchmark slow doesn't count towards the [[maxOverrides]] of the suite.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
  *  `scripts/propose-budgets.py`).
