@@ -25,7 +25,7 @@ on:
         type: string
         default: ''
       java-opts:
-        description: Java options added to those of the tests, such as -Dskip-slow-tests=true
+        description: Java options added to those of the tests, such as -Dskip-tags=slow
         type: string
         default: ''
       vc-cache:

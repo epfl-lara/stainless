@@ -284,7 +284,9 @@ class VerificationSuite extends VerificationComponentTestSuite {
       case other => fail(s"An unknown solver: $other")
     }
     val ignoredCodegen = ctx.options.findOptionOrDefault(evaluators.optCodeGen) && ignoreCodegen(name)
-    if (ignoredSolver || ignoredCodegen) Ignore else super.filter(ctx, name)
+    // the benchmarks that the budget of the suite tags with a tag that the build leaves out
+    val skippedByTag = skippedByTags(name, Some(solvers.head))
+    if (ignoredSolver || ignoredCodegen || skippedByTag) Ignore else super.filter(ctx, name)
   }
 
   import VerificationSuite._

@@ -7,6 +7,13 @@
     }
   },
   "overrides": {
+    "equivalence/cloudSculpting": {
+      "smt-z3": {
+        "tags": [
+          "slow"
+        ]
+      }
+    },
     "equivalence/factorial": {
       "smt-z3": {
         "rlimit": 32,
@@ -23,6 +30,13 @@
       "smt-z3": {
         "rlimit": 4,
         "terminationWork": 1.0
+      }
+    },
+    "equivalence/separate/2": {
+      "smt-z3": {
+        "tags": [
+          "slow"
+        ]
       }
     },
     "equivalence/unfoldingSorted": {
