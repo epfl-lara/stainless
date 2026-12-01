@@ -28,7 +28,7 @@
     "verification/valid/BigIntMonoidLaws": {
       "princess": {
         "tags": [
-          "slow-without-vc-cache"
+          "needs-vc-cache"
         ]
       }
     },
@@ -40,21 +40,21 @@
     "verification/valid/FoldAssociative": {
       "princess": {
         "tags": [
-          "slow-without-vc-cache"
+          "needs-vc-cache"
         ]
       }
     },
     "verification/valid/ForallExistsTest": {
       "princess": {
         "tags": [
-          "slow-without-vc-cache"
+          "needs-vc-cache"
         ]
       }
     },
     "verification/valid/Lists6": {
       "princess": {
         "tags": [
-          "slow-without-vc-cache"
+          "needs-vc-cache"
         ]
       }
     },

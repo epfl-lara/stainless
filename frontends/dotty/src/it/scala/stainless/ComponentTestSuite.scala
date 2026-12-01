@@ -113,11 +113,11 @@ trait ComponentTestSuite extends inox.TestSuite with inox.ResourceUtils with Inp
 object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   /** The tags of the benchmarks that are left out (see [[Budgets]]): those of `-Dskip-tags=a,b`, as
     * Stainless CI leaves out `slow`, and with `-Dskip-slow-tests=true`, as Inox's downstream builds
-    * pass, both `slow` and `slow-without-vc-cache`.
+    * pass, both `slow` and `needs-vc-cache`.
     */
   val skippedTags: Set[String] =
     sys.props.get("skip-tags").toSeq.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty).toSet ++
-      (if (sys.props.get("skip-slow-tests").contains("true")) Set("slow", "slow-without-vc-cache") else Set.empty)
+      (if (sys.props.get("skip-slow-tests").contains("true")) Set("slow", "needs-vc-cache") else Set.empty)
 
   /** The benchmarks that compare functions, which they need intensional function equality for, as
     * Inox rejects such comparisons by default.

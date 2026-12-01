@@ -25,7 +25,7 @@ import inox.solvers.unrolling.optUnrollBound
  *    "budgets": { "smt-z3": { "rlimit": 10, "unrollBound": 24, "terminationWork": 1.0 } },
  *    "overrides": {
  *      "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } },
- *      "verification/valid/Bar": { "princess": { "tags": ["slow-without-vc-cache"] } }
+ *      "verification/valid/Bar": { "princess": { "tags": ["needs-vc-cache"] } }
  *    }
  *  }
  *  }}}
@@ -41,7 +41,7 @@ import inox.solvers.unrolling.optUnrollBound
  *  [[ComponentTestSuite.skippedTags]]):
  *  - `slow`: slow in any case, such as the equivalence-checking benchmarks that try many strategies.
  *    Stainless CI and Inox's downstream builds leave them out, and Stainless Nightly runs them.
- *  - `slow-without-vc-cache`: slow only when the VC cache doesn't hold its VCs, such as the
+ *  - `needs-vc-cache`: slow only when the VC cache doesn't hold its VCs, such as the
  *    Princess benchmarks whose VCs z3 proves too. Inox's downstream builds, which can't use the VC
  *    cache, leave them out.
  *  An override that only tags a benchmark doesn't count towards the [[maxOverrides]] of the suite.
