@@ -133,7 +133,7 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
 
     // The methods sharing the symbol of a method override each other
     private val implementations: Map[Symbol, Seq[FunDef]] =
-      symbols.functions.values.toSeq.filter(_.isMethod).flatMap(fd => symbolOf(fd.id).map(_ -> fd)).groupMap(_._1)(_._2)
+      symbols.functions.values.toSeq.filter(_.isMethod).flatMap(fd => symbolOf(fd.id).map(_ -> fd)).orderedGroupMap(_._1)(_._2)
 
     // The expressions that don't read the values of their sub-expressions, so that they may have mutable types
     private def isStructural(e: Expr): Boolean = e match {
@@ -149,8 +149,8 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
     }
 
     private object Reads {
-      val none: Reads = Reads(false, Set.empty)
-      val some: Reads = Reads(true, Set.empty)
+      val none: Reads = Reads(false, OrderedSet.empty)
+      val some: Reads = Reads(true, OrderedSet.empty)
       def all(reads: Iterable[Reads]): Reads = reads.foldLeft(none)(_ ++ _)
     }
 
@@ -165,27 +165,27 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
           case _ => false
         }) Reads.none
         else if (fd.flags.contains(Extern)) Reads.some
-        else Reads(false, Set(fd.id))
+        else Reads(false, OrderedSet(fd.id))
 
       def rec(e: Expr): Reads = e match {
         case ClassSelector(r, id) =>
           val isVar = classOf(r).forall(cd => lookupField(cd, id).forall(_.flags.contains(IsVar)))
-          Reads(isVar, Set.empty) ++ rec(r)
+          Reads(isVar, OrderedSet.empty) ++ rec(r)
         case MethodInvocation(r, id, _, args) =>
           val fd = symbols.getFunction(id)
           // The classes of the receiver may have an unknown subclass if one of them is open
           val classes = classOf(r).toSeq.flatMap(cd => cd +: cd.descendants)
           val unknown = !fd.isFinal && (classes.isEmpty || classes.exists(cd => cd.isAbstract && !cd.isSealed))
           val impls = symbolOf(id).flatMap(implementations.get).getOrElse(Seq(fd))
-          Reads(unknown, Set.empty) ++ Reads.all((r +: args).map(rec)) ++ Reads.all(impls.map(call))
+          Reads(unknown, OrderedSet.empty) ++ Reads.all((r +: args).map(rec)) ++ Reads.all(impls.map(call))
         case FunctionInvocation(id, _, args) => Reads.all(args.map(rec)) ++ call(symbols.getFunction(id))
         // Building a closure reads nothing, and Scala and Stainless evaluate its body at the same times
         case _: Lambda => Reads.none
         // Function values can't capture mutable state, so that they may only read the mutable state of their arguments
         case Application(f, args) =>
-          Reads(args.exists(arg => isMutableType(arg.getType)), Set.empty) ++ Reads.all((f +: args).map(rec))
+          Reads(args.exists(arg => isMutableType(arg.getType)), OrderedSet.empty) ++ Reads.all((f +: args).map(rec))
         case Operator(es, _) =>
-          Reads(!isStructural(e) && es.exists(e => isMutableType(e.getType)), Set.empty) ++ Reads.all(es.map(rec))
+          Reads(!isStructural(e) && es.exists(e => isMutableType(e.getType)), OrderedSet.empty) ++ Reads.all(es.map(rec))
       }
 
       rec(e)
@@ -195,10 +195,10 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
     private lazy val readingFunctions: Set[Identifier] = {
       val reads = symbols.functions.values.map { fd =>
         fd.id -> (if (fd.fullBody == NoTree(fd.returnType)) Reads.none else readsOf(fd.fullBody))
-      }.toMap
+      }.toOrderedMap
       inox.utils.fixpoint[Set[Identifier]] { reading =>
         reading ++ reads.collect { case (id, r) if (r.callees & reading).nonEmpty => id }
-      } (reads.collect { case (id, r) if r.direct => id }.toSet)
+      } (reads.collect { case (id, r) if r.direct => id }.toOrderedSet)
     }
 
     /** Whether the initialiser of the field `fd` of `cd` may read mutable state, directly or through the
