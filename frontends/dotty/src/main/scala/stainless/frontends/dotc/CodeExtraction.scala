@@ -3217,6 +3217,11 @@ class CodeExtraction(inoxCtx: inox.Context,
           case None => memberClassType(xt.ClassType(id, args map extractType).setPos(pos), sym, tt.prefix)
         }
 
+      // The type that a pattern binds for a wildcard argument, as `?1` in `case b: Box[?]`, is any type
+      // within its bounds, as the wildcard itself is
+      case tr: TypeRef if tr.symbol.isPatternBound =>
+        extractType(tr.symbol.info)
+
       // This case must come before the two below: isAbstractOrAliasType is also true for
       // opaque aliases, but widenDealiasKeepRefiningAnnots does not unfold them outside
       // their defining scope, so they would be extracted symbolically instead of resolved.

@@ -671,7 +671,13 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     case tp => None
   } (tp)
 
-  private def instanceOf(e: t.Expr, in: s.Type, tpe: s.Type)(using scope: Scope): t.Expr = {
+  private def instanceOf(e: t.Expr, in: s.Type, expected: s.Type)(using scope: Scope): t.Expr = {
+    // A value is an instance of a wildcard `? <: hi`, such as the type that a pattern `case x: Box[?]` binds,
+    // when it is an instance of `hi`: `Box[?]` is then tested as `Box[Any]`, by its constructor only
+    val tpe = s.typeOps.postMap {
+      case s.TypeBounds(s.NothingType(), hi, _) => Some(hi)
+      case _ => None
+    } (expected)
     ((dealias(in)(using scope.symbols), dealias(tpe)(using scope.symbols)) match {
       case (tp1, tp2) if (
         tp1 == tp2 &&
