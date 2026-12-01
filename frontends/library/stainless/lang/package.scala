@@ -12,17 +12,39 @@ package object lang {
   @library
   def ghost[A](@ghost value: => A): Unit = ()
 
-  @library
+  // A placeholder that SizedADTExtraction replaces, hence its body is not analysed
+  @library @extern @pure
   def indexedAt[T](n: BigInt, t: T): T = (??? : T)
 
   @ignore
   implicit class BooleanDecorations(val underlying: Boolean) {
+    /** Ensures that this Boolean is `true`; equivalent to `.ensuring(res => res)`.
+      *
+      * @deprecated Write lemmas as functions returning `Unit` with the statement in
+      *   the postcondition instead, for example
+      *   {{{
+      *   def lemma(l: List[BigInt]): Unit = {
+      *     // proof
+      *   }.ensuring(_ => l ++ Nil() == l)
+      *   }}}
+      *   With `.holds`, the statement is the body of the function, so every caller
+      *   has to unfold the body (proof included) to learn the statement, and the
+      *   lemma cannot be `@opaque`. Call such a lemma as a statement (`lemma(l)`),
+      *   or as `{ lemma(l); true }` where a Boolean is expected.
+      */
+    @deprecated("write the lemma as a Unit function with the statement in `.ensuring(_ => ...)`", "0.10.6")
     def holds : Boolean = {
       underlying
    }.ensuring {
       (res: Boolean) => res
     }
 
+    /** Ensures that `becauseOfThat` and this Boolean are `true`.
+      *
+      * @deprecated See [[holds]]: write the lemma as a Unit function with the
+      *   statement in the postcondition, and call the proof in its body.
+      */
+    @deprecated("write the lemma as a Unit function with the statement in `.ensuring(_ => ...)`", "0.10.6")
     def holds(becauseOfThat: Boolean) = {
       underlying
    }.ensuring {
@@ -39,12 +61,15 @@ package object lang {
     }
   }
 
+  /** The root of Stainless exceptions, which `java.lang.Throwable` and `java.lang.Exception` are extracted as.
+    * Its subclasses for the standard Java exceptions are in `JavaExceptions.scala`. */
   @library
-  abstract class Exception extends Throwable
+  class Exception(msg: String = "") extends Throwable {
+    override def getMessage: String = msg
+  }
 
   @library
-  @extern
-  def Exception(msg: String): Exception = new Exception{}
+  def Exception(msg: String): Exception = new Exception(msg)
 
   @library
   sealed abstract class Try[T]{
@@ -62,13 +87,16 @@ package object lang {
   @library case class Failure[T](exc: Exception) extends Try[T]
 
   /** `body.throwing(pred)` states that `body` may throw the exceptions that satisfy `pred`.
-    * The exceptions of a function without a `throwing` clause may not escape it. */
+    * The exceptions of a function without a `throwing` clause may not escape it.
+    *
+    * `pred` takes a `Throwable`, so that it can match on Java exceptions as well, but Stainless extracts
+    * `Throwable` as `Exception` (see `JavaExceptions.scala`). */
   @ignore
   implicit class Throwing[T](underlying: => T) {
-    def throwing(pred: Exception => Boolean): T = try {
+    def throwing(pred: Throwable => Boolean): T = try {
       underlying
     } catch {
-      case e: Exception =>
+      case e: Throwable =>
         assert(pred(e))
         throw e
     }
@@ -94,6 +122,19 @@ package object lang {
   @ignore def decreases(@ghost r1: Any, @ghost r2: Any, @ghost r3: Any, @ghost r4: Any): Unit = ()
   @ignore def decreases(@ghost r1: Any, @ghost r2: Any, @ghost r3: Any, @ghost r4: Any, @ghost r5: Any): Unit = ()
 
+  /** Gives a witness that the precondition of the enclosing function is satisfiable: `call` is a call
+   *  to this function, possibly preceded by `val` definitions in a block, e.g.
+   *  {{{
+   *  def f(x: BigInt): BigInt = {
+   *    require(x >= 0)
+   *    requireWitness(f(2))
+   *    2 * x
+   *  }.ensuring(res => res == 2 * x)
+   *  }}}
+   *  Stainless checks that the arguments of the call satisfy the precondition of the function.
+   *  The call is not part of the body: it is never evaluated. */
+  @ignore def requireWitness[T](@ghost call: => T): Unit = ()
+
   @ignore
   implicit class WhileDecorations(val u: Unit) {
     def invariant(x: Boolean): Unit = {
@@ -118,6 +159,22 @@ package object lang {
 
   @ignore @ghost
   def snapshot[T](value: T): T = value
+
+  /** The body of an abstract method that has a specification:
+    *
+    * {{{
+    * abstract class Shape {
+    *   def area: BigInt = { AbstractMethodBody[BigInt]() }.ensuring(_ >= 0)
+    * }
+    * }}}
+    *
+    * It can only be the body of a method of an abstract class or of a trait. Stainless checks that
+    * the concrete subclasses override such a method, and that it is not called through `super`, so
+    * that it never runs. Use `???` for the code that is not written yet: Stainless then requires it
+    * to be unreachable.
+    */
+  @ignore
+  def AbstractMethodBody[T](): T = throw new NotImplementedError("the body of an abstract method")
 
   /** @note for internal and testing use only */
   @ignore

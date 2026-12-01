@@ -21,9 +21,9 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
   /** An extension to the set of registered classes in the `InoxSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 120 to 177.
+    * The new identifiers in the mapping range from 120 to 179.
     *
-    * NEXT ID: 178
+    * NEXT ID: 180
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
@@ -73,6 +73,7 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[ClassParamInit]   (170),
       stainlessClassSerializer[DropConjunct.type](171),
       stainlessClassSerializer[SplitVC.type]     (172),
+      stainlessClassSerializer[SizeOf]           (276),
 
       stainlessClassSerializer[TerminationStatus]      (161),
       stainlessClassSerializer[TR.Unknown.type]        (162),
@@ -96,6 +97,8 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[InlineInvariant.type](166),
       stainlessClassSerializer[Lazy.type]           (167),
       stainlessClassSerializer[Template.type]       (169),
+      stainlessClassSerializer[CheckSatPrecondition.type](178),
+      stainlessClassSerializer[RequireWitness]      (179),
     )
 }
 
@@ -106,9 +109,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 273.
+    * The new identifiers in the mapping range from 180 to 274.
     *
-    * NEXT ID: 274
+    * NEXT ID: 275
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ Map(
@@ -180,6 +183,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[Bounds]           (226),
       stainlessClassSerializer[Variance]         (227),
       stainlessClassSerializer[IsCaseObject.type](229),
+      stainlessClassSerializer[IsExtensible.type](274),
+      stainlessClassSerializer[IsOpen.type]      (275),
+      stainlessClassSerializer[IsPlaceholder.type](276),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),

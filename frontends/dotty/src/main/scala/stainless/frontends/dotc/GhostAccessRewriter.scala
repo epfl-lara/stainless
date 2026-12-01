@@ -18,6 +18,8 @@ class GhostAccessRewriter(afterPhase: String) extends PluginPhase { self =>
   override val runsAfter = Set(afterPhase)
   override val runsBefore = Set(FirstTransform.name)
 
+  override def initContext(ctx: Contexts.FreshContext): Unit = StainlessPlugin.enableRequiredSettings(ctx)
+
   override def run(using dottyCtx: DottyContext): Unit = (new GhostAccessMacroTransform).run
 
   // GhostAccessRewriter needs to extend PluginPhase (because we would like to return it in StainlessPlugin.init)
@@ -104,6 +106,7 @@ class GhostAccessRewriter(afterPhase: String) extends PluginPhase { self =>
 
         case ExRequiredExpression(_, true) => tpd.Literal(Constant(()))
         case ExDecreasesExpression(_) => tpd.Literal(Constant(()))
+        case ExRequireWitnessExpression(_) => tpd.Literal(Constant(()))
         case ExAssertExpression(_, _, true) => tpd.Literal(Constant(()))
         case ExEnsuredExpression(body, _, true) =>
           transform(body) match {

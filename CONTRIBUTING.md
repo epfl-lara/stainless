@@ -166,6 +166,27 @@ need their own check file.
 
 ---
 
+### Recalibrate the resource budgets of the tests
+
+The integration suites bound each solver query by the budget in
+`frontends/benchmarks/budgets/<Suite>.json` (`rlimit`, `unrollBound`, `terminationWork`, plus up to 5
+overrides; see `Budgets.scala`), so that results don't depend on the machine's load. Recalibrate a
+suite when its benchmarks need more than their budget, or much less:
+
+```bash
+sbt -batch -Dcalibrate=/tmp/cal/run1 "stainless-dotty / IntegrationTest / testOnly stainless.termination.TerminationSuite"
+sbt -batch -Dcalibrate=/tmp/cal/run2 -Dcalibrate-id-shift=100003 "stainless-dotty / IntegrationTest / testOnly stainless.termination.TerminationSuite"
+python3 scripts/propose-budgets.py --report /tmp/cal/report.md /tmp/cal/run1 /tmp/cal/run2
+```
+
+The second run numbers the identifiers differently. VCs run with generous limits, and benchmarks that
+check termination run with termination work 0.25, 0.5, …, 8 until their test passes. The script
+writes the budgets with a margin (2× on resources and termination work, 1.25× on unrollings), and the
+report lists the most demanding and slowest benchmarks. Check the report, run the suite, and commit
+the budget. The manual **Calibrate Test Budgets** workflow does the same for all the suites with a budget.
+
+---
+
 ### Run Main of a Stainless project with sbt plugin
 
 This command is used to run the main class of a project verified with stainless when using the stainless sbt plugin.

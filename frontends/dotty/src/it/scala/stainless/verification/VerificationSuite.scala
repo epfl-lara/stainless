@@ -51,8 +51,13 @@ class VerificationSuite extends VerificationComponentTestSuite {
 
   private val ignorePrincess = ignoreCommon ++
     Set(
+      // Times out: Princess heuristics get lost on the recursive law proof
+      "verification/valid/ListMonoidLaws",
       // Arrays
       "verification/valid/Exceptions4",
+      // Strings
+      "verification/valid/ExceptionMessages",
+      "verification/valid/JavaExceptionMessages",
       // valid/MicroTests
       "verification/valid/ADTWithArray1",
       "verification/valid/ADTWithArray2",
@@ -118,6 +123,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/i1379f",
       "verification/valid/i1379g",
       "verification/valid/i1549",
+      "verification/valid/IndependentHierarchies", // Princess times out
       "verification/valid/InnerClasses4",
       "verification/valid/InnerClassesInvariants",
       "verification/valid/InsertionSort",
@@ -133,6 +139,9 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/MapGetOrElse2",
       "verification/valid/MapGetPlus",
       "verification/valid/MemberClasses1", // Princess overflows its stack
+      "verification/valid/MemberObjects", // Princess times out
+      "verification/valid/MemberObjectsExtractors", // Princess times out
+      "verification/valid/MemberObjectsParents", // Princess times out
       "verification/valid/MergeSort",
       "verification/valid/MergeSort2",
       "verification/valid/Monotonicity",
@@ -190,6 +199,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/invalid/HiddenOverride",
       "verification/invalid/HOInvocations",
       "verification/invalid/i497",
+      "verification/invalid/OpaqueExternClasses", // Princess returns unknown with opaque fields
       // Princess's counterexample does not pass --check-models
       "verification/invalid/i665",
       "verification/invalid/i1295",

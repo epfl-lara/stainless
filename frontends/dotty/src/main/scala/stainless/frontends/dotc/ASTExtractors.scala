@@ -134,6 +134,30 @@ trait ASTExtractors {
 
   protected lazy val exceptionSym = classFromName("stainless.lang.Exception")
 
+  /** The Java exceptions that are extracted as Stainless library classes (see `stainless/lang/JavaExceptions.scala`).
+    *
+    * They are looked up only if defined, as the library may not be part of the compiled program.
+    */
+  protected lazy val javaExceptions: Map[Symbol, ClassSymbol] = {
+    val named = Seq(
+      "java.lang.RuntimeException",
+      "java.lang.IllegalArgumentException",
+      "java.lang.IllegalStateException",
+      "java.lang.UnsupportedOperationException",
+      "java.lang.ArithmeticException",
+      "java.lang.IndexOutOfBoundsException",
+      "java.util.NoSuchElementException",
+    ).map(java => java -> ("stainless.lang." + java.split('.').last))
+    val all = Seq(
+      "java.lang.Throwable" -> "stainless.lang.Exception",
+      "java.lang.Exception" -> "stainless.lang.Exception",
+    ) ++ named
+    all.flatMap { (java, stainless) =>
+      val (javaSym, stainlessSym) = (getClassIfDefined(java), getClassIfDefined(stainless))
+      if (javaSym.exists && stainlessSym.exists) Some(javaSym -> stainlessSym.asClass) else None
+    }.toMap
+  }
+
   protected lazy val setSym         = classFromName("stainless.lang.Set")
   protected lazy val mapSym         = classFromName("stainless.lang.Map")
   protected lazy val mutableMapSym  = classFromName("stainless.lang.MutableMap")
@@ -316,6 +340,16 @@ trait ASTExtractors {
     (sym `is` Synthetic) && sym.name.isTermName && sym.name.toTermName.toString.startsWith("copy")
   }
 
+  /** Whether `sym` is an object defined in the body of a class or trait (or of such an object), or the class of
+    * such an object.
+    *
+    * Stainless extracts these objects as member classes without fields (see `stainless.extraction.xlang.MemberClasses`).
+    */
+  def isMemberObject(sym: Symbol): Boolean = sym.exists && (sym `is` Module) && {
+    val cls = if (sym.isClass) sym else sym.moduleClass
+    cls.exists && cls.owner.isClass && !(cls.owner `is` Package) && (!(cls.owner `is` ModuleClass) || isMemberObject(cls.owner))
+  }
+
   def canExtractSynthetic(sym: Symbol) = {
     (sym `is` Implicit) ||
     isDefaultGetter(sym) ||
@@ -496,7 +530,7 @@ trait ASTExtractors {
 
         optCall.flatMap { case (id, tps, args) =>
           id.tpe match {
-            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) =>
+            case ref @ TermRef(tt: ThisType, _) if !(ref.symbol.owner `is` Module) || isMemberObject(ref.symbol.owner) =>
               Some((tt, id.symbol, tps, args))
             case _ => None
           }
@@ -697,7 +731,7 @@ trait ASTExtractors {
           // Receivers coming from the call site of an inlined method are wrapped in `Inlined` markers
           val newRec = rec.filterNot { r =>
             val recSym = stripInlineMarkers(r).symbol
-            (recSym `is` Module) && !(recSym `is` Case)
+            (recSym `is` Module) && !(recSym `is` Case) && !isMemberObject(recSym)
           }
           (newRec, sym, tps, args)
         }
@@ -1326,6 +1360,15 @@ trait ASTExtractors {
       }
     }
 
+    /** Matches `requireWitness(call)` and returns `call` */
+    object ExRequireWitnessExpression {
+      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
+        case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "requireWitness"), _), List(call)) => Some(call)
+        case Apply(ExSymbol("stainless", "lang", "package$", "requireWitness"), List(call)) => Some(call)
+        case _ => None
+      }
+    }
+
     object ExAssertExpression {
       def unapply(tree: tpd.Tree): Option[(tpd.Tree, Option[String], Boolean)] = tree match {
         // Inlined assert call, due to Scala assert being an inline function.
@@ -1344,14 +1387,16 @@ trait ASTExtractors {
           }
 
         // This case can happen if we have an assert(expr) where expr can be reduced to false at compile-time.
+        // The condition takes the position of the assertion, which its verification condition reports.
         case Inlined(
           Ident(ExNamed("Predef$")) | Apply(Ident(ExNamed("assert")), _),
           Nil,
           Apply(ExSymbol("scala", "runtime", "Scala3RunTime$", "assertFailed"), args)
         ) =>
+          val cond = tpd.Literal(Constant(false)).withSpan(tree.span)
           args.map(stripInlineMarkers) match {
-            case List(Literal(cnst: Constant)) => Some((tpd.Literal(Constant(false)), Some(cnst.stringValue), false))
-            case _ => Some((tpd.Literal(Constant(false)), None, false))
+            case List(Literal(cnst: Constant)) => Some((cond, Some(cnst.stringValue), false))
+            case _ => Some((cond, None, false))
           }
 
         // Scala 3 does not inline the calls to Scala's assert in the body of an inline method.

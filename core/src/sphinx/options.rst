@@ -164,10 +164,11 @@ These options are available to all Stainless components:
   repair one function (in sec.) When using the ``--eval`` component, one
   should use ``--max-calls`` instead.
 
-* ``--z3-rlimit=n`` and ``--cvc5-rlimit=n``
+* ``--z3-rlimit=n``, ``--cvc4-rlimit=n`` and ``--cvc5-rlimit=n``
 
   Set a resource limit for the solvers that run on z3 (``nativez3``, the default,
-  ``smt-z3``, ``unrollz3`` and their variants), resp. for ``smt-cvc5``, as a
+  ``smt-z3``, ``unrollz3`` and their variants), resp. for ``smt-cvc4`` and
+  ``smt-cvc5``, as a
   deterministic alternative to ``--timeout``: unlike a wall-clock timeout, the
   outcome does not depend on the machine or its load. The limit ``n`` is given in
   millions of solver resource units (``--z3-rlimit=2`` passes ``rlimit=2000000``
@@ -188,6 +189,25 @@ These options are available to all Stainless components:
   caps the number of unfolding steps and keeps the outcome deterministic; a
   verification condition that reaches the bound is reported as ``unroll bound
   reached``. Alternatively, add ``--timeout`` as a wall-clock safety net.
+
+  To help choose a limit, the verification summary has a ``resources (M)``
+  column, after the time. To check one verification condition, Stainless sends
+  several queries to the solver while unfolding; the column shows the resources
+  used by the most expensive of these queries, in millions of units (rounded
+  up). This is the same unit as the limit, so the value shown can be given as
+  the limit.
+
+  Resources are only shown for the solvers that run on z3 (``nativez3``,
+  ``smt-z3``, ``unrollz3`` and their variants) and for ``smt-cvc5``. Nothing
+  else is counted: the cell is empty for the other solvers (``eval``,
+  ``princess``, ``smt-cvc4``, ...), for the conditions that need no solver
+  (trivial, or found in the cache), and when no solver of a portfolio answered.
+  With a portfolio, the value is that of the solver that answered.
+
+  A condition that reached the limit shows that limit (cvc5 may show slightly
+  more, as it does not stop at once). The JSON report (``--json``) has the same
+  value in units (``resourceUsage``), and the usage of each query
+  (``resources``).
 
 * ``--cache``
 
@@ -247,6 +267,29 @@ Verification
 * ``--vc-cache``
 
   Use a persistent cache mechanism to speed up verification; on by default.
+  The cache, in the directory given by ``--cache-dir`` (``.stainless-cache/``
+  by default), has two files:
+
+  - ``vccachehash.bin`` holds the VCs proven valid, which later runs report as
+    "valid from cache";
+  - ``vccachehash-unknown.bin`` holds the VCs that the solvers could not decide
+    (unknown, timeout, resource limit or unroll bound reached), which later runs
+    report as, for instance, "timeout (from cache)" without sending them to the
+    solvers again. When iterating on a proof, the VCs that didn't change then
+    fail fast. Such a VC is checked again when it changes, and when the options
+    that decide how hard the solvers try change: ``--solvers``, ``--timeout``,
+    ``--z3-rlimit``, ``--cvc5-rlimit``, ``--unroll-bound``, ``--unroll-factor``,
+    ``--feeling-lucky``, ``--check-models`` and ``--function-equality``.
+
+  Invalid VCs are never cached. With ``--binary-cache``, the files are
+  ``vccachebin.bin`` and ``vccachebin-unknown.bin``.
+
+* ``--recheck-unknown-vcs``
+
+  Empty the cache of the VCs that the solvers could not decide (see
+  ``--vc-cache``) before verifying, so that all of them are sent to the solvers
+  again. The VCs that remain undecided are cached again. With ``--watch``, the
+  cache is emptied once, at the start.
 
 * ``--fail-early``
 
@@ -255,6 +298,17 @@ Verification
 * ``--fail-invalid``
 
   Aborts verification as soon as an invalid VC is found.
+
+* ``--sat-precond=[none|all|annotated] (default: none)``
+
+  Check that the preconditions of functions are satisfiable, so that their
+  postconditions don't hold only vacuously: Stainless generates an additional
+  verification condition, of kind "precondition satisfiability", which is
+  invalid when the precondition is unsatisfiable. With ``all``, it checks the
+  preconditions of all functions; with ``annotated``, only those of the
+  functions annotated with ``@checkSatPrecondition``. ``--sat-precond`` alone
+  means ``--sat-precond=all``. A witness given with ``requireWitness`` replaces
+  this check, see :doc:`verification`.
 
 
 

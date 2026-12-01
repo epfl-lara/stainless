@@ -30,6 +30,13 @@ trait Definitions extends inox.ast.Definitions { self: Trees =>
   case object PartialEval extends Flag("partialEval", Seq())
   case object Wrapping extends Flag("wrapping", Seq.empty)
   case object Template extends Flag("template", Seq.empty)
+  case object CheckSatPrecondition extends Flag("checkSatPrecondition", Seq.empty)
+  /** A call to the function, possibly preceded by let bindings, that witnesses the satisfiability of
+   *  its precondition (`requireWitness(call)` in the body of the function) */
+  case class RequireWitness(call: Expr) extends Flag("requireWitness", Seq(call))
+  /** Marks the size function of the sort `sort` (see [[termination.SizeFunctions]]), which compares
+   *  values of the sort used as measures when they are not subterms of one another. */
+  case class SizeOf(sort: Identifier) extends Flag("sizeOf", Seq(sort))
 
   case class Derived(idOpt: Option[Identifier]) extends Flag("derived", idOpt.toSeq)
   case class IsField(isLazy: Boolean) extends Flag("field", Seq.empty)
@@ -52,6 +59,7 @@ trait Definitions extends inox.ast.Definitions { self: Trees =>
     case ("partialEval", Seq()) => PartialEval
     case ("wrapping", Seq()) => Wrapping
     case ("template", Seq()) => Template
+    case ("checkSatPrecondition", Seq()) => CheckSatPrecondition
     case ("inlineInvariant", Seq()) => InlineInvariant
     case _ => Annotation(name, args)
   }

@@ -49,7 +49,9 @@ trait MainHelpers extends inox.MainHelpers { self =>
     verification.optSilent -> Description(Verification, "Do not print any message when a verification condition fails due to invalidity or timeout"),
     verification.optFailEarly -> Description(Verification, "Halt verification as soon as a check fails (invalid or unknown)"),
     verification.optFailInvalid -> Description(Verification, "Halt verification as soon as a check is invalid"),
+    verification.optPartialEvalWork -> Description(Verification, "Scale how much work each of the partial evaluator's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit): 1.0 is 1 million resource units per check for z3, cvc4 and cvc5, and 8 unrollings, which replace\nthose limits and --unroll-bound for these queries, which otherwise get 150 ms each"),
     verification.optVCCache -> Description(Verification, "Enable caching of verification conditions"),
+    verification.optRecheckUnknownVCs -> Description(Verification, "Empty the cache of the VCs found unknown, or that timed out, so that they are checked again"),
     verification.optCoq -> Description(Verification, "Transform the program into a Coq program, and let Coq generate subgoals automatically"),
     verification.optAdmitAll -> Description(Verification, "Admit all obligations when translated into a coq program"),
     verification.optStrictArithmetic -> Description(Verification, "Check arithmetic operations for unintended behavior and overflows"),
@@ -64,6 +66,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
       "  bland (experimental) : Common simplification logic to OL and OCBSL, but without any boolean algebra flavor"),
     termination.optCheckMeasures -> Description(Termination, "Check that measures are valid (both inferred and user-defined)"),
     termination.optInferMeasures -> Description(Termination, "Automatically infer measures for recursive functions"),
+    termination.optTerminationWork -> Description(Termination, "Scale how much work each of the termination checker's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit): 1.0 is 5 million resource units per check for z3, 1 million for cvc4 and cvc5, and 8 unrollings, which\nreplace those limits and --unroll-bound for these queries, and the small part of the timeout that each query gets otherwise"),
     inox.optTimeout -> Description(General, "Set a timeout n (in sec) such that\n" +
       "  - verification: each proof attempt takes at most n seconds\n" +
       "  - termination: each solver call takes at most n / 100 seconds"),
@@ -71,6 +74,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     genc.optOutputFile -> Description(General, "File name for GenC output"),
     genc.optIncludes -> Description(General, "Add includes in GenC output"),
     optWatch -> Description(General, "Re-run stainless upon file changes"),
+    optWatchJson -> Description(General, "In watch mode, export JSON verification after every file change"),
     optCompact -> Description(General, "Print only invalid elements of summaries"),
     optExtendedSummary -> Description(General, "Print an extended summary of all Stainless phases"),
     frontend.optBatchedProgram -> Description(General, "Process the whole program together, skip dependency analysis"),
@@ -92,7 +96,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     equivchk.optMaxPerm -> Description(EquivChk, "Maximum number of permutations to be tested when matching auxiliary functions"),
     equivchk.optMaxCtex -> Description(EquivChk, "Maximum number of counter-examples to collect"),
     equivchk.optMeasureTransfer -> Description(EquivChk, "Enable measure transfer for candidate functions"),
-    optSatPrecond -> Description(General, "Generate VCs to check that preconditions are SAT"),
+    optSatPrecond -> Description(General, "Generate VCs to check that the preconditions of functions are SAT: of none, all functions, or the functions annotated with @checkSatPrecondition"),
   ) ++ MainHelpers.components.map { component =>
     val option = inox.FlagOptionDef(component.name, default = false)
     option -> Description(Pipelines, component.description)
@@ -220,7 +224,15 @@ trait MainHelpers extends inox.MainHelpers { self =>
         compiler.run()
         compiler.join()
 
-        compiler.getReport foreach { _.emit(ctx) }
+        val report = compiler.getReport
+
+        report foreach { _.emit(ctx) }
+
+        ctx.options.findOption(optWatchJson) foreach { file =>
+          val output = if (file.isEmpty) optJson.default else file
+          reporter.info(s"Printing JSON summary to $output")
+          exportJson(report, output)
+        }
       }
 
       def watchRunCycle() = try {

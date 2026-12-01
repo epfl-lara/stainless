@@ -1,0 +1,36 @@
+{
+  "budgets": {
+    "smt-z3": {
+      "rlimit": 3,
+      "terminationWork": 0.5,
+      "unrollBound": 5
+    }
+  },
+  "overrides": {
+    "imperative/valid/While4": {
+      "smt-z3": {
+        "rlimit": 5
+      }
+    },
+    "termination/valid/HOTermination": {
+      "smt-z3": {
+        "terminationWork": 1.0
+      }
+    },
+    "verification/valid/Float8": {
+      "smt-z3": {
+        "terminationWork": 2.0
+      }
+    },
+    "verification/valid/MergeSort": {
+      "smt-z3": {
+        "terminationWork": 1.0
+      }
+    },
+    "verification/valid/MergeSort2": {
+      "smt-z3": {
+        "terminationWork": 1.0
+      }
+    }
+  }
+}

@@ -17,6 +17,7 @@ object optSilent extends inox.FlagOptionDef("silent-verification", false)
 object optFailEarly extends inox.FlagOptionDef("fail-early", false)
 object optFailInvalid extends inox.FlagOptionDef("fail-invalid", false)
 object optVCCache extends inox.FlagOptionDef("vc-cache", true)
+object optRecheckUnknownVCs extends inox.FlagOptionDef("recheck-unknown-vcs", false)
 object optSimplifier extends inox.OptionDef[SimplifierKind] {
   override val name: String = "simplifier"
 
@@ -325,7 +326,7 @@ trait VerificationChecker { self =>
         }
       }
 
-      val vcres = tryRes match {
+      val vcres = (tryRes match {
         case _ if interruptManager.isInterrupted =>
           VCResult(VCStatus.Cancelled, Some(s.name), Some(time), s.getSmtLibFileId)
 
@@ -379,7 +380,7 @@ trait VerificationChecker { self =>
           VCResult(VCStatus.Crashed, Some(s.name), Some(time), s.getSmtLibFileId)
 
         case Failure(e) => reporter.internalError(e)
-      }
+      }).copy(resources = s.resourceUsage)
 
       val vcResultMsg = VCResultMessage(vc, vcres)
       reporter.debug(vcResultMsg)

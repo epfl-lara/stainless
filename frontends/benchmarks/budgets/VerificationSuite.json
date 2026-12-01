@@ -1,0 +1,39 @@
+{
+  "budgets": {
+    "smt-cvc5": {
+      "rlimit": 5,
+      "unrollBound": 127
+    },
+    "smt-z3": {
+      "rlimit": 12,
+      "unrollBound": 127
+    }
+  },
+  "overrides": {
+    "verification/invalid/FloatNonAssociativity": {
+      "smt-z3": {
+        "rlimit": 141
+      }
+    },
+    "verification/invalid/FloatingPointFunctionsContradiction": {
+      "smt-z3": {
+        "rlimit": 50
+      }
+    },
+    "verification/invalid/RedBlackTree": {
+      "smt-z3": {
+        "rlimit": 44
+      }
+    },
+    "verification/valid/BitsTricksSlow": {
+      "smt-z3": {
+        "rlimit": 53
+      }
+    },
+    "verification/valid/i1549": {
+      "smt-z3": {
+        "rlimit": 29
+      }
+    }
+  }
+}

@@ -61,7 +61,14 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
   given givenDebugSection: DebugSectionTypeChecker.type = DebugSectionTypeChecker
 
   val checkMeasures = options.findOptionOrDefault(optCheckMeasures)
-  val checkSatPrecond = options.findOptionOrDefault(optSatPrecond)
+  val satPrecondMode = options.findOptionOrDefault(optSatPrecond)
+
+  /** Whether to check that the precondition of `fd` is satisfiable (see [[optSatPrecond]]) */
+  def checkSatPrecond(fd: FunDef): Boolean = satPrecondMode match {
+    case SatPrecondMode.Off => false
+    case SatPrecondMode.All => true
+    case SatPrecondMode.Annotated => fd.flags.contains(CheckSatPrecondition)
+  }
 
   /* ====================================
    *     Polarity in ADT definitions
@@ -275,6 +282,49 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
    *    Type checking helper functions
    * ==================================== */
 
+
+  /** The size function of each sort, introduced by measure inference */
+  private lazy val sizeFunctions: Map[Identifier, Identifier] =
+    functions.values.flatMap(fd => fd.flags.collectFirst { case SizeOf(sort) => sort -> fd.id }).toMap
+
+  /** The condition under which the measure `callee` of a call is smaller than the current measure, with
+   *  the values that the path binds to variables. Values of a sort are compared by the subterm order when
+   *  `callee` is selected from `current` (see [[termination.SubtermOrder]]), and by their size otherwise. */
+  private def decreases(tpe: Type, callee: Expr, current: Expr, bindings: Map[Variable, Expr], pos: Position): Expr = (tpe match {
+    case RefinementType(vd, _) => decreases(vd.tpe, callee, current, bindings, pos)
+    case TupleType(tps) =>
+      orJoin(tps.indices.map { i =>
+        andJoin((0 until i).map(j => same(TupleSelect(callee, j + 1), TupleSelect(current, j + 1))) :+
+          decreases(tps(i), TupleSelect(callee, i + 1), TupleSelect(current, i + 1), bindings, pos))
+      })
+    // A value doesn't decrease when it is passed unchanged, as the earlier components of lexicographic measures
+    case _: ADTType if subterms.inlined(callee, bindings) == subterms.inlined(current, bindings) => BooleanLiteral(false)
+    case adt: ADTType =>
+      subterms.subterm(adt, callee, current, bindings, otherRoots = true).getOrElse {
+        context.reporter.debug(pos, s"Measure of type ${adt.asString} is not a subterm of the current one, comparing by size")(
+          using termination.DebugSectionMeasureInference)
+        LessThan(size(callee), size(current))
+      }
+    case _ => lessThan(tpe, callee, current)
+  }).setPos(callee)
+
+  /** Whether the earlier component `callee` of a lexicographic measure is the same as `current`. Through
+   *  polymorphic recursion, values of a sort can have different type arguments, and their sizes are then
+   *  compared instead, which is the same order. */
+  private def same(callee: Expr, current: Expr): Expr = (unrefined(callee.getType), unrefined(current.getType)) match {
+    case (t1: ADTType, t2: ADTType) if t1 != t2 => Equals(size(callee), size(current))
+    case _ => Equals(callee, current)
+  }
+
+  /** The size of a value of a sort, with the type arguments of its own type */
+  private def size(e: Expr): Expr = {
+    val ADTType(id, tps) = unrefined(e.getType): @unchecked
+    val sizeId = sizeFunctions.getOrElse(id,
+      context.reporter.fatalError(e.getPos, s"No size function for measures of type ${e.getType.asString}"))
+    FunctionInvocation(sizeId, tps, Seq(e)).setPos(e)
+  }
+
+  private val subterms = termination.SubtermOrder(trees)
 
   def checkTypes(tc: TypingContext, exprs: Seq[Expr], types: Seq[Type]): TyperResult = {
     exprs.zip(types).foldLeft(TyperResult.valid){
@@ -937,7 +987,9 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             val calleeMeasureValue = freshLets(calleeTfd.params, args, calleeMeasure)
             buildVC(
               tc.withVCKind(VCKind.MeasureDecreases).setPos(e),
-              lessThan(tc.measureType.get, calleeMeasureValue, currentMeasure)
+              decreases(tc.measureType.get, calleeMeasureValue, currentMeasure, tc.termVariables.collect {
+                case LetEquality(v, value) => v -> value
+              }.toMap, e.getPos)
             )
           } else {
             TyperResult.valid
@@ -959,8 +1011,15 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
               lookupSort(id)
                 .filter(_.tparams.size == tps.size)
                 .map(_.typed(tps)).toSeq
-                .flatMap(_.constructors.flatMap(_.fields))
-                .find(_.id == selector).map(_.tpe).getOrElse(
+                .flatMap(_.constructors)
+                .find(_.fields.exists(_.id == selector))
+                // Field types may refer to the previous fields
+                .map { cons =>
+                  val fields = cons.fields.takeWhile(_.id != selector)
+                  val tpe = cons.fields.find(_.id == selector).get.tpe
+                  if (fields.isEmpty) tpe
+                  else typeOps.replaceFromSymbols(fields.map(f => f -> (ADTSelector(expr, f.id).setPos(e): Expr)).toMap, tpe)
+                }.getOrElse(
                   reporter.fatalError(e.getPos, s"Unexpected type ${tpe.asString} for selector ${selector.asString}")
                 )
             (selectorType, tr)
@@ -1438,7 +1497,11 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
 
     val fd = getFunction(id)
     val deps = dependencies(id)
-    val mutuallyRecursiveDeps = deps.filter { id2 => dependencies(id2).contains(id) }
+    // A function that only inspects the values of a sort may be used by the field types of the sort, as its body
+    // inlined would be (see `onlyInspects`)
+    val mutuallyRecursiveDeps = deps.filter { id2 =>
+      dependencies(id2).contains(id) && !(lookupSort(id2).isDefined && onlyInspects(fd, id2))
+    }
 
     // NOTE: We currently trust that synthetic functions with mutual
     // recursion with an ADT are sound (eg. those generated by TypeEncoding).
@@ -1495,7 +1558,13 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     // We check that the specification is SAT to avoid false => P(body(x)) type of proofs
     // To do so, we create a VC phi(x) => false, where phi(x) is the precondition. This will be checked as phi(x) => not false
     // Then we check in VerificationChecker that this VC should be SAT
-    val trPreSat: Option[TyperResult] = if checkSatPrecond then Some(buildVC(tcWithPre.withCheckSAT(false).withVCKind(VCKind.SATPrecondCheck), BooleanLiteral(false))) else None
+    // A witness of the satisfiability of the precondition (see `checkRequireWitness`) replaces this check
+    val witnesses = fd.flags.collect { case RequireWitness(call) => call }
+    val trWitnesses = witnesses.foldLeft(TyperResult.valid) { (tr, witness) =>
+      tr ++ checkRequireWitness(nonMutuallyRecursiveContext.withIdentifiers(deps), fd, witness)
+    }
+
+    val trPreSat: Option[TyperResult] = if checkSatPrecond(fd) && witnesses.isEmpty then Some(buildVC(tcWithPre.withCheckSAT(false).withVCKind(VCKind.SATPrecondCheck), BooleanLiteral(false))) else None
 
     val measureOpt = specced.getSpec(MeasureKind).map(measure => freshener.transform(measure.expr))
 
@@ -1503,10 +1572,11 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       (if (measureOpt.isDefined) {
         val measure = measureOpt.get
         val (measureType, trMeasureType) = inferType(tcWithPre, measure)
-        val trMeasurePos = buildVC(
-          tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure),
-          positive(measureType, measure)
-        )
+        // Measures of ADT type are positive by construction
+        val trMeasurePos = positive(measureType, measure) match {
+          case BooleanLiteral(true) => TyperResult.valid
+          case pos => buildVC(tcWithPre.withVCKind(VCKind.MeasurePositive).setPos(measure), pos)
+        }
 
         (Some(measureType), trMeasureType ++ trMeasurePos)
       } else {
@@ -1533,8 +1603,59 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         }
     }
 
-    (measureType, (trArgs ++ trPre ++ trPreSat.getOrElse(TyperResult.valid) ++ trMeasure ++ trBody).root(OKFunction(id)))
+    (measureType, (trArgs ++ trPre ++ trPreSat.getOrElse(TyperResult.valid) ++ trWitnesses ++ trMeasure ++ trBody).root(OKFunction(id)))
   }
+
+  /** The VCs of a witness of the satisfiability of the precondition of `fd`, given by
+   *  `requireWitness(witness)` in its body: `witness` is a call to `fd`, possibly preceded by let
+   *  bindings. They check that the arguments of the call satisfy the precondition of `fd`
+   *  ("require witness"), with the specification of `fd` only (never its body).
+   */
+  def checkRequireWitness(tc: TypingContext, fd: FunDef, witness: Expr): TyperResult = {
+    import exprOps._
+
+    val free = variablesOf(witness)
+    if (free.nonEmpty)
+      reporter.fatalError(witness.getPos,
+        s"The witness of requireWitness can't refer to ${free.map(_.asString).mkString(", ")}: " +
+        s"its call to ${fd.id.asString} must only depend on values defined in the witness")
+
+    def rec(tc: TypingContext, e: Expr): TyperResult = e match {
+      case Let(vd, value, rest) =>
+        checkType(tc, value, vd.tpe) ++ rec(tc.bindWithValue(vd, value), rest)
+
+      case FunctionInvocation(fd.id, tps, args) =>
+        val tfd = fd.typed(tps)
+        // The arguments are well-typed (including their refinements)
+        val trArgs = checkDependentTypes(tc.withVCKind(VCKind.RequireWitness), args, tfd.params)
+
+        val (tcArgs, freshener) = tc.freshBindWithValues(tfd.params, args)
+        val specced = BodyWithSpecs(freshener.transform(freshenLocals(tfd.fullBody)))
+        // The preconditions hold for the arguments
+        val trPre = specced.letsAndSpecs(PreconditionKind).foldLeft((tcArgs, TyperResult.valid)) {
+          case ((tcAcc, trAcc), LetInSpec(vd, value)) =>
+            (tcAcc.bindWithValue(vd, value), trAcc)
+          case ((tcAcc, trAcc), Precondition(cond)) =>
+            (tcAcc.withTruth(cond), trAcc ++ buildVC(tcAcc.withVCKind(VCKind.RequireWitness).setPos(witness), cond))
+          case _ => sys.error("not possible due to filtering")
+        }._2
+        trArgs ++ trPre
+
+      case _ =>
+        reporter.fatalError(witness.getPos,
+          s"requireWitness expects a call to ${fd.id.asString}, possibly preceded by val definitions")
+    }
+
+    rec(tc.setPos(witness), witness)
+  }
+
+  private val measureTypeParameter = TypeParameter(FreshIdentifier("T"), Seq())
+
+  /** The type of a measure without refinements, and with the type parameters of its function erased. The
+   *  measures of mutually recursive functions over the same sorts can have the type parameters of their own
+   *  function, which calls instantiate. */
+  private def measureShape(tpe: Type): Type =
+    typeOps.postMap { case _: TypeParameter => Some(measureTypeParameter) case _ => None }(tpe.getType)
 
   def checkType(fids: Seq[Identifier]): Seq[StainlessVC] = {
     val checkedFunctions = fids.map(fid => fid -> checkType(fid))
@@ -1551,7 +1672,7 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
             checkedFunctions.find { case (id2, (measureType2, _)) =>
               dependencies(id).contains(id2) &&
               dependencies(id2).contains(id) &&
-              measureType2.map(_.getType) != measureType.map(_.getType) // type without refinements
+              measureType2.map(measureShape) != measureType.map(measureShape)
             } match {
               case None => ()
               case Some((id2, (None, _))) =>
@@ -1590,30 +1711,77 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     }
   }
 
+  /** Whether `e`, the refinement of a field of the sort `sortId` or the body of a function called there, only
+    * inspects the values of the sort. The refinements of the fields of a sort are part of its definition, so they
+    * must not construct values of the sort, which would make the sort depend on its own values. They may call
+    * functions over the sort whose bodies only inspect its values as well: such functions mean the same as their
+    * bodies, inlined. These functions must not be recursive (their termination would rely on the sort). Calls in
+    * types, as in the refinements of the binders of patterns, don't count, since types don't evaluate.
+    *
+    * The quantifiers and choices over the values of the sort are rejected by Inox, as for sort invariants (see
+    * `inox.ast.Definitions.ensureStratifiedInvariant`).
+    *
+    * The synthetic functions are trusted, as they are elsewhere: the instance test of a covariant list is recursive,
+    * and it depends on each class that some list holds, including one that has a list as a field.
+    *
+    * `calling` holds the functions whose bodies are being checked, so that recursion is rejected.
+    */
+  def onlyInspects(e: Expr, sortId: Identifier, calling: Set[Identifier] = Set.empty): Boolean = {
+    def overSort(id: Identifier): Boolean =
+      lookupFunction(id).exists(!_.flags.contains(Synthetic)) && dependencies(id).contains(sortId)
+
+    !exprOps.exists {
+      case ADT(id, _, _) => getConstructor(id).sort == sortId
+      case FunctionInvocation(id, _, _) if overSort(id) =>
+        calling(id) || !onlyInspects(getFunction(id).fullBody, sortId, calling + id)
+      case _ => false
+    } (e)
+  }
+
+  /** Whether `fd`, a function over the sort `sortId`, only inspects the values of the sort (see above). */
+  def onlyInspects(fd: FunDef, sortId: Identifier): Boolean = onlyInspects(fd.fullBody, sortId, Set(fd.id))
+
   // NOTE: We currently trust that synthetic sorts with mutual
   // recursion with a function are sound (eg. those generated by TypeEncoding).
   def checkADTRefinementRecursion(sort: ADTSort): Unit =
     if (!sort.flags.contains(Synthetic)) {
+      // The refinements of the fields, and the functions they call, are checked the same way
+      for (cons <- sort.constructors; vd <- cons.fields) {
+        val preds = typeOps.collect[Expr] {
+          case RefinementType(_, pred) => Set(pred)
+          case _ => Set.empty
+        } (vd.tpe)
+        if (!preds.forall(onlyInspects(_, sort.id))) {
+          reporter.fatalError(vd.getPos, s"The type of field ${vd.id.asString} of ${sort.id.asString} may only inspect the values of ${sort.id.asString}: it must not construct them or call recursive functions over them")
+        }
+      }
+
       val deps = dependencies(sort.id)
 
-      deps.find(fid => lookupFunction(fid).isDefined && dependencies(fid).contains(sort.id)) match {
+      deps.find(fid => lookupFunction(fid).exists { fd =>
+        !fd.flags.contains(Synthetic) && dependencies(fid).contains(sort.id) && !onlyInspects(fd, sort.id)
+      }) match {
         case Some(fid) =>
           reporter.fatalError(sort.getPos, s"An ADT (${sort.id.asString}), and a function (${fid.asString}) cannot be mutually recursive")
         case None => ()
       }
     }
 
-  def wellFormedADT(sort: ADTSort): Seq[StainlessVC] = {
+  def wellFormedADT(sort: ADTSort, funs: Set[Identifier]): Seq[StainlessVC] = {
     checkADTRefinementRecursion(sort)
 
     val id = sort.id
     val deps = dependencies(id)
 
-    val tc = TypingContext.empty.
+    // The VCs of the field types (as in the refinements of member classes, see `xlang.MemberClasses`) are
+    // those of the invariant of the sort, and are only emitted with it. A sort without invariant can't have any.
+    val owner = sort.invariant.map(_.id)
+    val tc0 = TypingContext.empty.
       withIdentifiers(deps).
       withTypeVariables(sort.tparams.map(_.tp).toSet).
       inADT(id).
       setPos(sort)
+    val tc = owner.fold(tc0)(fid => tc0.inFunction(fid).withEmitVCs(funs(fid)).setPos(sort))
 
     val TyperResult(vcs, trees) = TyperResult(
       sort.constructors.map(cons =>
@@ -1628,12 +1796,12 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
     vcs
   }
 
-  def wellFormedADTs(): Seq[StainlessVC] = {
-    sorts.toSeq.flatMap { case (_, sort) => wellFormedADT(sort) }
+  def wellFormedADTs(funs: Set[Identifier]): Seq[StainlessVC] = {
+    sorts.toSeq.flatMap { case (_, sort) => wellFormedADT(sort, funs) }
   }
 
   def checkFunctionsAndADTs(funs: Seq[Identifier]): Seq[StainlessVC] = {
-    wellFormedADTs() ++ checkType(funs)
+    wellFormedADTs(funs.toSet) ++ checkType(funs)
   }
 }
 

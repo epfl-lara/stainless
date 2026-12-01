@@ -364,15 +364,20 @@ class CodeExtraction(inoxCtx: inox.Context,
         subs :+= obj
         allClasses ++= newClasses
 
-        // Handling of default arguments
+        // Handling of default arguments (those of member classes are methods of their companion, see `extractClass`)
         val newFunctions = newFunctions0.flatMap { fd =>
           if (fd.id.name.startsWith("<init>$default$") &&
-            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit])) {
+            !fd.flags.exists(_.isInstanceOf[xt.ClassParamInit]) &&
+            !fd.flags.exists(_.isInstanceOf[xt.IsMethodOf])) {
             val correspondingClassName = td.name.toTermName.underlying.toString
             val cdOpt = allClasses.find(_.id.name == correspondingClassName)
             // We may not find the corresponding class. This can happen for @ignored classes having default argument
             // (their <init>$default functions however have not an explicit @ignore annotation, so we remove them manually by returning None here)
-            cdOpt.map(cd => fd.copy(flags = (xt.ClassParamInit(cd.id) +: fd.flags)).setPos(fd))
+            // The default arguments of library classes are part of the library as well
+            cdOpt.map { cd =>
+              val libraryFlags = cd.flags.filter(f => f.name == "library" && !fd.flags.contains(f))
+              fd.copy(flags = (xt.ClassParamInit(cd.id) +: fd.flags) ++ libraryFlags).setPos(fd)
+            }
           } else {
             Some(fd)
           }
@@ -514,10 +519,31 @@ class CodeExtraction(inoxCtx: inox.Context,
     isValidParentType(parent.tpe, inLibrary)
   }
 
-  /** Whether `sym` is a member class: a class defined in the body of a class or trait (not of an object). */
+  /** Whether `sym` is a member class: a class or object defined in the body of a class or trait, or of a member object.
+    *
+    * Member objects are extracted as member classes without fields, which [[xlang.MemberClasses]] gives a field
+    * for their outer instance: `p.O` is the instance of `O` whose outer instance is `p`.
+    */
   private def isMemberClass(sym: Symbol): Boolean =
-    sym.exists && sym.isClass && !(sym `is` ModuleClass) &&
-    sym.owner.isClass && !(sym.owner `is` ModuleClass) && !(sym.owner `is` Package)
+    sym.exists && sym.isClass &&
+    sym.owner.isClass && !(sym.owner `is` Package) && (!(sym.owner `is` ModuleClass) || isMemberObject(sym.owner))
+
+  /** The member object `p.O` (see `isMemberClass`). */
+  private def extractMemberObject(tr: tpd.Tree, sym: Symbol)(using dctx: DefContext): xt.Expr = {
+    given pos: SourcePosition = tr.sourcePos
+    val ct = xt.ClassType(getIdentifier(sym.moduleClass), Seq.empty).setPos(pos)
+    val outer = stripInlineMarkers(tr) match {
+      case Select(qual, _) => Some(extractTree(qual))
+      case t => t.tpe match {
+        case TermRef(prefix, _) => extractPath(prefix)
+        case _ => None
+      }
+    }
+    outer match {
+      case Some(outer) => xt.PathClassConstructor(outer, ct, Seq.empty).setPos(pos)
+      case None => outOfSubsetError(tr, s"Stainless cannot determine the outer instance of ${sym.name.show} in ${tr.show}")
+    }
+  }
 
   /** Extracts the path `p` of a path-dependent type `p.C`, if it denotes a value accessible in the current context. */
   private def extractPath(prefix: Type)(using dctx: DefContext, pos: SourcePosition): Option[xt.Expr] = {
@@ -593,6 +619,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val flags = annots ++
       (if (isValueClass) Some(xt.ValueClass) else None) ++
       (if (isAbstractClass) Some(xt.IsAbstract) else None) ++
+      (if (isExtensible(sym)) Some(xt.IsExtensible) else None) ++
       (if (sym `is` Sealed) Some(xt.IsSealed) else None) ++
       (if ((sym `is` ModuleClass) && (sym `is` Case)) Some(xt.IsCaseObject) else None) ++
       (if (sym `is` ModuleClass) Some(xt.IsObject) else None) ++
@@ -625,10 +652,16 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val filteredVds = vds.filter(vd => !isIgnoredParameterType(vd.tpe))
 
+    // The fields of an @extern class are @extern: their types may be unknown to Stainless, and
+    // they are mutable unless the class or the field is @pure. The class is then opaque.
+    val isExternClass = flags contains xt.Extern
+    val inheritedFieldFlags = if (isExternClass) Seq(xt.Extern) ++ flags.filter(_ == xt.IsPure) else Seq()
+
     val fields = filteredVds map { case vd =>
       val vdSym = vd.symbol
       val id = getIdentifier(vdSym)
-      val flags = annotationsOf(vdSym, ignoreOwner = true)
+      val ownFlags = annotationsOf(vdSym, ignoreOwner = true)
+      val flags = ownFlags ++ inheritedFieldFlags.filterNot(ownFlags.contains)
       if (flags.contains(xt.IsInternallyMutable) && !(vdSym `is` Private))
         outOfSubsetError(vd, "Fields annotated with @internallyMutable must be private")
       val tpe = stainlessType(vd.tpt.tpe)(using tpCtx, vd.tpt.sourcePos)
@@ -669,13 +702,27 @@ class CodeExtraction(inoxCtx: inox.Context,
         memberTypeDefs ++= mtds
 
       // The companion objects of member case classes: their `apply` and `unapply` are extracted as
-      // constructors and patterns of the member case classes
+      // constructors and patterns of the member case classes. Those that hold the default arguments of
+      // the constructor are extracted as member objects, as calls refer to these defaults through them.
       case t if (t.symbol `is` Module) && (t.symbol `is` Synthetic) && !(t.symbol `is` Case) &&
-                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) =>
+                (t.symbol.companionClass.exists && isMemberClass(t.symbol.companionClass)) &&
+                !(t match {
+                  // `<init>$default$N`, the default arguments of the constructor
+                  case td: tpd.TypeDef => td.rhs.asInstanceOf[tpd.Template].body.exists(d => d.symbol.name.toString.startsWith("$lessinit$greater$default$"))
+                  case _ => false
+                }) =>
         // ignore
 
-      case t if (t.symbol `is` Module) && !(t.symbol `is` Case) && (t.isInstanceOf[tpd.ValDef] || t.isInstanceOf[tpd.TypeDef]) =>
-        outOfSubsetError(t, "Stainless does not support objects nested in classes or traits")
+      // Member objects (case objects are matched as classes above)
+      case od: tpd.TypeDef if (od.symbol `is` ModuleClass) && isMemberClass(od.symbol) && !annotationsOf(od.symbol).contains(xt.Ignore) =>
+        val (mcd, mfuns, mtds, mcds) = extractClass(od)(using tpCtx)
+        memberClasses ++= mcd +: mcds
+        memberFunctions ++= mfuns
+        memberTypeDefs ++= mtds
+
+      // The values holding member objects, which are referred to as constructions of their class
+      case vd: tpd.ValDef if vd.symbol `is` Module =>
+        // ignore
 
       case _: tpd.Import =>
         // ignore
@@ -749,6 +796,8 @@ class CodeExtraction(inoxCtx: inox.Context,
         reporter.warning(other.sourcePos, s"In class $id, Stainless does not support:\n$other")
     }
 
+    methods ++= extractParentArguments(sym, template, classType, inLibrary)(using tpCtx)
+
     val optInv = if (invariants.isEmpty) None else Some({
       val id = symbolMapping.fetchInvIdForClass(sym)
       val pos = inox.utils.Position.between(invariants.map(_.getPos).min, invariants.map(_.getPos).max)
@@ -776,6 +825,96 @@ class CodeExtraction(inoxCtx: inox.Context,
     ).setPos(sym.sourcePos)
 
     (xcd, allMethods ++ memberFunctions, allTypeMembers ++ memberTypeDefs, memberClasses)
+  }
+
+  // The overrides of the accessors of concrete parents' fields, see `extractParentArguments`
+  private val parentArgumentIds = MutableMap[(Symbol, Symbol), SymbolIdentifier]()
+
+  /** The arguments that the class `sym` passes to the constructor of a concrete parent class `C`, as
+    * overrides of the accessors of the fields of `C`: `class D(y: BigInt) extends C(y * 2)` gets the
+    * method `def x: BigInt = this.y * 2` for the field `x` of `C`.
+    *
+    * As the arguments may only refer to the constructor parameters of `sym`, which are its fields, they
+    * are evaluated in each access instead of once at construction. [[xlang.ConcreteParents]] then makes
+    * the accessors of the fields of `C` abstract.
+    */
+  private def extractParentArguments(sym: ClassSymbol, template: tpd.Template, classType: xt.ClassType | xt.LocalClassType, inLibrary: Boolean)
+                                    (using dctx: DefContext): Seq[xt.FunDef] = {
+    def constructorArgs(t: tpd.Tree): Option[List[tpd.Tree]] = t match {
+      case Apply(fn, args) => constructorArgs(fn).map(_ ++ args)
+      case TypeApply(fn, _) => constructorArgs(fn)
+      case Select(New(_), nme.CONSTRUCTOR) => Some(Nil)
+      case _ => None
+    }
+
+    val thiss = classType match {
+      case ct: xt.ClassType => xt.This(ct)
+      case lct: xt.LocalClassType => xt.LocalThis(lct)
+    }
+
+    // The constructor parameters of `sym` stand for its fields
+    val ownFields = sym.paramAccessors.filter(acc => acc.isTerm && !acc.is(Method))
+    val paramVars: Map[Symbol, () => xt.Expr] = template.constr.termParamss.flatten.flatMap { vd =>
+      ownFields.find(_.name == vd.name).filterNot(acc => isIgnoredParameterType(acc.info)).toSeq.flatMap { acc =>
+        val sel = () => classSelector(classType, thiss, getIdentifier(acc))
+        Seq(vd.symbol -> sel, acc -> sel)
+      }
+    }.toMap
+    val argCtx = dctx.copy(vars = dctx.vars ++ paramVars)
+
+    template.parents.filter(isValidParent(_, inLibrary)).flatMap { parent =>
+      // The Stainless version of a Java exception gets the message of the arguments to its Java constructor
+      val javaException = javaExceptions.get(parent.tpe.typeSymbol)
+      val psym = javaException.getOrElse(parent.tpe.typeSymbol)
+      val parentTpe = javaException.map(_.typeRef).getOrElse(parent.tpe)
+      val fields = if (psym.isClass && !(psym `isOneOf` AbstractOrTrait)) psym.asClass.paramAccessors.filter(acc => acc.isTerm && !acc.is(Method)) else Nil
+      if (fields.isEmpty) Seq.empty
+      else {
+        val args = constructorArgs(parent).getOrElse(
+          outOfSubsetError(parent.sourcePos, s"Stainless does not support this call to the constructor of ${psym.name}"))
+        if (javaException.isEmpty && args.size != fields.size)
+          outOfSubsetError(parent.sourcePos, s"Stainless does not support this call to the constructor of ${psym.name}")
+
+        val values: Seq[(Symbol, SourcePosition, () => xt.Expr)] =
+          if (javaException.isDefined)
+            Seq((fields.head, parent.sourcePos, () => extractExceptionMessage(args, parent.sourcePos)(using argCtx)))
+          else
+            (fields zip args).map((acc, arg) => (acc, arg.sourcePos, () => extractTree(arg)(using argCtx)))
+
+        values.filterNot((acc, _, _) => isIgnoredParameterType(acc.info)).map { (acc, pos, value) =>
+          val accessorId = getFieldAccessorIdentifier(acc)
+          val id = parentArgumentIds.getOrElseUpdate((sym, acc), SymbolIdentifier(accessorId.symbol))
+          val retType = stainlessType(parentTpe.memberInfo(acc).widenExpr)(using dctx, pos)
+          new xt.FunDef(
+            id,
+            Seq.empty,
+            Seq.empty,
+            retType,
+            value(),
+            Seq(xt.Synthetic)
+          ).setPos(pos)
+        }
+      }
+    }
+  }
+
+  /** The message of an exception built with the arguments `args` of the constructor of a Java exception.
+    *
+    * It is the first argument if it is a string, and the empty string otherwise, or if Stainless cannot
+    * extract it, as for string interpolations of values that aren't strings.
+    */
+  private def extractExceptionMessage(args: Seq[tpd.Tree], pos: SourcePosition)(using dctx: DefContext): xt.Expr = {
+    def empty = xt.StringLiteral("").setPos(pos)
+    args.headOption.filter(_.tpe <:< defn.StringType) match {
+      case Some(msg) =>
+        try extractTree(msg)
+        catch {
+          case e: frontend.UnsupportedCodeException =>
+            reporter.warning(msg.sourcePos, s"Stainless cannot extract this exception message, and uses the empty string instead")
+            empty
+        }
+      case None => empty
+    }
   }
 
   private def extractAccessor(classType: xt.ClassType | xt.LocalClassType, isAbstractClass: Boolean, vd: tpd.ValDef, fieldPos: Int)(using dctx: DefContext): Seq[xt.FunDef] = {
@@ -810,11 +949,13 @@ class CodeExtraction(inoxCtx: inox.Context,
       case ExNonCtorMutableFieldDef(_, _, rhs) if rhs != tpd.EmptyTree =>
         outOfSubsetError(vd, "Mutable fields in traits or abstract classes cannot have default values")
 
-      case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree && !isAbstractClass =>
+      case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
         if annotationsOf(vdSym).contains(xt.Ignore) then Seq.empty // ignore such field. This helps build wrappers
         else
-          // Non-constructor fields (for concrete classes) are not mapped to an xt.Field
-          // Instead, they are mapped to a @field-annotated function.
+          // Non-constructor fields are not mapped to an xt.Field
+          // Instead, they are mapped to a @field-annotated function, which holds their initialiser.
+          // This is the case for abstract classes and traits too: a subclass may override the accessor,
+          // but the initialiser still runs when an instance is created, so it is verified on its own.
           val fieldId = getIdentifier(vdSym)
           val flags = commonFunctionFlags(vdSym, isAbstract = false)
           val fieldFnDef = new xt.FunDef(
@@ -823,7 +964,8 @@ class CodeExtraction(inoxCtx: inox.Context,
             Seq.empty,
             retType,
             extractTree(vd.rhs),
-            flags ++ Seq(xt.IsField(vd.symbol `is` Lazy), xt.FieldDefPosition(fieldPos))
+            // The initialiser is final: a subclass may only override the accessor
+            (flags ++ Seq(xt.IsField(vd.symbol `is` Lazy), xt.FieldDefPosition(fieldPos), xt.Final)).distinct
           ).setPos(vdSym.sourcePos)
           // Like for constructor fields, however, we still need to create an @accessor-annotated function.
           val accessorFnId = getFieldAccessorIdentifier(vdSym)
@@ -836,22 +978,6 @@ class CodeExtraction(inoxCtx: inox.Context,
             flags ++ Seq(xt.IsAccessor(Some(fieldId)))
           ).setPos(vdSym.sourcePos)
           Seq(fieldFnDef, accessorFnDef)
-
-      case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree && isAbstractClass =>
-        // Non-constructor fields with a default value for traits and abstract classes are only mapped to a function
-        // that is annoted as field, fieldDefPosition and accessor.
-        val accessorFnId = getFieldAccessorIdentifier(vdSym)
-        val accessorFnDef = new xt.FunDef(
-          accessorFnId,
-          Seq.empty,
-          Seq.empty,
-          retType,
-          extractTree(vd.rhs),
-          // Normally, the accessed symbol should be fieldId (from getIdentifier(vdSym)), but the Scalac frontend
-          // annotate such accessor function as an accessor of itself, so we blindly do the same here.
-          commonFunctionFlags(vdSym, isAbstract = false) ++ Seq(xt.IsField(false), xt.IsAccessor(Some(accessorFnId)), xt.FieldDefPosition(fieldPos))
-        ).setPos(vdSym.sourcePos)
-        Seq(accessorFnDef)
 
       case ExLazyFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
         // Lazy fields follow a special treatment. We blindly follow what is done by the Scalac frontend.
@@ -895,12 +1021,19 @@ class CodeExtraction(inoxCtx: inox.Context,
     }
   }
 
+  // Concrete classes that Scala lets be extended (see `xlang.ConcreteParents`)
+  private def isExtensible(cls: Symbol): Boolean =
+    cls.isClass && !(cls `isOneOf` AbstractOrTrait) && !(cls `is` Final) && !(cls `is` ModuleClass)
+
   private def commonFunctionFlags(sym: Symbol, isAbstract: Boolean): Seq[xt.Flag] = {
+    // Subclasses override the accessors of the fields of extensible classes with the arguments they pass to
+    // their constructors, so these accessors aren't final (`xlang.ConcreteParents` adds the flag back)
+    val isFinal = sym.isEffectivelyFinal && !((sym `is` ParamAccessor) && isExtensible(sym.owner))
     var flags = annotationsOf(sym).filterNot(annot => annot == xt.IsMutable || annot.name == "inlineInvariant") ++
       (if ((sym `is` Implicit) && (sym `is` Synthetic)) Seq(xt.Inline, xt.Synthetic) else Seq()) ++
       (if (sym `is` Inline) Seq(xt.Inline) else Seq()) ++
       (if (sym `is` Private) Seq(xt.Private) else Seq()) ++
-      (if (sym.isEffectivelyFinal) Seq(xt.Final) else Seq()) ++
+      (if (isFinal) Seq(xt.Final) else Seq()) ++
       (if (isDefaultGetter(sym) || isCopyMethod(sym)) Seq(xt.Synthetic, xt.Inline) else Seq())
 
     if (sym.name == nme.unapply) {
@@ -1039,14 +1172,35 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     val obsPureFlag = if (isObservationallyPure(fullBody)) Seq(xt.IsObservationallyPure) else Seq.empty
 
+    val witnessFlags = if (isAbstract) Seq.empty else extractRequireWitnesses(rhs)(using fctx)
+    // Local functions are lifted later on, with additional parameters for the variables they capture
+    if (witnessFlags.nonEmpty && sym.owner.isTerm)
+      outOfSubsetError(sym.sourcePos, "requireWitness is not supported in local functions")
+
     new xt.FunDef(
       id,
       ntparams.map(tp => xt.TypeParameterDef(tp)),
       newParams,
       returnType,
       fullBody,
-      (flags ++ obsPureFlag).distinct
+      (flags ++ obsPureFlag ++ witnessFlags).distinct
     ).setPos(sym.sourcePos)
+  }
+
+  /** Extracts the `requireWitness(call)` statements of the body of a function as `RequireWitness`
+    * flags of the function. They are not part of its body, which drops them: the calls they give
+    * as witnesses are never evaluated, and are not recursive calls of the function.
+    * Nested local functions and local classes are skipped: they are handled by their own `extractFunction` call.
+    */
+  private def extractRequireWitnesses(rhs: tpd.Tree)(using dctx: DefContext): Seq[xt.Flag] = {
+    val witnesses = new tpd.TreeAccumulator[List[tpd.Tree]] {
+      override def apply(acc: List[tpd.Tree], tree: tpd.Tree)(using DottyContext): List[tpd.Tree] = tree match {
+        case ExRequireWitnessExpression(call) => call :: acc
+        case _: tpd.DefDef | _: tpd.TypeDef => acc
+        case _ => foldOver(acc, tree)
+      }
+    }.apply(Nil, rhs).reverse
+    witnesses.map(call => xt.RequireWitness(extractTree(call)))
   }
 
   /** Returns whether the function with the given (extracted) full body is observationally pure, that is,
@@ -1172,6 +1326,9 @@ class CodeExtraction(inoxCtx: inox.Context,
       extractType(s)(using dctx.setResolveTypes(true)) match {
         case ct: xt.ClassType =>
           (xt.ClassPattern(binder, ct, Seq()).setPos(p.sourcePos), dctx)
+        // A member object `p.O`
+        case xt.PathType(path, ct) =>
+          (xt.PathClassPattern(binder, path, ct, Seq()).setPos(p.sourcePos), dctx)
         case _ =>
           outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
       }
@@ -1180,6 +1337,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       extractType(id)(using dctx.setResolveTypes(true)) match {
         case ct: xt.ClassType =>
           (xt.ClassPattern(binder, ct, Seq()).setPos(p.sourcePos), dctx)
+        case xt.PathType(path, ct) =>
+          (xt.PathClassPattern(binder, path, ct, Seq()).setPos(p.sourcePos), dctx)
         case _ =>
           outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
       }
@@ -1205,14 +1364,15 @@ class CodeExtraction(inoxCtx: inox.Context,
       val nctx = subDctx.foldLeft(dctx)(_ `union` _)
 
       val sym = f.symbol
-      if (sym.owner.exists && sym.owner.is(Synthetic) &&
+      // The `unapply` of a case class is synthetic, also in a companion written by the user
+      if (sym.owner.exists && (sym.owner.is(Synthetic) || sym.is(Synthetic)) &&
           sym.owner.companionClass.exists && sym.owner.companionClass.is(Case)) {
         val ct = extractType(tp).stripToplevelRefinement.asInstanceOf[xt.ClassType]
         (classPattern(binder, ct, sym.owner.companionClass, f, subPatterns)(using dctx, p.sourcePos), nctx)
       } else {
         val id = getIdentifier(sym)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
-        (xt.UnapplyPattern(binder, Seq(), id, tps, subPatterns).setPos(t.sourcePos), nctx)
+        (xt.UnapplyPattern(binder, unapplyReceiver(f), id, tps, subPatterns).setPos(t.sourcePos), nctx)
       }
 
     case un@UnApply(f, _, pats) =>
@@ -1224,7 +1384,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       val sym = f.symbol
       if (sym.owner.exists && TupleSymbol.unapply(sym.owner.companionClass).isDefined) {
         (xt.TuplePattern(binder, subPatterns), nctx)
-      } else if (sym.owner.exists && sym.owner.is(Synthetic) &&
+      } else if (sym.owner.exists && (sym.owner.is(Synthetic) || sym.is(Synthetic)) &&
           sym.owner.companionClass.exists && sym.owner.companionClass.is(Case)) {
         val id = getIdentifier(sym.owner.companionClass)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
@@ -1232,11 +1392,22 @@ class CodeExtraction(inoxCtx: inox.Context,
       } else {
         val id = getIdentifier(sym)
         val tps = f match { case TypeApply(un, tps) => tps map extractType case _ => Seq.empty }
-        (xt.UnapplyPattern(binder, Seq(), id, tps, subPatterns).setPos(p.sourcePos), nctx)
+        (xt.UnapplyPattern(binder, unapplyReceiver(f), id, tps, subPatterns).setPos(p.sourcePos), nctx)
       }
 
     case _ =>
       outOfSubsetError(p, s"Unsupported pattern: ${p.show}")
+  }
+
+  /** The receiver of the extractor `f`, if it is the `unapply` method of a member object `p.O`. */
+  private def unapplyReceiver(f: tpd.Tree)(using dctx: DefContext): Seq[xt.Expr] = (f match {
+    case TypeApply(fun, _) => fun
+    case fun => fun
+  }) match {
+    case Select(qual, _) if isMemberObject(stripInlineMarkers(qual).symbol) => Seq(extractTree(qual))
+    // Within the object
+    case id: tpd.Ident if isMemberObject(id.symbol.owner) => Seq(extractTree(tpd.This(id.symbol.owner.asClass).withSpan(id.span)))
+    case _ => Seq.empty
   }
 
   /** The pattern `C(subPatterns)` on the case class `cls`, given the `unapply` of its companion,
@@ -1267,7 +1438,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       // We only keep the fields of the constructor (and disregard the inherited ones)
       val fields = tpe.fields.filter { denot =>
         val sym = denot.symbol
-        !sym.is(Accessor) && (sym.is(ParamAccessor) || sym.is(CaseAccessor))
+        !sym.is(Accessor) && (sym.is(ParamAccessor) || sym.is(CaseAccessor)) && sym.owner == tpe.classSymbol
       }
       // We need to filter out ignored parameter types (e.g., ClassTag)
       fields.map(_.info).filter(tpe => !isIgnoredParameterType(tpe))
@@ -1320,6 +1491,18 @@ class CodeExtraction(inoxCtx: inox.Context,
       val recGuard = extractTree(cd.guard)(using ndctx)
       xt.MatchCase(recPattern, Some(recGuard), recBody).setPos(cd.sourcePos)
     }
+  }
+
+  /** Scala throws an exception when it evaluates `???`, so it is an `assert(false)`: it must be unreachable.
+    * The bodies of `@extern` definitions are not analysed, there it stays an unknown value. */
+  private def missingImplementation(tpe: xt.Type, tr: tpd.Tree)(using dctx: DefContext): xt.Expr = {
+    val nt = xt.NoTree(tpe).setPos(tr.sourcePos)
+    if (dctx.isExtern) nt
+    else xt.Assert(
+      xt.BooleanLiteral(false).setPos(tr.sourcePos),
+      Some(extraction.methods.AbstractMethods.missingImplementation),
+      nt
+    ).setPos(tr.sourcePos)
   }
 
   private def extractTreeOrNoTree(tr: tpd.Tree)(using dctx: DefContext): xt.Expr = {
@@ -1483,6 +1666,9 @@ class CodeExtraction(inoxCtx: inox.Context,
         val b   = recOrNoTree(xs)
         xt.Require(wrap(pre), b).setPos(e.sourcePos)
 
+      // Extracted as flags of the enclosing function, see `extractRequireWitnesses`
+      case ExRequireWitnessExpression(_) :: xs => recOrNoTree(xs)
+
       case (e @ ExDecreasesExpression(ranks)) :: xs =>
         val measure = xt.tupleWrap(ranks.map(extractTree(_)(using cctx)))
         val b       = recOrNoTree(xs)
@@ -1515,10 +1701,12 @@ class CodeExtraction(inoxCtx: inox.Context,
         }
 
       case (v @ ValDef(name, tpt, _)) :: xs =>
+        // The value of an `@extern` variable is not analysed
+        val vctx = cctx.withExtern(vds(v.symbol).flags contains xt.Extern)
         if (v.symbol `is` Mutable) {
-          xt.LetVar(vds(v.symbol), extractTree(v.rhs)(using cctx), recOrNoTree(xs)).setPos(v.sourcePos)
+          xt.LetVar(vds(v.symbol), extractTree(v.rhs)(using vctx), recOrNoTree(xs)).setPos(v.sourcePos)
         } else {
-          xt.Let(vds(v.symbol), extractTree(v.rhs)(using cctx), recOrNoTree(xs)).setPos(v.sourcePos)
+          xt.Let(vds(v.symbol), extractTree(v.rhs)(using vctx), recOrNoTree(xs)).setPos(v.sourcePos)
         }
 
       case x :: Nil =>
@@ -1601,6 +1789,10 @@ class CodeExtraction(inoxCtx: inox.Context,
 
   private def extractTree(tr: tpd.Tree)(using dctx: DefContext): xt.Expr = (tr match {
     case SingletonTypeTree(tree) => extractTree(tree)
+
+    // A member object `p.O`
+    case t: tpd.RefTree if t.symbol.isTerm && isMemberObject(t.symbol) =>
+      extractMemberObject(t, t.symbol)
 
     case ExExportedSymbol(path, recv0, tps, args) =>
       def ownerType(sym: Symbol): xt.ClassType | xt.LocalClassType = {
@@ -1700,6 +1892,10 @@ class CodeExtraction(inoxCtx: inox.Context,
     case ExRequiredExpression(contract, isStatic) =>
       def wrap(x: xt.Expr) = if (isStatic) xt.Annotated(x, Seq(xt.Ghost)).setPos(x) else x
       xt.Require(wrap(extractTree(contract)), xt.UnitLiteral().setPos(tr.sourcePos))
+
+    // Extracted as flags of the enclosing function, see `extractRequireWitnesses`
+    case ExRequireWitnessExpression(_) =>
+      xt.UnitLiteral().setPos(tr.sourcePos)
 
     case ExReadsExpression(objs) =>
       xt.Reads(extractTree(objs), xt.UnitLiteral().setPos(tr.sourcePos))
@@ -1918,9 +2114,15 @@ class CodeExtraction(inoxCtx: inox.Context,
       extractTree(body)
 
     case ExTyped(ExSymbol("scala", "Predef$", "$qmark$qmark$qmark" | "???"), tpe) =>
-      xt.NoTree(extractType(tpe))
+      missingImplementation(extractType(tpe), tr)
 
-    case ExSymbol("scala", "Predef$", "$qmark$qmark$qmark" | "???") => xt.NoTree(extractType(tr))
+    case ExSymbol("scala", "Predef$", "$qmark$qmark$qmark" | "???") =>
+      missingImplementation(extractType(tr), tr)
+
+    // The body of an abstract method that has a specification. The `AbstractMethods` phase checks that
+    // it is the body of a method of an abstract class, which the concrete subclasses must then override.
+    case Apply(TypeApply(ExSymbol("stainless", "lang", "package$", "AbstractMethodBody"), Seq(tpt)), Seq()) =>
+      xt.NoTree(extractType(tpt)).setPos(tr.sourcePos)
 
     case ExSkolemTerm(name) => skolemError(tr.sourcePos)
 
@@ -2007,6 +2209,15 @@ class CodeExtraction(inoxCtx: inox.Context,
         case xt.Tuple(Seq(key, value)) => key -> value
         case e => (xt.TupleSelect(e, 1).setPos(e), xt.TupleSelect(e, 2).setPos(e))
       }, extractType(tpt))
+
+    // `new X(...)` for a Java exception `X` builds its Stainless version, with the message of the arguments
+    case ExClassConstruction(tpe, args) if javaExceptions.contains(tpe.classSymbol) =>
+      val cls = javaExceptions(tpe.classSymbol)
+      xt.ClassConstructor(xt.ClassType(getIdentifier(cls), Seq.empty).setPos(tr.sourcePos), Seq(extractExceptionMessage(args, tr.sourcePos)))
+
+    // `getMessage` of `java.lang.Throwable` is the one of `stainless.lang.Exception`
+    case ExCall(Some(rec), sym, Seq(), Seq()) if sym.name == termName("getMessage") && sym.owner == defn.ThrowableClass =>
+      xt.MethodInvocation(extractTree(rec), getIdentifier(exceptionSym.info.decl(termName("getMessage")).symbol), Seq.empty, Seq.empty)
 
     case ExClassConstruction(tpe, args) if isMemberClass(tpe.classSymbol) =>
       given SourcePosition = tr.sourcePos
@@ -2241,17 +2452,24 @@ class CodeExtraction(inoxCtx: inox.Context,
     case _: xt.ClassType =>
       xt.ClassSelector(lhs, fieldId)
     case lct: xt.LocalClassType =>
-      val lcd = dctx.localClasses(lct.id)
-      val field = lcd.fields.collectFirst { case vd @ xt.ValDef(`fieldId`, _, _) => vd }
-      xt.LocalClassSelector(lhs, fieldId, field.map(_.tpe).getOrElse(xt.Untyped))
+      // The field may be inherited from a concrete local parent (see `extractParentArguments`)
+      def findField(id: Identifier): Option[xt.ValDef] = dctx.localClasses.get(id).flatMap { lcd =>
+        lcd.fields.collectFirst { case vd @ xt.ValDef(`fieldId`, _, _) => vd }.orElse(
+          lcd.parents.collect { case p: xt.ClassType => p.id case p: xt.LocalClassType => p.id }.flatMap(findField).headOption)
+      }
+      xt.LocalClassSelector(lhs, fieldId, findField(lct.id).map(_.tpe).getOrElse(xt.Untyped))
   }
 
   private def methodInvocation(ct: xt.ClassType | xt.LocalClassType, lhs: xt.Expr, fnId: SymbolIdentifier, tps: Seq[xt.Type], args: Seq[xt.Expr])(using dctx: DefContext): xt.Expr = ct match {
     case _: xt.ClassType =>
       xt.MethodInvocation(lhs, fnId, tps, args)
     case lct: xt.LocalClassType =>
-      val lcd = dctx.localClasses(lct.id)
-      val fd = lcd.methods.find(_.id == fnId).get
+      // The method may be inherited from a local parent
+      def findMethod(id: Identifier): Option[xt.LocalMethodDef] = dctx.localClasses.get(id).flatMap { lcd =>
+        lcd.methods.find(_.id == fnId).orElse(
+          lcd.parents.collect { case p: xt.ClassType => p.id case p: xt.LocalClassType => p.id }.flatMap(findMethod).headOption)
+      }
+      val fd = findMethod(lct.id).getOrElse(outOfSubsetError(lhs.getPos, s"Stainless does not support this call to ${fnId.name}"))
       xt.LocalMethodInvocation(
         lhs,
         xt.ValDef(fnId, xt.FunctionType(fd.params.map(_.tpe), fd.returnType)).toVariable,
@@ -2308,7 +2526,7 @@ class CodeExtraction(inoxCtx: inox.Context,
         extractArgs(sym, args)
       ).setPos(tr.sourcePos)
 
-    case None if (sym.owner `is` ModuleClass) && (sym.owner `is` Case) =>
+    case None if (sym.owner `is` ModuleClass) && ((sym.owner `is` Case) || isMemberObject(sym.owner)) =>
       val ct = extractType(sym.owner.thisType)(using dctx, tr.sourcePos).asInstanceOf[xt.ClassType]
       xt.MethodInvocation(
         xt.This(ct).setPos(tr.sourcePos),
@@ -2921,6 +3139,10 @@ class CodeExtraction(inoxCtx: inox.Context,
         xt.TypeBounds(extractType(lo), extractType(hi), Seq.empty)
       case cet: ExprType => extractType(cet.resultType)
 
+      // The Java exceptions, possibly through their aliases in the `scala` package, become Stainless classes
+      case tpe if javaExceptions.contains(tpe.dealias.typeSymbol) =>
+        xt.ClassType(getIdentifier(javaExceptions(tpe.dealias.typeSymbol)), Seq.empty).setPos(pos)
+
       case tpe if isBigIntSym(tpe.typeSymbol)        => restoreRefinements(xt.IntegerType())
       case tpe if isRealSym(tpe.typeSymbol)          => restoreRefinements(xt.RealType())
       case tpe if isStringSym(tpe.typeSymbol)        => restoreRefinements(xt.StringType())
@@ -3028,8 +3250,18 @@ class CodeExtraction(inoxCtx: inox.Context,
           case None => xt.ClassType(id, params)
         }
 
+      // The type of `super` in a class with a single parent that Stainless extracts may still be an
+      // intersection: `Object & T` for a class extending a trait `T` (with `Product & Serializable` for a
+      // case class). It is then the type of that parent.
       case st @ SuperType(thisTpe, superTpe) =>
-        extractType(superTpe)
+        def components(tp: Type): Seq[Type] = tp match {
+          case AndType(l, r) => components(l) ++ components(r)
+          case _ => Seq(tp)
+        }
+        components(superTpe).filter(isValidParentType(_)) match {
+          case Seq(parent) => extractType(parent)
+          case _ => extractType(superTpe)
+        }
 
       /////////////
 
