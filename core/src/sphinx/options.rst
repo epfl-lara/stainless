@@ -272,11 +272,12 @@ Verification
 
   - ``vccachehash.bin`` holds the VCs proven valid, which later runs report as
     "valid from cache";
-  - ``vccachehash-unknown.bin`` holds the VCs that the solvers could not decide
-    (unknown, timeout, resource limit or unroll bound reached), which later runs
-    report as, for instance, "timeout (from cache)" without sending them to the
-    solvers again. When iterating on a proof, the VCs that didn't change then
-    fail fast. Such a VC is checked again when it changes, and when the options
+  - ``vccachehash-unknown.bin`` holds the VCs on which the solvers timed out or
+    reached their resource limit, which later runs report as, for instance,
+    "timeout (from cache)" without sending them to the solvers again. When
+    iterating on a proof, these slow VCs then fail fast if they didn't change.
+    Other inconclusive results (unknown, unroll bound reached) are not cached,
+    as they are usually fast. Such a VC is checked again when it changes, and when the options
     that decide how hard the solvers try change: ``--solvers``, ``--timeout``,
     ``--z3-rlimit``, ``--cvc5-rlimit``, ``--unroll-bound``, ``--unroll-factor``,
     ``--feeling-lucky``, ``--check-models`` and ``--function-equality``.
@@ -286,9 +287,9 @@ Verification
 
 * ``--recheck-unknown-vcs``
 
-  Empty the cache of the VCs that the solvers could not decide (see
+  Empty the cache of the VCs that timed out or reached the resource limit (see
   ``--vc-cache``) before verifying, so that all of them are sent to the solvers
-  again. The VCs that remain undecided are cached again. With ``--watch``, the
+  again. The VCs that time out again are cached again. With ``--watch``, the
   cache is emptied once, at the start.
 
 * ``--fail-early``

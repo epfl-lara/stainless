@@ -29,9 +29,12 @@ object DebugSectionCacheMiss extends inox.DebugSection("cachemiss")
  *
  * It keeps two caches, in two files of the cache directory:
  *  - the VCs proven valid, which are then reported as [[VCStatus.ValidFromCache]];
- *  - the VCs that the solvers could not decide (unknown, timeout, resource limit or unroll bound
- *    reached), which are then reported as [[VCStatus.InconclusiveFromCache]] instead of being sent
- *    to the solvers again. When iterating on a proof, the VCs that didn't change then fail fast.
+ *  - the VCs on which the solvers timed out or reached their resource limit, which are then
+ *    reported as [[VCStatus.InconclusiveFromCache]] instead of being sent to the solvers again.
+ *    When iterating on a proof, these slow VCs then fail fast if they didn't change. Other
+ *    inconclusive results are not cached: an unknown result is usually fast (an unsupported
+ *    feature), or comes from a solver interrupted by `--fail-early` (#2037); reaching the unroll
+ *    bound is not a timeout either.
  *    Their key includes the options that decide how hard the solvers try (see
  *    [[VerificationCache.solvingOptions]]), so that raising the timeout, for instance, checks them
  *    again. `--recheck-unknown-vcs` empties this cache.
@@ -153,14 +156,17 @@ object VerificationCache {
   private val serializer = utils.Serializer(stainless.trees)
   import serializer.{given, _}
 
-  /** The statuses that the cache of inconclusive VCs records, with their code in its file. */
+  /** The statuses of the entries of the cache of inconclusive VCs, with their code in its file.
+    * Earlier versions also cached unknown VCs (code 1) and the VCs that reached the unroll bound
+    * (code 4): these entries of existing files are ignored.
+    */
   private val inconclusiveStatusOfCode: Map[Byte, VCStatus[Nothing]] = OrderedMap(
-    1.toByte -> VCStatus.Unknown,
     2.toByte -> VCStatus.Timeout,
     3.toByte -> VCStatus.ResourceLimit,
-    4.toByte -> VCStatus.UnrollBound,
   )
   private val inconclusiveStatuses: Map[VCStatus[Any], Byte] = inconclusiveStatusOfCode.map(_.swap)
+  /** The codes of the statuses that earlier versions cached, which are now skipped when loading a file. */
+  private val ignoredStatusCodes: Set[Byte] = OrderedSet(1.toByte, 4.toByte)
 
   /** The options that decide whether the solvers can decide a VC, which the key of an inconclusive
     * VC includes: a VC that timed out is checked again with a larger timeout, or other solvers.
@@ -232,14 +238,17 @@ object VerificationCache {
       new FileOutputStream(cacheFile, false).close()
     }
 
-    /** Reads the next entry of `in`, or throws an [[java.io.EOFException]] at its end. */
-    def readEntry(in: InputStream): (CacheKey, Byte) = {
+    /** Reads the next entry of `in`, or throws an [[java.io.EOFException]] at its end. An entry
+      * with a status that is no longer cached (see [[ignoredStatusCodes]]) is read as `None`.
+      */
+    def readEntry(in: InputStream): Option[(CacheKey, Byte)] = {
       val key = CacheKeySerializer.deserialize(in)
       if (withStatus) {
         val code = in.read()
-        if (code < 0 || !inconclusiveStatusOfCode.contains(code.toByte)) throw new java.io.EOFException()
-        key -> code.toByte
-      } else key -> noStatus
+        if (code >= 0 && ignoredStatusCodes(code.toByte)) None
+        else if (code < 0 || !inconclusiveStatusOfCode.contains(code.toByte)) throw new java.io.EOFException()
+        else Some(key -> code.toByte)
+      } else Some(key -> noStatus)
     }
 
     object CacheKeySerializer {
@@ -341,7 +350,7 @@ object VerificationCache {
 
           try {
             while (true) {
-              cache += cache.readEntry(in)
+              cache.readEntry(in).foreach(cache += _)
             }
           } catch {
             case e: java.io.EOFException => // Silently consume expected exception.

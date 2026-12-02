@@ -113,7 +113,7 @@ object VCStatus {
   case object Crashed extends VCStatus[Nothing]("crashed")
   case object Unsupported extends VCStatus[Nothing]("unsupported")
   case object ExternalBug extends VCStatus[Nothing]("external bug")
-  /** A VC that the solvers could not decide (with `status`) in an earlier run, with the same solving
+  /** A VC that timed out or reached the resource limit (`status`) in an earlier run, with the same solving
     * options (see [[VerificationCache]]): it is not checked again until `--recheck-unknown-vcs`.
     */
   case class InconclusiveFromCache(status: VCStatus[Nothing]) extends VCStatus[Nothing](s"$status (from cache)")

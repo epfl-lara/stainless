@@ -54,7 +54,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
     verification.optFailInvalid -> Description(Verification, "Halt verification as soon as a check is invalid"),
     verification.optPartialEvalWork -> Description(Verification, "Scale how much work each of the partial evaluator's queries may do when each solver has a resource\nlimit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit): 1.0 is 1 million resource units per check for z3, cvc4 and cvc5, and 8 unrollings, which replace\nthose limits and --unroll-bound for these queries, which otherwise get 150 ms each"),
     verification.optVCCache -> Description(Verification, "Enable caching of verification conditions"),
-    verification.optRecheckUnknownVCs -> Description(Verification, "Empty the cache of the VCs found unknown, or that timed out, so that they are checked again"),
+    verification.optRecheckUnknownVCs -> Description(Verification, "Empty the cache of the VCs that timed out or reached the resource limit, so that they are checked again"),
     verification.optCoq -> Description(Verification, "Transform the program into a Coq program, and let Coq generate subgoals automatically"),
     verification.optAdmitAll -> Description(Verification, "Admit all obligations when translated into a coq program"),
     verification.optStrictArithmetic -> Description(Verification, "Check arithmetic operations for unintended behavior and overflows"),
