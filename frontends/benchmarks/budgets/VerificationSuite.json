@@ -25,9 +25,41 @@
         "rlimit": 44
       }
     },
+    "verification/valid/BigIntMonoidLaws": {
+      "princess": {
+        "tags": [
+          "princess",
+          "slow"
+        ]
+      }
+    },
     "verification/valid/BitsTricksSlow": {
       "smt-z3": {
         "rlimit": 53
+      }
+    },
+    "verification/valid/FoldAssociative": {
+      "princess": {
+        "tags": [
+          "princess",
+          "slow"
+        ]
+      }
+    },
+    "verification/valid/ForallExistsTest": {
+      "princess": {
+        "tags": [
+          "princess",
+          "slow"
+        ]
+      }
+    },
+    "verification/valid/Lists6": {
+      "princess": {
+        "tags": [
+          "princess",
+          "slow"
+        ]
       }
     },
     "verification/valid/i1549": {

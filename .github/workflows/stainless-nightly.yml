@@ -8,6 +8,7 @@ on:
 # stainless-bolts.yml). The caches are saved even when a test fails: they only hold VCs proven
 # valid.
 jobs:
+  # All the tests, including those tagged slow that Stainless CI leaves out (see Budgets.scala)
   tests:
     uses: ./.github/workflows/stainless-tests.yml
     with:

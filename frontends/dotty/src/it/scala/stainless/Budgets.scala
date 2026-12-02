@@ -23,7 +23,10 @@ import inox.solvers.unrolling.optUnrollBound
  *  {{{
  *  {
  *    "budgets": { "smt-z3": { "rlimit": 10, "unrollBound": 24, "terminationWork": 1.0 } },
- *    "overrides": { "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } } }
+ *    "overrides": {
+ *      "verification/valid/Foo": { "smt-z3": { "rlimit": 60 } },
+ *      "verification/valid/Bar": { "princess": { "tags": ["slow", "princess"] } }
+ *    }
  *  }
  *  }}}
  *  `rlimit` is the resource limit of each check, in millions of units (`--z3-rlimit`,
@@ -33,6 +36,15 @@ import inox.solvers.unrolling.optUnrollBound
  *  (`--partial-eval-work`); no suite sets it, as the default work of 1.0 gives the queries of the
  *  benchmarks that partially evaluate calls about 100 times what they need. The timeout of the suite
  *  stays as a backstop.
+ *
+ *  `tags` tag a benchmark with a solver, for the builds to leave it out by tag (see
+ *  [[ComponentTestSuite.skipTags]]):
+ *  - `slow`: the benchmarks that take long. Inox's downstream builds leave them all out, and
+ *    Stainless Nightly runs them all.
+ *  - `princess`: the slow benchmarks with Princess, which are fast with the VC cache, as Princess
+ *    reuses the VCs that z3 proved. Stainless CI leaves out the slow benchmarks except these
+ *    (`-Dskip-tags=slow,-princess`).
+ *  An override that only tags a benchmark doesn't count towards the [[maxOverrides]] of the suite.
  *
  *  The budgets are proposed by a calibration run (see [[Calibration]] and
  *  `scripts/propose-budgets.py`).
@@ -45,13 +57,21 @@ object Budgets:
   val maxOverrides: Int = 5
 
   case class Limits(rlimit: Option[Int] = None, unrollBound: Option[Int] = None, terminationWork: Option[Double] = None,
-                    partialEvalWork: Option[Double] = None):
+                    partialEvalWork: Option[Double] = None, tags: Option[Seq[String]] = None):
     /** These limits, with those of `other` where these have none. */
     def orElse(other: Limits): Limits =
       Limits(rlimit.orElse(other.rlimit), unrollBound.orElse(other.unrollBound), terminationWork.orElse(other.terminationWork),
-        partialEvalWork.orElse(other.partialEvalWork))
+        partialEvalWork.orElse(other.partialEvalWork), tags.orElse(other.tags))
+
+    /** Whether these limits only tag a benchmark. */
+    def onlyTags: Boolean = copy(tags = None) == Limits()
 
   case class Budget(budgets: Map[String, Limits], overrides: Map[String, Map[String, Limits]] = Map.empty):
+    /** The tags of the benchmark `name` with `solver`, or with any solver when there is none. */
+    def tags(name: String, solver: Option[String]): Set[String] =
+      overrides.get(name).toSeq.flatMap(bySolver => solver.fold(bySolver.values.toSeq)(bySolver.get(_).toSeq))
+        .flatMap(_.tags.getOrElse(Seq.empty)).toSet
+
     /** The limits of the benchmark `name` (such as `verification/valid/Countable`) with `solver`. */
     def limits(name: String, solver: String): Option[Limits] =
       val overridden = overrides.get(name).flatMap(_.get(solver))
@@ -71,7 +91,7 @@ object Budgets:
   def load(suite: String): Option[Budget] =
     Option(getClass.getResource(s"/budgets/$suite.json")).map { url =>
       val budget = parse(String(url.openStream().readAllBytes(), StandardCharsets.UTF_8))
-      val overridden = budget.overrides.size
+      val overridden = budget.overrides.count(_._2.values.exists(!_.onlyTags))
       assert(overridden <= maxOverrides,
         s"The budget of $suite has $overridden overrides, more than the $maxOverrides that a suite may have")
       budget
@@ -245,6 +265,12 @@ trait Budgeted:
   protected def budgetName: String = getClass.getSimpleName.stripSuffix("$")
 
   private lazy val budget: Option[Budgets.Budget] = Budgets.load(budgetName)
+
+  /** Whether the benchmark `name` is left out by its tags with `solver`, or with any solver when there
+   *  is none (see [[ComponentTestSuite.skipTags]]).
+   */
+  protected def skippedByTags(name: String, solver: Option[String] = None): Boolean =
+    ComponentTestSuite.skipTags.nonEmpty && budget.exists(b => ComponentTestSuite.skipTags.skips(b.tags(name, solver)))
 
   /** The options of a calibration run besides its limits (see [[Calibration.options]]). */
   protected def calibrationOptions: Seq[inox.OptionValue[?]] = Calibration.options
