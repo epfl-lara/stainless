@@ -36,6 +36,16 @@ on:
           for the following runs (the nightly run)
         type: string
         default: 'off'
+      smt-cache:
+        description: >
+          `off` to run without the SMT-LIB answer cache of Inox; `use` to reuse the answers of the
+          last run that produced them; `produce` to start from an empty cache and save it for the
+          following runs. For Inox's Stainless downstream CI, which can't use the VC cache: the
+          cache keys each answer by the solver, its version and resource limit, and the commands
+          that it was sent, so that it holds for any change to Inox. Stainless's own runs use the
+          VC cache instead.
+        type: string
+        default: 'off'
     outputs:
       stainless-sha:
         description: The Stainless commit that was tested
@@ -47,6 +57,7 @@ on:
 env:
   # Relative to the workspace: actions/cache only restores a cache saved with the same path
   VC_CACHE_DIR: .vc-cache
+  SMT_CACHE_DIR: .smt-cache
   JAVA_OPTS: >-
     -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
     -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
@@ -205,8 +216,49 @@ jobs:
         if [ "$MODE" = use ]; then
           echo "VC cache: $before VCs from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
+    - name: Restore the SMT-LIB answer cache of the last run that produced it
+      if: inputs.smt-cache == 'use'
+      id: smt-cache
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.SMT_CACHE_DIR }}
+        # Never saved: the prefix in restore-keys finds the most recent cache. Each shard has its
+        # own, as the shards run different tests.
+        key: smtcache-tests-${{ matrix.shard }}-none
+        restore-keys: smtcache-tests-${{ matrix.shard }}-
+    - name: Prepare the SMT-LIB answer cache
+      id: smt-cache-opt
+      if: inputs.smt-cache != 'off'
+      env:
+        MODE: ${{ inputs.smt-cache }}
+        RESTORED: ${{ steps.smt-cache.outputs.cache-matched-key }}
+      run: |
+        # A producing run starts from an empty cache, so that it only keeps the answers it used
+        if [ "$MODE" = produce ]; then rm -rf "$SMT_CACHE_DIR"; fi
+        mkdir -p "$SMT_CACHE_DIR"
+        rm -f "$SMT_CACHE_DIR/stats.log"
+        echo "opt=-Dinox.smt-cache=$PWD/$SMT_CACHE_DIR" >> "$GITHUB_OUTPUT"
+        if [ "$MODE" = use ]; then
+          echo "SMT-LIB answer cache: $(du -sh "$SMT_CACHE_DIR" | cut -f1) from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - name: Run tests
-      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} IntegrationTest/test ${{ matrix.then }}
+      run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} ${{ steps.smt-cache-opt.outputs.opt }} IntegrationTest/test ${{ matrix.then }}
+    - name: SMT-LIB answer cache statistics
+      if: ${{ !cancelled() && inputs.smt-cache != 'off' }}
+      run: |
+        # Each JVM that used the cache adds a line of hits, misses and answers stored
+        if [ -f "$SMT_CACHE_DIR/stats.log" ]; then
+          sed 's/^/SMT-LIB answer cache: /' "$SMT_CACHE_DIR/stats.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm "$SMT_CACHE_DIR/stats.log"
+        fi
+    - name: Save the SMT-LIB answer cache of the shard
+      # Even when some tests fail: the answers don't depend on the tests' outcomes
+      if: ${{ !cancelled() && inputs.smt-cache == 'produce' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ env.SMT_CACHE_DIR }}
+        key: smtcache-tests-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: VC cache statistics
       if: ${{ !cancelled() && inputs.vc-cache != 'off' }}
       env:
