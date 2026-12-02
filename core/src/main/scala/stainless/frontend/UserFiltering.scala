@@ -7,6 +7,7 @@ import extraction._
 import xlang.{ trees => xt }
 
 import stainless.utils.CheckFilter
+import inox.collections.LookupSet
 
 class UserFiltering private(override val s: xt.type,
                             override val t: xt.type,
@@ -35,7 +36,7 @@ class UserFiltering private(override val s: xt.type,
         }(fd.fullBody)
       }.map(_.id)
 
-    val userDependencies = (userIds.flatMap(symbols.dependencies) ++ userIds).toSeq
+    val userDependencies = LookupSet.from(userIds.flatMap(symbols.dependencies) ++ userIds)
     val keepGroups = context.options.findOptionOrDefault(optKeep)
 
     def hasKeepFlag(flags: Seq[xt.Flag]) =
