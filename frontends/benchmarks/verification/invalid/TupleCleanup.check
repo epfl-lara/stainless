@@ -1,6 +1,3 @@
 7:16;test1;precondition;invalid
-7:16;test1;precondition;invalid
 13:5;test2;body assertion: match exhaustiveness;valid
-13:5;test2;body assertion: match exhaustiveness;valid
-17:20;test2;precondition;invalid
 17:20;test2;precondition;invalid
