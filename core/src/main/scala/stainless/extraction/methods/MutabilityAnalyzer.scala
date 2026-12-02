@@ -114,46 +114,98 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
       }
     }
 
+    /* ====================================
+     *     Reads of mutable state
+     * ==================================== */
+
     private def lookupField(cd: ClassDef, id: Identifier): Option[ValDef] =
       (cd +: cd.ancestors.map(_.cd)).iterator.flatMap(_.fields).find(_.id == id)
 
-    private def isImmutableField(cd: ClassDef, id: Identifier): Boolean =
-      lookupField(cd, id).exists(vd => !vd.flags.contains(IsVar) && !isMutableType(vd.tpe))
+    private def classOf(e: Expr): Option[ClassDef] = e.getType.stripToplevelRefinement match {
+      case ct: ClassType => symbols.lookupClass(ct.id)
+      case _ => None
+    }
 
-    private def isImmutableFieldFunction(id: Identifier): Boolean =
-      symbols.lookupFunction(id).exists(fd => fd.isField && !isMutableType(fd.returnType))
+    private def symbolOf(id: Identifier): Option[Symbol] = id match {
+      case sid: SymbolIdentifier => Some(sid.symbol)
+      case _ => None
+    }
 
-    private def isImmutableAccess(cd: ClassDef, fd: FunDef): Boolean =
-      isImmutableFieldFunction(fd.id) || fd.isGetter && fd.flags.exists {
-        case IsAccessor(Some(fid)) => isImmutableField(cd, fid) || isImmutableFieldFunction(fid)
-        case _ => false
+    // The methods sharing the symbol of a method override each other
+    private val implementations: Map[Symbol, Seq[FunDef]] =
+      symbols.functions.values.toSeq.filter(_.isMethod).flatMap(fd => symbolOf(fd.id).map(_ -> fd)).orderedGroupMap(_._1)(_._2)
+
+    // The expressions that don't read the values of their sub-expressions, so that they may have mutable types
+    private def isStructural(e: Expr): Boolean = e match {
+      case _: Let | _: LetVar | _: Assignment | _: Block | _: IfExpr | _: Assert | _: Require | _: Ensuring |
+           _: Annotated | _: Tuple | _: ClassConstructor | _: ADT | _: IsInstanceOf | _: AsInstanceOf => true
+      case _ => false
+    }
+
+    /** The reads of mutable state of an expression: whether it may read mutable state directly, and the
+      * functions it calls, which may read mutable state too. */
+    private case class Reads(direct: Boolean, callees: Set[Identifier]) {
+      def ++(that: Reads): Reads = Reads(direct || that.direct, callees ++ that.callees)
+    }
+
+    private object Reads {
+      val none: Reads = Reads(false, OrderedSet.empty)
+      val some: Reads = Reads(true, OrderedSet.empty)
+      def all(reads: Iterable[Reads]): Reads = reads.foldLeft(none)(_ ++ _)
+    }
+
+    /** The reads of mutable state of `e`. It reads mutable state directly if it reads a `var` field, or the
+      * contents of a value of a mutable type (as an array element), or calls a function whose implementation
+      * is unknown. Fields are values that don't change, so their accessors are not followed: they are checked
+      * on their own (see `checkFieldInitializers`). */
+    private def readsOf(e: Expr): Reads = {
+      def call(fd: FunDef): Reads =
+        if (fd.isField || fd.isAccessor && fd.flags.exists {
+          case IsAccessor(Some(fid)) => symbols.lookupFunction(fid).exists(_.isField)
+          case _ => false
+        }) Reads.none
+        else if (fd.flags.contains(Extern)) Reads.some
+        else Reads(false, OrderedSet(fd.id))
+
+      def rec(e: Expr): Reads = e match {
+        case ClassSelector(r, id) =>
+          val isVar = classOf(r).forall(cd => lookupField(cd, id).forall(_.flags.contains(IsVar)))
+          Reads(isVar, OrderedSet.empty) ++ rec(r)
+        case MethodInvocation(r, id, _, args) =>
+          val fd = symbols.getFunction(id)
+          // The classes of the receiver may have an unknown subclass if one of them is open
+          val classes = classOf(r).toSeq.flatMap(cd => cd +: cd.descendants)
+          val unknown = !fd.isFinal && (classes.isEmpty || classes.exists(cd => cd.isAbstract && !cd.isSealed))
+          val impls = symbolOf(id).flatMap(implementations.get).getOrElse(Seq(fd))
+          Reads(unknown, OrderedSet.empty) ++ Reads.all((r +: args).map(rec)) ++ Reads.all(impls.map(call))
+        case FunctionInvocation(id, _, args) => Reads.all(args.map(rec)) ++ call(symbols.getFunction(id))
+        // Building a closure reads nothing, and Scala and Stainless evaluate its body at the same times
+        case _: Lambda => Reads.none
+        // Function values can't capture mutable state, so that they may only read the mutable state of their arguments
+        case Application(f, args) =>
+          Reads(args.exists(arg => isMutableType(arg.getType)), OrderedSet.empty) ++ Reads.all((f +: args).map(rec))
+        case Operator(es, _) =>
+          Reads(!isStructural(e) && es.exists(e => isMutableType(e.getType)), OrderedSet.empty) ++ Reads.all(es.map(rec))
       }
 
-    /** Whether the initialiser of the field `fd` of `cd` reads the mutable state of `this`: a mutable field
-      * (or a field of a mutable type), directly or through a method of the class, or by passing `this`
-      * to a function or to a method that may be overridden. The other fields are assumed not to, as they are
-      * checked on their own. */
-    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = readsMutableState(cd, fd, OrderedSet(fd.id))
+      rec(e)
+    }
 
-    // Recursive calls are assumed not to read mutable state, as their reads are found in the body that they call.
-    private def readsMutableState(cd: ClassDef, fd: FunDef, visited: Set[Identifier]): Boolean = {
-      def notOverridden(callee: FunDef): Boolean =
-        callee.isFinal || callee.getClassDef.exists(_.descendants.isEmpty)
+    // The functions whose evaluation may read mutable state, directly or through the functions they call
+    private lazy val readingFunctions: Set[Identifier] = {
+      val reads = symbols.functions.values.map { fd =>
+        fd.id -> (if (fd.fullBody == NoTree(fd.returnType)) Reads.none else readsOf(fd.fullBody))
+      }.toOrderedMap
+      inox.utils.fixpoint[Set[Identifier]] { reading =>
+        reading ++ reads.collect { case (id, r) if (r.callees & reading).nonEmpty => id }
+      } (reads.collect { case (id, r) if r.direct => id }.toOrderedSet)
+    }
 
-      def rec(e: Expr): Boolean = e match {
-        case ClassSelector(This(_), id) => !isImmutableField(cd, id)
-        case MethodInvocation(This(_), id, _, args) => symbols.lookupFunction(id) match {
-          case Some(callee) if isImmutableAccess(cd, callee) => args.exists(rec)
-          case Some(callee) if visited(id) => args.exists(rec)
-          case Some(callee) if notOverridden(callee) && callee.fullBody != NoTree(callee.returnType) =>
-            args.exists(rec) || readsMutableState(cd, callee, visited + id)
-          case _ => true
-        }
-        case _: This => true
-        case Operator(es, _) => es.exists(rec)
-      }
-
-      rec(fd.fullBody)
+    /** Whether the initialiser of the field `fd` of `cd` may read mutable state, directly or through the
+      * functions and methods it calls. The other fields are assumed not to, as they are checked on their own. */
+    def readsMutableState(cd: ClassDef, fd: FunDef): Boolean = {
+      val reads = readsOf(fd.fullBody)
+      reads.direct || (reads.callees & readingFunctions).nonEmpty
     }
 
     // Stainless evaluates the initialiser of a non-constructor field (`val` or `lazy val`) at each access,
@@ -172,7 +224,7 @@ trait MutabilityAnalyzer extends oo.ExtractionPipeline { self =>
           else if (cd.isAbstract) "Fields of abstract classes and traits cannot read their mutable state."
           else "Fields of mutable classes can only read their mutable state through constructor fields and previous fields."
         throw MethodsException(fd,
-          s"""|The initialiser of field ${fd.id.asString} cannot read the mutable state of ${cd.id.asString}.
+          s"""|The initialiser of field ${fd.id.asString} of ${cd.id.asString} may read mutable state.
               |$reason
               |Please make it a constructor parameter or a method instead.""".stripMargin
         )
