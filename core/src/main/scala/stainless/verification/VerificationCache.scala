@@ -166,7 +166,7 @@ object VerificationCache {
   )
   private val inconclusiveStatuses: Map[VCStatus[Any], Byte] = inconclusiveStatusOfCode.map(_.swap)
   /** The codes of the statuses that earlier versions cached, which are now skipped when loading a file. */
-  private val ignoredStatusCodes: Set[Byte] = Set(1.toByte, 4.toByte)
+  private val ignoredStatusCodes: Set[Byte] = OrderedSet(1.toByte, 4.toByte)
 
   /** The options that decide whether the solvers can decide a VC, which the key of an inconclusive
     * VC includes: a VC that timed out is checked again with a larger timeout, or other solvers.
