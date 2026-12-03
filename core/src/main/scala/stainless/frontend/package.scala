@@ -29,7 +29,7 @@ import inox.collections.*
     val name = "classpath"
     val default = None
     val parser = input => Some(Some(input))
-    val usageRhs = "DIR"
+    val usageRhs = "PATH"
   }
 
   /**

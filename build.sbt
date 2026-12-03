@@ -109,18 +109,12 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "io.circe"               %% "circe-core"                 % circeVersion,
     "io.circe"               %% "circe-generic"              % circeVersion,
     "io.circe"               %% "circe-parser"               % circeVersion,
-    ("io.get-coursier"       %% "coursier"                   % "2.1.27").cross(CrossVersion.for3Use2_13),
     "com.typesafe"            % "config"                     % "1.4.10",
 
     "org.scalatest"   %% "scalatest"     % "3.2.20" % "test"
   ),
 
-  // There is a conflict with the cross version of scala-xml.
-  // Coursier depends on 2.13 while scalatest on 3.0.
-  // We can get away by excluding 3.0 and using the 2.13 version instead.
-  // Note that we leverage excludeDependencies that also excludes the dependency brought by the dependsOn inox.
   excludeDependencies ++= Seq(
-    ExclusionRule("org.scala-lang.modules", "scala-xml_3"),
     // These are required because we use a custom scalaOrganization and want a single
     // version of the Scala library in the classpath. Without it, SBT would pull an
     // org.scala-lang library from transitive dependencies as well.
