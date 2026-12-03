@@ -296,5 +296,8 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: stainless-test-reports-${{ strategy.job-index }}
-        path: '**/target/**/TEST-*.xml'
+        # With the hits and misses of the SMT-LIB cache of each test, when it is on
+        path: |
+          **/target/**/TEST-*.xml
+          **/target/smt-cache-tests/*.tsv
         if-no-files-found: ignore
