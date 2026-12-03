@@ -54,18 +54,8 @@ trait FrontendFactory {
       }
     }
 
-  protected def extraSourceFiles(ctx: inox.Context): Seq[String] = {
-    val extraDeps = ctx.options.findOptionOrDefault(optExtraDeps)
-    val extraResolvers = ctx.options.findOptionOrDefault(optExtraResolvers)
-
-    val resolver = new DependencyResolver(ctx, extraResolvers)
-    resolver.fetchAll(extraDeps)
-  }
-
   /** All the arguments for the underlying compiler. */
-  protected def allCompilerArguments(ctx: inox.Context, compilerArgs: Seq[String]): Seq[String] = {
-    val extraSources = extraSourceFiles(ctx)
-    extraCompilerArguments ++ libraryFiles ++ extraSources ++ compilerArgs
-  }
+  protected def allCompilerArguments(ctx: inox.Context, compilerArgs: Seq[String]): Seq[String] =
+    extraCompilerArguments ++ libraryFiles ++ compilerArgs
 }
 

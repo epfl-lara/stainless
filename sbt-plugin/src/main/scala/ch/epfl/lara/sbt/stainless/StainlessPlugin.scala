@@ -23,10 +23,8 @@ object StainlessPlugin extends sbt.AutoPlugin {
   override def trigger: PluginTrigger = noTrigger // This plugin needs to be manually enabled
 
   object autoImport {
-    val stainlessVersion        = settingKey[String]("The version of stainless to use")
-    val stainlessEnabled        = settingKey[Boolean]("Enable stainless")
-    val stainlessExtraDeps      = settingKey[Seq[sbt.librarymanagement.ModuleID]]("Extra source dependencies to pass along to Stainless")
-    val stainlessExtraResolvers = settingKey[Seq[sbt.librarymanagement.MavenRepository]]("Extra resolvers to pass along to Stainless")
+    val stainlessVersion = settingKey[String]("The version of stainless to use")
+    val stainlessEnabled = settingKey[Boolean]("Enable stainless")
   }
 
   import autoImport.*
@@ -38,8 +36,7 @@ object StainlessPlugin extends sbt.AutoPlugin {
   private val StainlessLibSources = config("stainless-lib").hide
 
   override def globalSettings: Seq[Def.Setting[?]] = Seq(
-    onLoad := onLoad.value andThen checkProjectsScalaVersion,
-    stainlessExtraResolvers := Seq.empty
+    onLoad := onLoad.value andThen checkProjectsScalaVersion
   )
 
   /**
@@ -70,7 +67,6 @@ object StainlessPlugin extends sbt.AutoPlugin {
   lazy val stainlessSettings: Seq[sbt.Def.Setting[?]] = Seq(
     stainlessVersion        := BuildInfo.stainlessVersion,
     stainlessEnabled        := true,
-    stainlessExtraDeps      := Seq.empty,
     autoCompilerPlugins     := true,
     ivyConfigurations       += StainlessLibSources,
     libraryDependencies    ++= stainlessModules.value,
@@ -96,9 +92,7 @@ object StainlessPlugin extends sbt.AutoPlugin {
     resolvers ++= Seq(
       // https://stackoverflow.com/a/37604126
       "local-repo" at file("stainless").toURI.toASCIIString,
-    ),
-    // Extra resolvers set by the user, e.g. to fetch `stainlessExtraDeps`
-    resolvers ++= stainlessExtraResolvers.value
+    )
   ) ++
     inConfig(Compile)(stainlessConfigSettings) ++ // overrides settings that are scoped (by sbt) at the `Compile` configuration
     inConfig(Test)(stainlessConfigSettings) ++    // overrides settings that are scoped (by sbt) at the `Test` configuration
@@ -117,10 +111,10 @@ object StainlessPlugin extends sbt.AutoPlugin {
         "ch.epfl.lara" % s"stainless-scalac-plugin_$stainlessScalaVersion" % stainlessVersion.value
     }
     val libraryRef = "ch.epfl.lara" % s"stainless-library_$stainlessLibScalaBinaryVersion" % stainlessVersion.value
-    val sourceDeps = (libraryRef +: stainlessExtraDeps.value).map { dep =>
-      dep.intransitive().sources() % StainlessLibSources
-    }
-    compilerPlugin(pluginRef.intransitive()) +: sourceDeps
+    Seq(
+      compilerPlugin(pluginRef.intransitive()),
+      libraryRef.intransitive().sources() % StainlessLibSources
+    )
   }
 
   lazy val stainlessConfigSettings: Seq[Def.Setting[?]] =

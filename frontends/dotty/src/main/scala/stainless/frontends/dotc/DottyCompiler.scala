@@ -159,10 +159,8 @@ object DottyCompiler {
   ) extends FrontendFactory {
 
     /** Overridden to not include library sources. */
-    final override protected def allCompilerArguments(ctx: inox.Context, compilerArgs: Seq[String]): Seq[String] = {
-      val extraSources = extraSourceFiles(ctx)
-      extraCompilerArguments ++ extraSources ++ compilerArgs
-    }
+    final override protected def allCompilerArguments(ctx: inox.Context, compilerArgs: Seq[String]): Seq[String] =
+      extraCompilerArguments ++ compilerArgs
 
     override def apply(ctx: inox.Context, compilerArgs: Seq[String], callback: CallBack): Frontend =
       new ThreadedFrontend(callback, ctx) {

@@ -277,25 +277,6 @@ and then you can run it with:
 Note that you `Main` object cannot extend `App` and the `main` function must 
 take `args: Array[String]` as parameter.
 
-.. TODO: should we mention more about these dependencies? Given that actors and algebra are not maintained.
-.. 6. It is possible to specify extra source dependencies to be added to the set of
-..    files processed by Stainless via the ``stainlessExtraDeps`` setting. For
-..    example, to add both the ``stainless-algebra`` and ``stainless-actors``
-..    packages, along with the latter's dependency on Akka, one can add the
-..    following settings to their build:
-
-.. .. code-block:: scala
-
-..    stainlessExtraDeps ++= Seq(
-..      "ch.epfl.lara" %% "stainless-algebra" % "0.1.2",
-..      "ch.epfl.lara" %% "stainless-actors"  % "0.1.1",
-..    )
-
-..    libraryDependencies += "com.typesafe.akka" %% "akka-actor" % "2.5.21"
-
-.. Note that the dependencies specified in ``stainlessExtraDeps`` must be available
-.. as a source JAR from any of the resolvers configured in the build.
-
 .. _maven-central:
 
 Usage As A Compiler Plugin From Maven Central
@@ -352,6 +333,10 @@ options ``-P:stainless:verify:false`` and ``-P:stainless:ghost-elim:false``
 turn them off (e.g. ``//> using options -P:stainless:verify:false`` to only
 compile and run the program). The verification conditions that don't hold are
 reported as warnings, which don't fail the compilation.
+
+Other libraries written for Stainless are used the same way as the Stainless
+library, as regular binary dependencies: Stainless reads the definitions that
+the program uses from their TASTy files.
 
 .. note::
 
