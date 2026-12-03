@@ -68,12 +68,14 @@ jobs:
       id: published
       run: |
         poms=$(python3 - "$BUNDLE" "${TAG#v}" <<'PY'
+        import os
         import re
         import sys
         from zipfile import ZipFile
 
         bundle, version = sys.argv[1:]
         artifacts = {}
+        sizes = {}
         with ZipFile(bundle) as archive:
             for entry in archive.infolist():
                 if entry.is_dir():
@@ -86,6 +88,7 @@ jobs:
                 if filename in files:
                     sys.exit(f"Duplicate Maven bundle path: {entry.filename}")
                 files.add(filename)
+                sizes[filename] = entry.file_size
 
         plugin = r"stainless-dotty-plugin_3\.[0-9]+\.[0-9]+[A-Za-z0-9.+-]*"
         if len(artifacts) != 2 or "stainless-library_3" not in artifacts or not any(
@@ -101,6 +104,28 @@ jobs:
                     if filename not in files:
                         sys.exit(f"Missing Maven bundle file: {filename}")
             print(f"ch/epfl/lara/{artifact}/{version}/{base}.pom")
+
+        # The sizes of the files to publish, which count towards the publishing limits of Maven Central.
+        def human(size):
+            return f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.1f} KB"
+
+        signatures = (".asc", ".md5", ".sha1")
+        rows = sorted(
+            ((f"`{name}`", size) for name, size in sizes.items() if not name.endswith(signatures)),
+            key=lambda row: -row[1],
+        )
+        signature_sizes = [size for name, size in sizes.items() if name.endswith(signatures)]
+        rows.append((f"Signatures and checksums ({len(signature_sizes)} files)", sum(signature_sizes)))
+        rows.append(("**Total**", sum(sizes.values())))
+        table = ["| File | Size |", "|---|---:|"] + [f"| {name} | {human(size)} |" for name, size in rows]
+        summary = (
+            f"### Files of the Maven Central bundle for `v{version}`\n\n"
+            + "\n".join(table)
+            + f"\n\nThe bundle uploaded to the Central Portal is a {human(os.path.getsize(bundle))} zip file.\n\n"
+        )
+        print(summary, file=sys.stderr)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary_file:
+            summary_file.write(summary)
         PY
         )
 
