@@ -20,8 +20,6 @@ case class VCResultMessage[T <: ast.Trees, +M](
       reporter.info(vc.getPos, title)
     } else {
         result.status match {
-        // case VCStatus.Valid =>
-        //   reporter.warning(vc.getPos, title)
 
         case VCStatus.Invalid(reason) =>
           val reasonStr = reason match {
