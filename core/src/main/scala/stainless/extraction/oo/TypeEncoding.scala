@@ -1201,6 +1201,19 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     ).copiedFrom(e)
   }
 
+  /** Whether the conversion of the values of `from` to `to` (canonical types without type parameters) widens them:
+   *  it only boxes some of their first-order components into `Object`, so that the inverse conversion, which
+   *  unboxes them, maps its results back to its arguments. */
+  private def isWidening(from: s.Type, to: s.Type)(using context: TransformerContext): Boolean = (from, to) match {
+    case _ if !context.isFirstOrderType(from, allowTypeParams = false) => false
+    case _ if from == to => true
+    case (_, s.AnyType()) => true
+    case (s.ADTType(id1, tps1), s.ADTType(id2, tps2)) => id1 == id2 && (tps1 zip tps2).forall(isWidening.tupled)
+    case (s.TupleType(tps1), s.TupleType(tps2)) => tps1.size == tps2.size && (tps1 zip tps2).forall(isWidening.tupled)
+    case (s.ClassType(id1, tps1), s.ClassType(id2, tps2)) => id1 == id2 && (tps1 zip tps2).forall(isWidening.tupled)
+    case _ => false
+  }
+
   /** The specialized function `id`. */
   private def sortFunDefinition(id: Identifier)(using context: TransformerContext): t.FunDef = {
     import context.symbols
@@ -1227,6 +1240,15 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     )).toVariable
     lazy val constructors = sort.typed(from).constructors zip sort.typed(to).constructors
 
+    // The conversion `body`, with the postcondition that the inverse conversion maps its results back to `x`
+    // when it widens values of a first-order sort or hierarchy
+    def injective(body: t.Expr, retType: t.Type): t.Expr =
+      if (nTps == 0 && context.isFirstOrder(sortID) && (from zip to).forall(isWidening.tupled)) {
+        val res = t.ValDef.fresh("res", retType)
+        t.Ensuring(body, t.Lambda(Seq(res),
+          t.Equals(sortFunCall(false, res.toVariable, sortID, to, from, isHierarchy), x)))
+      } else body
+
     val (returnType, fullBody) = if (isHierarchy) {
       // The conversion of the values of a parametric hierarchy, of which unknown objects keep their fields
       val members = TypeEncoding.this.constructors(sortID).filterNot(isPlaceholder).map(symbols.getClass)
@@ -1236,9 +1258,12 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
         }): t.Expr)
       } ++ (if (context.hasUnknowns(sortID)) Seq((x `is` hierarchyExt(sortID),
         moveUnknown(x, Some(sortID), Some(sortID), hierarchyArgs(from), hierarchyArgs(to)))) else Seq())
-      (hierarchy(sortID, hierarchyArgs(to)), conversions.init.foldRight(conversions.last._2) {
+      val body = conversions.init.foldRight(conversions.last._2) {
         case ((cond, thenn), elze) => t.IfExpr(cond, thenn, elze)
-      })
+      }
+      // A widening conversion is injective, as for sorts below. Unknown objects keep their fields.
+      val retType = hierarchy(sortID, hierarchyArgs(to))
+      (retType, injective(body, retType))
     } else if (test) {
       (t.BooleanType(), t.orJoin(constructors map { case (ci, co) =>
         (x `is` ci.id) && t.andJoin(ci.fields zip co.fields map { case (vi, vo) =>
@@ -1251,9 +1276,14 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
           convert(x.getField(vi.id), vi.tpe, vo.tpe)
         }*))
       }
-      (scope.transform(s.ADTType(sortID, to)), conversions.init.foldRight(conversions.last._2: t.Expr) {
+      val body = conversions.init.foldRight(conversions.last._2: t.Expr) {
         case ((cond, thenn), elze) => t.IfExpr(cond, thenn, elze)
-      })
+      }
+      // A widening conversion is injective, as its inverse maps its results back to its arguments. This holds by
+      // construction (by induction on the values), and the postcondition gives it to the solver, which would
+      // otherwise need induction to show that equal conversions come from equal values.
+      val retType = scope.transform(s.ADTType(sortID, to))
+      (retType, injective(body, retType))
     }
 
     new t.FunDef(
@@ -1893,6 +1923,59 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       }
       todo.isEmpty
     })
+
+    private val firstOrderSorts = scala.collection.concurrent.TrieMap.empty[Identifier, Boolean]  // scalafix:ok NoHashCollections; lookups only
+
+    /** The parametric hierarchy (by its root) whose classes are the values of `tpe`, if any. */
+    private def parametricRoot(tpe: s.ClassType): Option[Identifier] = hierarchyOf(tpe.id).filter(isParametric)
+
+    /** The types of the fields of the values of `id`, a regular sort or the root of a parametric hierarchy (whose
+     *  unknown objects only have fields that don't depend on its type arguments). */
+    private def fieldTypes(id: Identifier): Seq[s.Type] =
+      if (symbols.sorts.contains(id)) symbols.getSort(id).constructors.flatMap(_.fields).map(_.tpe)
+      else symbols.classes.values.toSeq.filter(cd => hierarchyOf(cd.id) == Some(id)).flatMap(_.fields).map(_.tpe)
+
+    /** Whether the values of `id`, a regular sort or the root of a parametric hierarchy, are first-order: built
+     *  from constructors, tuples and primitive values only, so that two values are equal exactly when their
+     *  components are (see `isWidening`). */
+    def isFirstOrder(id: Identifier): Boolean = firstOrderSorts.getOrElseUpdate(id,
+      (!symbols.sorts.contains(id) || isRegular(id)) && {
+        var seen = OrderedSet.empty[Identifier]
+        var todo = List(id)
+        var ok = true
+        while (ok && todo.nonEmpty) {
+          val sid = todo.head
+          todo = todo.tail
+          if (!seen(sid)) {
+            seen += sid
+            for (tpe <- fieldTypes(sid)) {
+              ok &&= isFirstOrderType(tpe, allowTypeParams = true, nested = false)
+              todo ++= s.typeOps.collect[Identifier] {
+                case s.ADTType(sid2, _) => OrderedSet(sid2)
+                case ct: s.ClassType => parametricRoot(ct).fold(OrderedSet.empty[Identifier])(OrderedSet(_))
+                case _ => OrderedSet.empty
+              } (tpe)
+            }
+          }
+        }
+        ok
+      })
+
+    /** Whether `tpe` is built from sorts and classes (first-order ones, if `nested`), tuples, primitive types and
+     *  `Any` (and type parameters, if allowed). The values of classes of hierarchies that aren't parametric don't
+     *  depend on their type arguments, which their conversions then leave unchanged. */
+    def isFirstOrderType(tpe: s.Type, allowTypeParams: Boolean, nested: Boolean = true): Boolean = tpe match {
+      case _: s.TypeParameter => allowTypeParams
+      case s.AnyType() | s.IntegerType() | s.BooleanType() | s.CharType() | s.RealType() | s.StringType() |
+           s.UnitType() | s.BVType(_, _) | s.FPType(_, _) => true
+      case s.TupleType(tps) => tps.forall(isFirstOrderType(_, allowTypeParams, nested))
+      case s.ADTType(sid, tps) => tps.forall(isFirstOrderType(_, allowTypeParams, nested)) && (!nested || isFirstOrder(sid))
+      case ct @ s.ClassType(_, tps) => parametricRoot(ct) match {
+        case Some(root) => tps.forall(isFirstOrderType(_, allowTypeParams, nested)) && (!nested || isFirstOrder(root))
+        case None => true
+      }
+      case _ => false
+    }
 
     private val (tplSizes, funSizes, bvSizes, fpSizes) = {
       var tplSizes: Set[Int] = OrderedSet.empty
