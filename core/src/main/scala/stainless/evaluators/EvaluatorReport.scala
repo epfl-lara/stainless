@@ -3,12 +3,9 @@
 package stainless
 package evaluators
 
-import stainless.utils.JsonConvertions.given
+import stainless.utils.JsonWriter
+import stainless.utils.JsonWriter.{constructor, toJson}
 import stainless.extraction.ExtractionSummary
-
-import io.circe._
-import io.circe.syntax._
-import io.circe.generic.semiauto._
 
 object EvaluatorReport {
 
@@ -19,8 +16,13 @@ object EvaluatorReport {
   case class PostHeld(bodyValue: String) extends Status
   case class NoPost(bodyValue: String) extends Status
 
-  given statusDecoder: Decoder[Status] = deriveDecoder
-  given statusEncoder: Encoder[Status] = deriveEncoder
+  given statusWriter: JsonWriter[Status] = {
+    case BodyFailed(error) => constructor("BodyFailed", "error" -> error.toJson)
+    case PostFailed(bodyValue, error) => constructor("PostFailed", "bodyValue" -> bodyValue.toJson, "error" -> error.toJson)
+    case PostInvalid(bodyValue) => constructor("PostInvalid", "bodyValue" -> bodyValue.toJson)
+    case PostHeld(bodyValue) => constructor("PostHeld", "bodyValue" -> bodyValue.toJson)
+    case NoPost(bodyValue) => constructor("NoPost", "bodyValue" -> bodyValue.toJson)
+  }
 
   /**
    * Hold the information relative to the evaluation of a function.
@@ -35,20 +37,19 @@ object EvaluatorReport {
     override val derivedFrom = id
   }
 
-  given recordDecoder: Decoder[Record] = deriveDecoder
-  given recordEncoder: Encoder[Record] = deriveEncoder
-
-  def parse(json: Json) = json.as[(Seq[Record], Set[Identifier])] match {
-    case Right((records, sources)) => new EvaluatorReport(records, sources, ExtractionSummary.NoSummary)
-    case Left(error) => throw error
-  }
+  given recordWriter: JsonWriter[Record] = record => ujson.Obj(
+    "id" -> record.id.toJson,
+    "pos" -> record.pos.toJson,
+    "status" -> record.status.toJson,
+    "time" -> record.time.toJson
+  )
 }
 
 class EvaluatorReport(val results: Seq[EvaluatorReport.Record], val sources: Set[Identifier], override val extractionSummary: ExtractionSummary)
   extends BuildableAbstractReport[EvaluatorReport.Record, EvaluatorReport] {
   import EvaluatorReport.{given, _}
 
-  override val encoder = recordEncoder
+  override val encoder = recordWriter
 
   override def build(results: Seq[Record], sources: Set[Identifier]) =
     new EvaluatorReport(results, sources, ExtractionSummary.NoSummary)

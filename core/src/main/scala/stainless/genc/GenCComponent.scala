@@ -13,11 +13,8 @@ import extraction.throwing.{trees => tt}
 import extraction._
 import stainless.verification.VerificationRun
 
-import stainless.utils.JsonConvertions.given
-
-import io.circe._
-import io.circe.syntax._
-import io.circe.generic.semiauto._
+import stainless.utils.JsonWriter
+import stainless.utils.JsonWriter.{constructor, toJson}
 
 import scala.concurrent.Future
 
@@ -110,8 +107,6 @@ class GenCRun private(override val component: GenCComponent.type,
 
   override private[stainless] def execute(functions: Seq[Identifier], symbols: Symbols, exSummary: ExtractionSummary): Future[GenCComponent.Analysis] = ???
 
-  def parse(json: io.circe.Json): GenCReport = ???
-
 }
 
 object GenCReport {
@@ -119,8 +114,10 @@ object GenCReport {
   case object Compiled extends Status
   case object CompilationError extends Status
 
-  given statusDecoder: Decoder[Status] = deriveDecoder
-  given statusEncoder: Encoder[Status] = deriveEncoder
+  given statusWriter: JsonWriter[Status] = {
+    case Compiled => constructor("Compiled")
+    case CompilationError => constructor("CompilationError")
+  }
 
   case class Record(id: Identifier, pos: Position, status: Status, time: Long) extends AbstractReportHelper.Record {
     override val derivedFrom = id
@@ -136,8 +133,12 @@ object GenCReport {
     case CompilationError => "error during C compilation"
   }
 
-  given recordDecoder: Decoder[Record] = deriveDecoder
-  given recordEncoder: Encoder[Record] = deriveEncoder
+  given recordWriter: JsonWriter[Record] = record => ujson.Obj(
+    "id" -> record.id.toJson,
+    "pos" -> record.pos.toJson,
+    "status" -> record.status.toJson,
+    "time" -> record.time.toJson
+  )
 }
 
 case class GenCReport(results: Seq[Record], sources: Set[Identifier], override val extractionSummary: ExtractionSummary) extends BuildableAbstractReport[Record, GenCReport] {
@@ -153,7 +154,7 @@ case class GenCReport(results: Seq[Record], sources: Set[Identifier], override v
   protected def build(results: Seq[Record], sources: Set[Identifier]): GenCReport =
     GenCReport(results, sources, ExtractionSummary.NoSummary)
 
-  override protected val encoder: io.circe.Encoder[Record] = GenCReport.recordEncoder
+  override protected val encoder: JsonWriter[Record] = GenCReport.recordWriter
 
   private lazy val totalTime = (results map { _.time }).sum
   private lazy val totalValid = results.size

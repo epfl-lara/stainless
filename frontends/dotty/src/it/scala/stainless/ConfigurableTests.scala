@@ -1,6 +1,5 @@
 package stainless
 
-import _root_.io.circe.{Json, JsonObject}
 import stainless.extraction.utils.DebugSymbols
 import stainless.extraction.xlang.trees as xt
 import stainless.utils.CheckFilter
@@ -67,32 +66,38 @@ trait ConfigurableTests extends inox.ResourceUtils with InputUtils {
   extension (id: Identifier) {
     def fullName: String = CheckFilter.fixedFullName(id)
   }
+  /** The fields of a JSON object. */
+  type JsonObject = upickle.core.LinkedHashMap[String, ujson.Value]
+
+  extension (number: Double) {
+    def toIntOrCry(msg: String): Int = Option.when(number.isValidInt)(number.toInt).getOrCry(msg)
+  }
   extension (jsonObj: JsonObject) {
     def getStringOrCry(field: String): String =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asString.getOrCry(s"Expected '$field' to be a string")
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .strOpt.getOrCry(s"Expected '$field' to be a string")
 
     def getIntOrCry(field: String): Int =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asNumber.getOrCry(s"Expected '$field' to be a number")
-        .toInt.getOrCry(s"Expected '$field' to fit into an Int")
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .numOpt.getOrCry(s"Expected '$field' to be a number")
+        .toIntOrCry(s"Expected '$field' to fit into an Int")
 
     def getObjectOrCry(field: String): JsonObject =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asObject.getOrCry(s"Expected '$field' to be an object")
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .objOpt.getOrCry(s"Expected '$field' to be an object")
 
     def getStringArrayOrCry(field: String): Seq[String] =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asArray.getOrCry(s"Expected '$field' to be an array of strings")
-        .map(_.asString.getOrCry(s"Expected '$field' array elements to be strings"))
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .arrOpt.getOrCry(s"Expected '$field' to be an array of strings").toSeq
+        .map(_.strOpt.getOrCry(s"Expected '$field' array elements to be strings"))
 
-    def getArrayOrCry(field: String): Seq[Json] =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asArray.getOrCry(s"Expected '$field' to be an array")
+    def getArrayOrCry(field: String): Seq[ujson.Value] =
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .arrOpt.getOrCry(s"Expected '$field' to be an array").toSeq
 
     def getObjectArrayOrCry(field: String): Seq[JsonObject] =
-      jsonObj(field).getOrCry(s"Expected a '$field' field")
-        .asArray.getOrCry(s"Expected '$field' to be an array of object")
-        .map(_.asObject.getOrCry(s"Expected '$field' array elements to be objects"))
+      jsonObj.get(field).getOrCry(s"Expected a '$field' field")
+        .arrOpt.getOrCry(s"Expected '$field' to be an array of object").toSeq
+        .map(_.objOpt.getOrCry(s"Expected '$field' array elements to be objects"))
   }
 }

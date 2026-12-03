@@ -4,7 +4,6 @@ package stainless
 
 import utils.{CheckFilter, DefinitionIdFinder, DependenciesFinder}
 import extraction.xlang.{trees => xt}
-import io.circe._
 import stainless.extraction.ExtractionSummary
 
 import java.io.File
@@ -40,8 +39,6 @@ trait ComponentRun { self =>
 
   import context.{given, _}
   import component.{Report, Analysis}
-
-  def parse(json: Json): Report
 
   protected final val lowering: extraction.ExtractionPipeline {
     val s: extraction.trees.type

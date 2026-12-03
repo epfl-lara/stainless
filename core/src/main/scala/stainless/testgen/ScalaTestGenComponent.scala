@@ -1,7 +1,6 @@
 package stainless
 package testgen
 
-import io.circe.Json
 import stainless.extraction._
 import stainless.extraction.xlang.{trees => xt}
 import stainless.verification._
@@ -35,8 +34,6 @@ class ScalaTestGenRun private(override val component: ScalaTestGenComponent.type
     this(ScalaTestGenComponent, stainless.trees, pipeline, new VerificationRun(pipeline))
 
   override def createPipeline = underlyingRun.createPipeline
-
-  override def parse(json: Json): VerificationReport = underlyingRun.parse(json)
 
   override def apply(ids: Seq[Identifier], symbols: xt.Symbols): Future[Analysis] = {
     underlyingRun(ids, symbols).map { res =>

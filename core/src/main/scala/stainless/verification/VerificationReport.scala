@@ -4,13 +4,9 @@ package stainless
 package verification
 
 import inox.utils.ASCIIHelpers.{Cell, Row}
-import stainless.utils.JsonConvertions.given
-import io.circe.*
-import io.circe.syntax.*
-import io.circe.generic.semiauto.*
+import stainless.utils.JsonWriter
+import stainless.utils.JsonWriter.{constructor, toJson}
 import stainless.extraction.ExtractionSummary
-
-import scala.util.{Left, Right}
 
 object VerificationReport {
 
@@ -45,8 +41,13 @@ object VerificationReport {
     }
   }
 
-  given statusDecoder: Decoder[Status] = deriveDecoder
-  given statusEncoder: Encoder[Status] = deriveEncoder
+  given statusWriter: JsonWriter[Status] = {
+    case Status.Valid => constructor("Valid")
+    case Status.ValidFromCache => constructor("ValidFromCache")
+    case Status.Trivial => constructor("Trivial")
+    case Status.Inconclusive(reason) => constructor("Inconclusive", "reason" -> reason.toJson)
+    case Status.Invalid(reason) => constructor("Invalid", "reason" -> reason.toJson)
+  }
 
   case class Record(
     id: Identifier, pos: inox.utils.Position, time: Long,
@@ -61,16 +62,19 @@ object VerificationReport {
     unrollings: Option[Int] = None
   ) extends AbstractReportHelper.Record
 
-  // The reports written before the resources were recorded have no `resources`
-  given recordDecoder: Decoder[Record] = deriveDecoder[Record].prepare { cursor =>
-    cursor.withFocus(_.mapObject(obj => if (obj.contains("resources")) obj else obj.add("resources", Json.arr())))
-  }
-  given recordEncoder: Encoder[Record] = deriveEncoder
-
-  def parse(json: Json) = json.as[(Seq[Record], Set[Identifier])] match {
-    case Right((records, sources)) => new VerificationReport(records, sources, ExtractionSummary.NoSummary)
-    case Left(error) => throw error
-  }
+  given recordWriter: JsonWriter[Record] = record => ujson.Obj(
+    "id" -> record.id.toJson,
+    "pos" -> record.pos.toJson,
+    "time" -> record.time.toJson,
+    "status" -> record.status.toJson,
+    "solverName" -> record.solverName.toJson,
+    "kind" -> record.kind.toJson,
+    "derivedFrom" -> record.derivedFrom.toJson,
+    "smtId" -> record.smtId.toJson,
+    "resources" -> record.resources.toJson,
+    "resourceUsage" -> record.resourceUsage.toJson,
+    "unrollings" -> record.unrollings.toJson
+  )
 
 }
 
@@ -79,7 +83,7 @@ class VerificationReport(val results: Seq[VerificationReport.Record], val source
   extends BuildableAbstractReport[VerificationReport.Record, VerificationReport] {
   import VerificationReport.{given, _}
 
-  override val encoder = recordEncoder
+  override val encoder = recordWriter
 
   override def build(results: Seq[Record], sources: Set[Identifier]) =
     new VerificationReport(results, sources, ExtractionSummary.NoSummary, skipped)

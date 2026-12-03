@@ -6,8 +6,6 @@ package verification
 import inox.collections.*
 
 
-import io.circe._
-
 import scala.concurrent.Future
 
 import stainless.extraction._
@@ -60,8 +58,6 @@ class VerificationRun private(override val component: VerificationComponent.type
 
   import component.{Report, Analysis}
   import extraction.given
-
-  override def parse(json: Json): Report = VerificationReport.parse(json)
 
   override def createPipeline = {
     if (context.options.findOptionOrDefault(optSkipVerification)) {

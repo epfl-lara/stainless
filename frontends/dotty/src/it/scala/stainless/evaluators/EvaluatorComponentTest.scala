@@ -1,7 +1,6 @@
 package stainless
 package evaluators
 
-import _root_.io.circe.JsonObject
 import inox.{OptionValue, TestSilentReporter}
 import org.scalatest.funsuite.AnyFunSuite
 import stainless.equivchk.EquivalenceCheckingReport.Status
@@ -102,25 +101,25 @@ object EvaluatorComponentTest extends ConfigurableTests {
 
   override def parseTestConf(f: File): TestConf = {
     val json = JsonUtils.parseFile(f)
-    val jsonObj = json.asObject.getOrCry("Expected top-level json to be an object")
-    val recEval = jsonObj("recursive").exists(_.asBoolean.getOrCry("Expected 'recursive' to be a boolean"))
-    val codegenEval = jsonObj("codegen").exists(_.asBoolean.getOrCry("Expected 'codegen' to be a boolean"))
+    val jsonObj = json.objOpt.getOrCry("Expected top-level json to be an object")
+    val recEval = jsonObj.get("recursive").exists(_.boolOpt.getOrCry("Expected 'recursive' to be a boolean"))
+    val codegenEval = jsonObj.get("codegen").exists(_.boolOpt.getOrCry("Expected 'codegen' to be a boolean"))
     if (!recEval && !codegenEval) {
       sys.error("At least one of 'recursive' or 'codegen' evaluator option must be set to true")
     }
     val evaluators = (if (recEval) Seq(Evaluator.Recursive) else Seq.empty) ++ (if (codegenEval) Seq(Evaluator.Codegen) else Seq.empty)
 
-    val successful = jsonObj("successful").map { succ =>
-      val elems = succ.asArray.getOrCry("Expected 'successful' to be an array")
-      elems.map(_.asObject.getOrCry("Expected elements of 'successful' to be objects")).map { elem =>
+    val successful = jsonObj.get("successful").map { succ =>
+      val elems = succ.arrOpt.getOrCry("Expected 'successful' to be an array").toSeq
+      elems.map(_.objOpt.getOrCry("Expected elements of 'successful' to be objects")).map { elem =>
         val fn = elem.getStringOrCry("function")
         val exp = elem.getStringOrCry("expected")
         EvalResult.SuccessfulEval(fn, exp)
       }
     }.getOrElse(Vector.empty)
-    val failures = jsonObj("failure").map { succ =>
-      val elems = succ.asArray.getOrCry("Expected 'failure' to be an array")
-      elems.map(_.asObject.getOrCry("Expected elements of 'failure' to be objects")).map { elem =>
+    val failures = jsonObj.get("failure").map { succ =>
+      val elems = succ.arrOpt.getOrCry("Expected 'failure' to be an array").toSeq
+      elems.map(_.objOpt.getOrCry("Expected elements of 'failure' to be objects")).map { elem =>
         val fn = elem.getStringOrCry("function")
         EvalResult.FailedEval(fn)
       }
