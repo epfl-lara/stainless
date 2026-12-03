@@ -106,6 +106,9 @@ jobs:
             print(f"ch/epfl/lara/{artifact}/{version}/{base}.pom")
 
         # The sizes of the files to publish, which count towards the publishing limits of Maven Central.
+        # A bundle whose files take more than `max_total` is not published.
+        max_total = 100_000_000
+
         def human(size):
             return f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.1f} KB"
 
@@ -116,7 +119,8 @@ jobs:
         )
         signature_sizes = [size for name, size in sizes.items() if name.endswith(signatures)]
         rows.append((f"Signatures and checksums ({len(signature_sizes)} files)", sum(signature_sizes)))
-        rows.append(("**Total**", sum(sizes.values())))
+        total = sum(sizes.values())
+        rows.append(("**Total**", total))
         table = ["| File | Size |", "|---|---:|"] + [f"| {name} | {human(size)} |" for name, size in rows]
         summary = (
             f"### Files of the Maven Central bundle for `v{version}`\n\n"
@@ -126,6 +130,9 @@ jobs:
         print(summary, file=sys.stderr)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary_file:
             summary_file.write(summary)
+
+        if total > max_total:
+            sys.exit(f"The files of the bundle take {human(total)}, more than the {human(max_total)} that this workflow publishes.")
         PY
         )
 
