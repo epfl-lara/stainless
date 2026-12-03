@@ -6,6 +6,7 @@ package methods
 
 import scala.collection.mutable
 
+import inox.collections.*
 import inox.utils.{NoPosition, Position}
 
 /** Rejects equalities whose runtime semantics are not modelled by Stainless.
@@ -136,15 +137,15 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
     private val localFunDefs: Seq[LocalFunDef] = symbols.functions.values.toSeq.flatMap { fd =>
       exprOps.collect[LocalFunDef] {
-        case LetRec(fds, _) => fds.toSet
-        case _ => Set.empty
+        case LetRec(fds, _) => fds.toOrderedSet
+        case _ => OrderedSet.empty
       }(fd.fullBody)
     }
 
     /** The type parameters declared by each function, local functions included.
      */
     private val funTypeParams: Map[Identifier, Seq[TypeParameter]] =
-      symbols.functions.values.map(fd => fd.id -> fd.typeArgs).toMap ++
+      symbols.functions.values.map(fd => fd.id -> fd.typeArgs).toOrderedMap ++
         localFunDefs.map(lfd => lfd.id -> lfd.tparams.map(_.tp))
 
     private val errors = mutable.LinkedHashSet.empty[(Position, String)]
@@ -176,14 +177,14 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
      *      TYPES REACHED BY EQUALITY
      * ==================================== */
 
-    private val reachCache = mutable.Map.empty[Type, Seq[(Type, Option[String])]]
+    private val reachCache = MutableOrderedMap.empty[Type, Seq[(Type, Option[String])]]
 
     /** The leaf types reached from a type by structural equality, each with a
      *  description of where it lies (`None` for the type itself).
      */
     private def reach(tpe: Type): Seq[(Type, Option[String])] = reachCache.getOrElseUpdate(
       tpe, {
-        val seen = mutable.Set.empty[Type]
+        val seen = mutable.LinkedHashSet.empty[Type]
         val leaves = mutable.ListBuffer.empty[(Type, Option[String])]
 
         def go(tpe: Type, where: Option[String]): Unit = if seen.add(tpe) then
@@ -500,14 +501,14 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         case sid: stainless.ast.SymbolIdentifier if fd.isMethod =>
           firstSuperMethod(sid).flatMap(lookupFunction).map(fd.id -> _)
         case _ => None
-    }.toMap
+    }.toOrderedMap
 
     /** The methods overriding each method, transitively. */
     private val overriders: Map[Identifier, Seq[FunDef]] =
       val pairs = functions.flatMap { fd =>
         Iterator.unfold(overridden.get(fd.id))(_.map(sfd => (sfd, overridden.get(sfd.id)))).map(sfd => sfd.id -> fd).toSeq
       }
-      pairs.groupMap(_._1)(_._2)
+      pairs.orderedGroupMap(_._1)(_._2)
 
     /** Checks the definitions of the abstract type members that are equality
      *  types. The definition of a member `M` in a subclass is visible in the
