@@ -31,9 +31,6 @@
 [ Error  ] FloatEquality.scala:25:39: Cannot call `same` with the type argument `Double`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and the type parameter `T` of `same` is not annotated `@noeq`
              def zeroGeneric(): Unit = { assert(!same(0.0, -0.0)) }
                                                  ^^^^^^^^^^^^^^^
-[ Error  ] FloatEquality.scala:26:37: Cannot compare values of type `Some[Double]` with `==`: the field `v` of `Some[Double]` is of type `Double`, and `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`
-             def zeroOption(): Unit = { assert(Some(0.0) != Some(-0.0)) }
-                                               ^^^^^^^^^^^^^^^^^^^^^^^
 [ Error  ] FloatEquality.scala:26:37: Cannot use the type `Some[Double]`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and the type parameter `T` of `Some` is not annotated `@noeq`
              def zeroOption(): Unit = { assert(Some(0.0) != Some(-0.0)) }
                                                ^^^^^^^^^

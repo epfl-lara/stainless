@@ -91,9 +91,10 @@ class mutable extends Annotation
 @ignore @field @getter @setter @param
 class internallyMutable extends Annotation
 
-/** Used to mark a type parameter or an abstract type member whose values are
-  * never compared with `==`: it can then be instantiated or defined with a
-  * type that has no well-defined equality, such as `Any`.
+/** Used to mark a type parameter, an abstract type member or a class whose
+  * values are never compared with `==`. A type parameter or type member can
+  * then be instantiated or defined with a type that has no well-defined
+  * equality, such as `Any`.
   */
 @ignore
 class noeq extends Annotation

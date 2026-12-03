@@ -68,7 +68,7 @@ compared, in the same way as ``@mutable`` allows mutable type arguments:
 
 * ``==``, literal patterns, the elements of ``Set`` and ``Bag`` and the
   keys of ``Map`` cannot involve a type that contains ``Any`` or a
-  ``@noeq`` type parameter or type member;
+  ``@noeq`` type parameter, type member or class (see below);
 * a type parameter that is not ``@noeq`` (as ``T`` in
   ``def same[T](x: T, y: T) = x == y`` or in ``List[T]``) cannot be
   instantiated with such a type, and an abstract type member that is not
@@ -88,6 +88,27 @@ both ``@noeq`` and ``@mutable`` to be instantiated with ``Any``:
 Values of type ``Any`` remain supported as long as they are not
 compared, for instance with ``isInstanceOf`` and pattern matching on
 types. To compare such values, narrow them to a concrete type first.
+
+A class can be annotated ``@noeq`` as well, when its values are never
+compared: it is then treated like ``Any`` in the rules above. The
+annotation spreads to the classes that would compare it: a class with a
+field of a ``@noeq`` type (``Any``, a float, an array, a ``@noeq`` type
+parameter or a ``@noeq`` class) or with a ``@noeq`` descendant, whose
+values may be instances of that descendant, is ``@noeq`` too. So
+``Cell[@mutable @noeq T](var v: T)`` is ``@noeq``: comparing two cells
+would compare their contents. The fields of a ``@noeq`` class can still
+be compared, and a descendant that is not annotated is an equality type:
+
+.. code-block:: scala
+
+  @noeq sealed abstract class Resource
+  case class File(fd: BigInt) extends Resource
+
+  def test(r: Resource, f: File) =
+    r == r                 // rejected: Resource is @noeq
+    f == f                 // ok: File is not @noeq
+    Set(r)                 // rejected: the elements of a Set are compared
+    List(f)                // ok
 
 For the same reason, a disagreement with the JVM, ``==`` is rejected on
 the values that the JVM compares by reference while Stainless compares

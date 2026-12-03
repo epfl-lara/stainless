@@ -267,8 +267,9 @@ trait Trees extends throwing.Trees { self =>
 
   case object ValueClass extends Flag("valueClass", Seq.empty)
 
-  /** Marks a type parameter or abstract type member whose values are never compared with `==`: it may be
-    * instantiated or defined with a type that has no well-defined equality, such as `Any`. See [[EqualityCheck]]. */
+  /** Marks a type parameter, abstract type member or class whose values are never compared with `==`. A type
+    * parameter or type member may then be instantiated or defined with a type that has no well-defined equality,
+    * such as `Any`. See [[EqualityCheck]]. */
   case object NoEq extends Flag("noeq", Seq.empty)
 
   override def extractFlag(name: String, args: Seq[Expr]): Flag = (name, args) match {

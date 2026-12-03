@@ -29,15 +29,19 @@ import inox.utils.{NoPosition, Position}
  *  is annotated `@noeq`: values of an equality type can be compared with `==`,
  *  and in exchange it can only be instantiated with types on which `==` is
  *  sound, which are the types that do not reach `Any` or a `@noeq` type
- *  parameter or member, directly or through the fields of a class and of its
- *  descendants, tuple components or collection elements. The rules are:
+ *  parameter, member or class, directly or through tuple components,
+ *  collection elements or the type arguments of a class type. A class is a
+ *  `@noeq` type if it has the `NoEq` flag: the user sets it with `@noeq`, and
+ *  [[NoEqPropagation]], which runs just before this phase, sets it on the
+ *  classes whose fields or descendants are `@noeq`, so this phase does not
+ *  look into the fields and descendants of classes. The rules are:
  *
  *    - `==`, literal patterns, the elements of `Set` and `Bag` and the keys of
  *      `Map` cannot involve a type that reaches `Any` or a `@noeq` type
- *      parameter or member;
+ *      parameter, member or class;
  *    - the type argument passed for an equality type parameter, in a call, in a
  *      class type or in the parents of a class, cannot reach `Any` or a `@noeq`
- *      type parameter or member;
+ *      type parameter, member or class;
  *    - an abstract type member that is an equality type cannot be defined as
  *      such a type in a subclass. As the frontend dealiases the definitions of
  *      type members, these are found in the signatures of the methods
@@ -48,7 +52,7 @@ import inox.utils.{NoPosition, Position}
  *  Two more equalities are rejected for the same reason, a disagreement with
  *  the JVM (https://github.com/epfl-lara/stainless/issues/1483): the values of
  *  a class that is not a case class are compared by reference on the JVM, so
- *  such a class is treated like `Any` above, and a class cannot override
+ *  [[NoEqPropagation]] makes such a class `@noeq`, and a class cannot override
  *  `equals`. A class that holds an identity (see [[xlang.OuterIdentities]]) is
  *  exempt, as its structural equality compares the identities, and so are the
  *  comparisons that this phase generates to test outer instances.
@@ -82,10 +86,12 @@ import inox.utils.{NoPosition, Position}
  *  errors are reported and [[ExtractionFailed]] is thrown if there is at least
  *  one.
  *
- *  Implementation: `reach` lists the leaf types that structural equality on a
- *  type visits, `noEqReason` tells whether a type is a `@noeq` type (annotated
- *  or built-in), and `unsafe` describes the first leaf that is a `@noeq` type
- *  or a class compared by reference, if any. The traverser applies `unsafe` to the type of each `==` and literal
+ *  Implementation: [[NoEqTypes]], shared with [[NoEqPropagation]], lists the
+ *  leaf types that structural equality on a type visits (`reach`) and tells
+ *  whether a type is a `@noeq` type (`noEqReason`). `unsafe` describes the
+ *  first leaf that is a `@noeq` type, if any, and `classReasons` finds again
+ *  why each `@noeq` class is one, for the errors. The traverser applies
+ *  `unsafe` to the type of each `==` and literal
  *  pattern (`comparedType`, the least upper bound with pairwise type
  *  arguments), to the element and key types of collections, and to the
  *  arguments passed for equality type parameters at each call (`instantiation`)
@@ -110,8 +116,9 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     new Checker(symbols).check()
     (stripNoEq(symbols), ExtractionSummary.NoSummary)
 
-  /** Removes the `@noeq` annotations and the [[IsPlainClass]] flags, which have
-   *  no meaning after this phase.
+  /** Removes the `@noeq` annotations (of type parameters, type members and
+   *  classes) and the [[IsPlainClass]] flags, which have no meaning after this
+   *  phase.
    */
   private def stripNoEq(symbols: s.Symbols): t.Symbols =
     val stripper = new self.s.ConcreteOOSelfTreeTransformer(self.s, self.s):
@@ -126,7 +133,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
       override def transform(cd: self.s.ClassDef): self.s.ClassDef =
         val ncd = super.transform(cd)
-        new self.s.ClassDef(ncd.id, ncd.tparams, ncd.parents, ncd.fields, ncd.flags.filterNot(_ == IsPlainClass))
+        new self.s.ClassDef(ncd.id, ncd.tparams, ncd.parents, ncd.fields, ncd.flags.filterNot(f => f == IsPlainClass || f == NoEq))
           .copiedFrom(cd)
 
     t.NoSymbols
@@ -135,10 +142,11 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       .withClasses(symbols.classes.values.toSeq.map(stripper.transform))
       .withTypeDefs(symbols.typeDefs.values.toSeq.map(stripper.transform))
 
-  private class Checker(val symbols: s.Symbols):
+  private class Checker(override val symbols: s.Symbols) extends NoEqTypes:
+    override val trees: self.s.type = self.s
     import symbols.{*, given}
 
-    private given PrinterOptions = PrinterOptions.fromSymbols(symbols, context)
+    override given printerOptions: PrinterOptions = PrinterOptions.fromSymbols(symbols, context)
 
     private val localFunDefs: Seq[LocalFunDef] = symbols.functions.values.toSeq.flatMap { fd =>
       exprOps.collect[LocalFunDef] {
@@ -170,134 +178,63 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       val pos = if site.getPos != NoPosition then site.getPos else currentPos
       errors += ((pos, msg))
 
-    private def isNoEq(flags: Seq[Flag]): Boolean = flags contains NoEq
-
     private val refEquals: Flag = Annotation(xlang.OuterIdentities.refEqualsAnnotation, Seq.empty)
 
-    /** The type definition applied by a [[TypeApply]], if it can be found. */
-    private def typeDefOf(ta: TypeApply): Option[TypeDef] =
-      scala.util.Try(ta.lookupTypeDef).toOption.flatten.filter(_.tparams.size == ta.tps.size)
-
     /* ====================================
-     *      TYPES REACHED BY EQUALITY
+     *        WHY CLASSES ARE @noeq
      * ==================================== */
 
-    private val reachCache = MutableOrderedMap.empty[Type, Seq[(Type, Option[String])]]
-
-    /** The leaf types reached from a type by structural equality, each with a
-     *  description of where it lies (`None` for the type itself).
+    /** Why each `@noeq` class is one, for the errors. [[NoEqPropagation]] only sets the flag, so the reasons are
+     *  found again in the same order: first the classes that are not case classes and the ones with a field that
+     *  reaches another `@noeq` type, then the classes whose fields or descendants are explained, until no more
+     *  class is. A class left unexplained is `@noeq` because the user annotated it.
      */
-    private def reach(tpe: Type): Seq[(Type, Option[String])] = reachCache.getOrElseUpdate(
-      tpe, {
-        val seen = mutable.LinkedHashSet.empty[Type]
-        val leaves = mutable.ListBuffer.empty[(Type, Option[String])]
+    private lazy val classReasons: Map[Identifier, String] =
+      val reasons = MutableOrderedMap.empty[Identifier, String]
+      val noEqClasses = symbols.classes.values.toSeq.filter(cd => isNoEq(cd.flags)).sortBy(cd => (cd.getPos, cd.id.name))
+      val known: ClassType => Option[String] = ct => reasons.get(ct.id)
 
-        def go(tpe: Type, where: Option[String]): Unit = if seen.add(tpe) then
-          tpe match
-            case ct: ClassType =>
-              // Heap references of the full imperative mode are compared by identity, not by their fields
-              ct.lookupClass.filterNot(isHeapRef).foreach { tcd =>
-                (tcd +: tcd.descendants).foreach { d =>
-                  if isPlain(d) then leaves += ((d.toType, where))
-                  d.fields.foreach { vd =>
-                    go(vd.tpe, Some(s"the field `${vd.id.name}` of `${d.toType.asString}`"))
-                  }
-                }
-              }
-            case ADTType(id, tps) =>
-              lookupSort(id).foreach { sort =>
-                sort.typed(tps).constructors.foreach { cons =>
-                  cons.fields.foreach { vd =>
-                    go(vd.tpe, Some(s"the field `${vd.id.name}` of `${cons.id.name}`"))
-                  }
-                }
-              }
-            case TupleType(tps) =>
-              tps.zipWithIndex.foreach { case (tp, i) =>
-                go(tp, Some(s"the component ${i + 1} of `${tpe.asString}`"))
-              }
-            case SetType(base) => go(base, Some(s"the elements of `${tpe.asString}`"))
-            case BagType(base) => go(base, Some(s"the elements of `${tpe.asString}`"))
-            // Arrays are compared by reference on the JVM, so their elements are not reached
-            case ArrayType(_) => leaves += ((tpe, where))
-            case MapType(from, to) =>
-              go(from, Some(s"the keys of `${tpe.asString}`"))
-              go(to, Some(s"the values of `${tpe.asString}`"))
-            case MutableMapType(from, to) =>
-              go(from, Some(s"the keys of `${tpe.asString}`"))
-              go(to, Some(s"the values of `${tpe.asString}`"))
-            case RefinementType(vd, _) => go(vd.tpe, where)
-            case pi: PiType => go(pi.getType, where)
-            case sigma: SigmaType => go(sigma.getType, where)
-            case FunctionType(_, _) => ()
-            case ta: TypeApply if typeDefOf(ta).exists(!_.isAbstract) => go(ta.resolve, where)
-            case other => leaves += ((other, where))
+      def reasonOf(cd: ClassDef): Option[String] =
+        val name = s"`${cd.id.name}`"
+        if isPlain(cd.typed) then Some(s"$name is not a case class, so its values are compared by reference on the JVM")
+        else
+          val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
+          val byDescendant = cd.descendants.view.flatMap { d =>
+            reasons.get(d.id).map(why => s"a value of type $name may be of type `${d.id.name}`, and $why")
+          }
+          (byField ++ byDescendant).headOption
 
-        go(tpe, None)
-        leaves.toSeq
-      }
-    )
+      // The classes that are `@noeq` for a reason that does not involve other classes, then the ones explained by
+      // them, until no more class is
+      def explain(): Unit =
+        var changed = true
+        while changed do
+          changed = false
+          noEqClasses.filterNot(cd => reasons.contains(cd.id)).foreach { cd =>
+            reasonOf(cd).foreach { why =>
+              reasons(cd.id) = why
+              changed = true
+            }
+          }
 
-    /** Is `tcd` a heap reference of the full imperative mode? Their identity is
-     *  modelled, so they are compared soundly whatever their fields.
-     */
-    private def isHeapRef(tcd: TypedClassDef): Boolean =
-      (tcd +: tcd.ancestors).exists(_.cd.flags.exists(_.name == "anyHeapRef"))
-
-    /** Does `tcd` hold an identity (see [[xlang.OuterIdentities]])? Its
-     *  structural equality then compares the identities of the instances, as
-     *  reference equality does.
-     */
-    private def hasIdentity(tcd: TypedClassDef): Boolean =
-      tcd.cd.fields.exists(vd => vd.id.name == xlang.OuterIdentities.identityFieldName && vd.flags.contains(Ghost))
-
-    /** Is `tcd` a class whose values are compared by reference on the JVM,
-     *  while Stainless would compare their fields?
-     */
-    private def isPlain(tcd: TypedClassDef): Boolean =
-      (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
-
-    /** Why `tpe` is a `@noeq` type, whose values cannot be compared with `==`,
-     *  if it is one. As with `isMutableType` for `@mutable`, a type parameter
-     *  or type member is a `@noeq` type if it is annotated `@noeq`, and the
-     *  built-in types `Any`, `Float`, `Double` and `Array` are `@noeq` types by
-     *  definition, as they have no definition to annotate.
-     */
-    private def noEqReason(tpe: Type): Option[String] = tpe match
-      case AnyType() => Some("equality on `Any` is not supported")
-      case fp: FPType =>
-        val name = s"`${fp.asString}`"
-        Some(s"$name values can only be compared directly, by a `==` whose operands are both of type $name")
-      case ArrayType(_) => Some("arrays are compared by reference on the JVM")
-      case tp: TypeParameter if isNoEq(tp.flags) => Some(s"the type parameter `${tp.id.name}` is annotated `@noeq`")
-      case ta: TypeApply =>
-        typeDefOf(ta).filter(td => isNoEq(td.flags)).map(td => s"the type member `${td.id.name}` is annotated `@noeq`")
-      case _ => None
-
-    /** The name of a type in the errors: a type parameter is named without its
-     *  flags, and a type member by its definition.
-     */
-    private def typeName(tpe: Type): String = tpe match
-      case tp: TypeParameter => tp.id.name
-      case ta: TypeApply => typeDefOf(ta).fold(ta.asString)(_.id.name)
-      case _ => tpe.asString
-
-    /** Why `==` on values of type `tpe` is not supported, if it is not: the
-     *  first `@noeq` type or class compared by reference reached.
-     */
-    private def unsafe(tpe: Type): Option[String] = reach(tpe).view.flatMap {
-      // `reach` only lists the classes that are compared by reference
-      case (ct: ClassType, where) =>
-        val name = s"`${ct.id.name}`"
-        Some(where.fold(s"$name is not a case class, so its values are compared by reference on the JVM")(w =>
-          s"$w may be a $name, which is not a case class, so its values are compared by reference on the JVM"
-        ))
-      case (leaf, where) => noEqReason(leaf).map { why =>
-          // A value of type `Any` may be of any type, while the other leaves are the types themselves
-          val of = if leaf == AnyType() then "may be of type" else "is of type"
-          where.fold(why)(w => s"$w $of `${typeName(leaf)}`, and $why")
+      // A class left unexplained that has no `@noeq` field or descendant was annotated by the user, and so may
+      // explain others. If each one has some, they form a cycle, of which at least the first one was annotated.
+      val flagged: ClassType => Option[String] = ct => Option.when(noEqClasses.exists(_.id == ct.id))("")
+      explain()
+      while noEqClasses.exists(cd => !reasons.contains(cd.id)) do
+        val left = noEqClasses.filterNot(cd => reasons.contains(cd.id))
+        val annotated = left.filterNot { cd =>
+          cd.fields.exists(vd => fieldReason(cd, vd, flagged).isDefined) ||
+            cd.descendants.exists(d => noEqClasses.exists(_.id == d.id))
         }
-    }.headOption
+        (if annotated.nonEmpty then annotated else left.take(1)).foreach { cd =>
+          reasons(cd.id) = s"the class `${cd.id.name}` is annotated `@noeq`"
+        }
+        explain()
+      reasons.toOrderedMap
+
+    /** Why `==` on values of type `tpe` is not supported, if it is not: the first `@noeq` type reached. */
+    private def unsafe(tpe: Type): Option[String] = unsafe(tpe, ct => classReasons.get(ct.id))
 
     /* ====================================
      *            TRAVERSAL
@@ -386,11 +323,22 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       // The frontend extracts a `==` between two floats as `FPEquals`, the IEEE comparison, so an `Equals` whose
       // operands are floats comes from `x.equiv(y)`, which compares them structurally on purpose: it is not checked
       if lub != Untyped && !lub.isInstanceOf[FPType] then
-        unsafe(lub).foreach { why =>
-          val types = if lt == rt then s"values of type `${lt.asString}`"
-          else s"values of type `${lt.asString}` and `${rt.asString}`"
-          report(site, s"Cannot compare $types with `==`: $why")
-        }
+        val types = if lt == rt then s"values of type `${lt.asString}`"
+        else s"values of type `${lt.asString}` and `${rt.asString}`"
+        unsafe(lub).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
+        // The type at which the values are compared is not written in the program when it differs from both
+        // operand types (`List[Any]` for `List[Int]` and `List[Byte]`): its type arguments must respect the
+        // `@noeq` annotations, as those of the types written in the program do
+        if lub != lt && lub != rt then
+          def classTypes(tpe: Type): Seq[ClassType] = tpe match
+            case ct @ ClassType(_, tps) => ct +: tps.flatMap(classTypes)
+            case NAryType(tps, _) => tps.flatMap(classTypes)
+          classTypes(lub).foreach { ct =>
+            ct.lookupClass.foreach { tcd =>
+              arguments(ct.id, tcd.cd.typeArgs, ct.tps, site,
+                s"compare $types with `==`, which compares them as values of type `${lub.asString}`")
+            }
+          }
 
     private object traverser extends s.ConcreteOOSelfTreeTraverser:
       override def traverse(e: Expr): Unit =
