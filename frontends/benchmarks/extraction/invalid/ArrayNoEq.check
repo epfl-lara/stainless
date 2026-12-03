@@ -1,0 +1,18 @@
+[ Error  ] ArrayNoEq.scala:11:47: Cannot compare values of type `Outer` with `==`: the field `buffer` of `Outer` is of type `Buffer`, and the field `data` of `Buffer` is of type `Array[Int]`, and arrays are compared by reference on the JVM
+             def outers(o1: Outer, o2: Outer): Boolean = o1 == o2
+                                                         ^^^^^^^^
+[ Error  ] ArrayNoEq.scala:18:47: Cannot compare values of type `Store` with `==`: a value of type `Store` may be of type `ArrayStore`, and the field `a` of `ArrayStore` is of type `Array[Int]`, and arrays are compared by reference on the JVM
+             def stores(s1: Store, s2: Store): Boolean = s1 == s2
+                                                         ^^^^^^^^
+[ Error  ] ArrayNoEq.scala:23:23: Cannot use the type `Box[Buffer]`: the field `data` of `Buffer` is of type `Array[Int]`, and arrays are compared by reference on the JVM, and the type parameter `T` of `Box` is not annotated `@noeq`
+             def box(b: Buffer): Box[Buffer] = Box(b)
+                                 ^^^^^^^^^^^
+[ Error  ] ArrayNoEq.scala:23:37: Cannot use the type `Box[Buffer]`: the field `data` of `Buffer` is of type `Array[Int]`, and arrays are compared by reference on the JVM, and the type parameter `T` of `Box` is not annotated `@noeq`
+             def box(b: Buffer): Box[Buffer] = Box(b)
+                                               ^^^^^^
+[ Error  ] ArrayNoEq.scala:27:41: Cannot call `same` with the type argument `Buffer`: the field `data` of `Buffer` is of type `Array[Int]`, and arrays are compared by reference on the JVM, and the type parameter `T` of `same` is not annotated `@noeq`
+             def sameBuffers(b: Buffer): Boolean = same(b, b)
+                                                   ^^^^^^^^^^
+[ Error  ] ArrayNoEq.scala:30:71: Cannot compare values of type `(Array[Int], Int)` with `==`: the component 1 of `(Array[Int], Int)` is of type `Array[Int]`, and arrays are compared by reference on the JVM
+             def tuples(p1: (Array[Int], Int), p2: (Array[Int], Int)): Boolean = p1 == p2
+                                                                                 ^^^^^^^^
