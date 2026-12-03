@@ -86,15 +86,6 @@ if ! [[ -r "$STAINLESS_JAR" ]]; then
     exit 1
 fi
 
-# --sun-misc-unsafe-memory-access: the lazy vals of the dependencies compiled with Scala 3.7 or older use
-# sun.misc.Unsafe, which Java 24+ warns about otherwise (see stainless#1893). Java 22 and older don't know the
-# option.
-JAVA_MAJOR=$(java -version 2>&1 | awk -F '"' '/version/ {split($2, v, "."); print v[1]; exit}')
-UNSAFE_OPTS=()
-if [[ "$JAVA_MAJOR" =~ ^[0-9]+$ ]] && (( JAVA_MAJOR >= 24 )); then
-    UNSAFE_OPTS=(--sun-misc-unsafe-memory-access=allow)
-fi
-
 # --enable-native-access: the native Z3 interface loads Z3 through JNI, which Java 22+ warns about otherwise.
 # NOTE: $JAVA_OPTS not quoted, as it may be empty!
-exec env PATH="$CVC5_DIR:$Z3_DIR:$PATH" java --enable-native-access=ALL-UNNAMED "${UNSAFE_OPTS[@]}" -cp "$STAINLESS_JAR" $JAVA_OPTS stainless.Main "$@"
+exec env PATH="$CVC5_DIR:$Z3_DIR:$PATH" java --enable-native-access=ALL-UNNAMED -cp "$STAINLESS_JAR" $JAVA_OPTS stainless.Main "$@"
