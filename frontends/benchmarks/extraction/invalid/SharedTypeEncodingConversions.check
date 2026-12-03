@@ -1,0 +1,3 @@
+[ Error  ] SharedTypeEncodingConversions.scala:10:39: Cannot compare values of type `Any` with `==`: equality on `Any` is not supported
+             def same(x: Any, y: Any): Boolean = x == y
+                                                 ^^^^^^
