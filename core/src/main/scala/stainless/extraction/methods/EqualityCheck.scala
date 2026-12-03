@@ -267,7 +267,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       case AnyType() => Some("equality on `Any` is not supported")
       case fp: FPType =>
         val name = s"`${fp.asString}`"
-        Some(s"$name values can only be compared by a `==` between two $name values")
+        Some(s"$name values can only be compared directly, by a `==` whose operands are both of type $name")
       case ArrayType(_) => Some("arrays are compared by reference on the JVM")
       case tp: TypeParameter if isNoEq(tp.flags) => Some(s"the type parameter `${tp.id.name}` is annotated `@noeq`")
       case ta: TypeApply =>
