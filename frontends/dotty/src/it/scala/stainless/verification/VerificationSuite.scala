@@ -231,10 +231,6 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/invalid/FloatNonProperties",
       "verification/invalid/FloatNonAssociativity",
       "verification/invalid/FloatingPointFunctionsContradiction",
-
-      // false-valid/
-      // Floats: two VCs are unknown
-      "verification/false-valid/AnyEquality",
     )
 
   private val ignoreCodegen = Set(
@@ -244,9 +240,6 @@ class VerificationSuite extends VerificationComponentTestSuite {
     "verification/valid/FloatingPointFunctionProperties",
     "verification/valid/FloatsToBits",
     "verification/invalid/FloatingPointFunctionsContradiction",
-    // "Negative stack height" in a generated constructor, when a call `eq[Any](...)` and a `Double`
-    // stored as `Any` (typeParam and nanAny) are in the same program
-    "verification/false-valid/AnyEquality",
   )
 
   private val ignoreCheckFiles = Map(
