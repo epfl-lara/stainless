@@ -183,7 +183,7 @@ trait VerificationComponentTestSuite extends ComponentTestSuite { self =>
 object VerificationComponentTestSuite {
   type LoadedProgramsWithCheckFiles = LoadedProgramsWithResource[CheckFilesUtils.LoadingResult]
 
-  def loadProgramsWithCheckFiles(dir: String, recursive: Boolean = false, keepOnly: String => Boolean = _ => true): LoadedProgramsWithCheckFiles =
+  def loadProgramsWithCheckFiles(dir: String, recursive: Boolean = false, keepOnly: String => Boolean = ComponentTestSuite.keepAll): LoadedProgramsWithCheckFiles =
     ComponentTestSuite.loadProgramsWithResource(dir, recursive, keepOnly) { lp =>
       // Note the units also contains the Stainless library in form of tasty files which we are not interested in
       CheckFilesUtils.load(lp.unitsWithFile.map(_._2).filter(_.getPath.endsWith(".scala")))

@@ -5,5 +5,5 @@ CONFIDENTIAL
 This directory contains tests that should be rejected, but aren't.
 
 The manual/ subdirectory contains partial-evaluation reproducers that abort
-verification. Run each one individually. The suites load this directory
-without descending into subdirectories.
+verification. Run each one individually. Its NOT_LOADED file keeps the suites
+from loading it, as they load directories recursively.
