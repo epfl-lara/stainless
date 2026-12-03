@@ -1,0 +1,15 @@
+[ Error  ] ComparedType.scala:8:53: Cannot compare values of type `List[Int]` and `List[Byte]` with `==`, which compares them as values of type `List[Any]`: equality on `Any` is not supported, and the type parameter `T` of `List` is not annotated `@noeq`
+             def lists(a: List[Int], b: List[Byte]): Boolean = a == b
+                                                               ^^^^^^
+[ Error  ] ComparedType.scala:10:59: Cannot compare values of type `Option[Int]` and `Option[Long]` with `==`, which compares them as values of type `Option[Any]`: equality on `Any` is not supported, and the type parameter `T` of `Option` is not annotated `@noeq`
+             def options(a: Option[Int], b: Option[Long]): Boolean = a == b
+                                                                     ^^^^^^
+[ Error  ] ComparedType.scala:13:66: Cannot compare values of type `List[List[Int]]` and `List[List[Byte]]` with `==`, which compares them as values of type `List[List[Any]]`: equality on `Any` is not supported, and the type parameter `T` of `List` is not annotated `@noeq`
+             def nested(a: List[List[Int]], b: List[List[Byte]]): Boolean = a == b
+                                                                            ^^^^^^
+[ Error  ] ComparedType.scala:17:51: Cannot compare values of type `C[Int]` and `C[BigInt]` with `==`, which compares them as values of type `C[Any]`: equality on `Any` is not supported, and the type parameter `T` of `C` is not annotated `@noeq`
+             def classes(a: C[Int], b: C[BigInt]): Boolean = a == b
+                                                             ^^^^^^
+[ Error  ] ComparedType.scala:20:62: Cannot compare values of type `(BigInt, Int)` and `(BigInt, Byte)` with `==`: the component 2 of `(BigInt, Any)` may be of type `Any`, and equality on `Any` is not supported
+             def tuples(a: (BigInt, Int), b: (BigInt, Byte)): Boolean = a == b
+                                                                        ^^^^^^
