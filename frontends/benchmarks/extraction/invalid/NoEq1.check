@@ -13,6 +13,6 @@
 [ Error  ] NoEq1.scala:14:36: Cannot use a `Set` with elements of type `T @noeq`: elements are compared with `==`, and the type parameter `T` is annotated `@noeq`
              def set[@noeq T](x: T): Set[T] = Set(x)
                                               ^^^^^^
-[ Error  ] NoEq1.scala:18:55: Cannot compare values of type `Box[T @noeq]` with `==`: the field `x` of `Box[T @noeq]` is of type `T`, a type parameter annotated `@noeq`
+[ Error  ] NoEq1.scala:18:55: Cannot compare values of type `Box[T @noeq]` with `==`: the field `x` of `Box[T @noeq]` is of type `T`, and the type parameter `T` is annotated `@noeq`
              def boxes[@noeq T](a: Box[T], b: Box[T]): Boolean = a == b
                                                                  ^^^^^^

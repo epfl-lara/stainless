@@ -83,9 +83,9 @@ import inox.utils.{NoPosition, Position}
  *  one.
  *
  *  Implementation: `reach` lists the leaf types that structural equality on a
- *  type visits, and `unsafe` describes the first of them that is `Any`, a float
- *  type, an array, a class compared by reference or a `@noeq` type parameter or member,
- *  if any. The traverser applies `unsafe` to the type of each `==` and literal
+ *  type visits, `noEqReason` tells whether a type is a `@noeq` type (annotated
+ *  or built-in), and `unsafe` describes the first leaf that is a `@noeq` type
+ *  or a class compared by reference, if any. The traverser applies `unsafe` to the type of each `==` and literal
  *  pattern (`comparedType`, the least upper bound with pairwise type
  *  arguments), to the element and key types of collections, and to the
  *  arguments passed for equality type parameters at each call (`instantiation`)
@@ -257,41 +257,46 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     private def isPlain(tcd: TypedClassDef): Boolean =
       (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
 
+    /** Why `tpe` is a `@noeq` type, whose values cannot be compared with `==`,
+     *  if it is one. As with `isMutableType` for `@mutable`, a type parameter
+     *  or type member is a `@noeq` type if it is annotated `@noeq`, and the
+     *  built-in types `Any`, `Float`, `Double` and `Array` are `@noeq` types by
+     *  definition, as they have no definition to annotate.
+     */
+    private def noEqReason(tpe: Type): Option[String] = tpe match
+      case AnyType() => Some("equality on `Any` is not supported")
+      case fp: FPType =>
+        val name = s"`${fp.asString}`"
+        Some(s"$name values can only be compared by a `==` between two $name values")
+      case ArrayType(_) => Some("arrays are compared by reference on the JVM")
+      case tp: TypeParameter if isNoEq(tp.flags) => Some(s"the type parameter `${tp.id.name}` is annotated `@noeq`")
+      case ta: TypeApply =>
+        typeDefOf(ta).filter(td => isNoEq(td.flags)).map(td => s"the type member `${td.id.name}` is annotated `@noeq`")
+      case _ => None
+
+    /** The name of a type in the errors: a type parameter is named without its
+     *  flags, and a type member by its definition.
+     */
+    private def typeName(tpe: Type): String = tpe match
+      case tp: TypeParameter => tp.id.name
+      case ta: TypeApply => typeDefOf(ta).fold(ta.asString)(_.id.name)
+      case _ => tpe.asString
+
     /** Why `==` on values of type `tpe` is not supported, if it is not: the
-     *  first `Any`, float type, array, class compared by reference, `@noeq` type
-     *  parameter or `@noeq` type member reached.
+     *  first `@noeq` type or class compared by reference reached.
      */
     private def unsafe(tpe: Type): Option[String] = reach(tpe).view.flatMap {
-      case (AnyType(), where) =>
-        Some(where.fold("equality on `Any` is not supported")(w =>
-          s"$w may be of type `Any`, and equality on `Any` is not supported"
-        ))
-      case (fp: FPType, where) =>
-        val name = s"`${fp.asString}`"
-        Some(where.fold(s"$name values can only be compared by a `==` between two $name values")(w =>
-          s"$w is of type $name, and $name values can only be compared by a `==` between two $name values"
-        ))
-      case (at: ArrayType, where) =>
-        val name = s"`${at.asString}`"
-        Some(where.fold(s"arrays are compared by reference on the JVM")(w =>
-          s"$w is of type $name, and arrays are compared by reference on the JVM"
-        ))
+      // `reach` only lists the classes that are compared by reference
       case (ct: ClassType, where) =>
         val name = s"`${ct.id.name}`"
         Some(where.fold(s"$name is not a case class, so its values are compared by reference on the JVM")(w =>
           s"$w may be a $name, which is not a case class, so its values are compared by reference on the JVM"
         ))
-      case (tp: TypeParameter, where) if isNoEq(tp.flags) =>
-        val name = s"`${tp.id.name}`"
-        Some(where.fold(s"the type parameter $name is annotated `@noeq`")(w =>
-          s"$w is of type $name, a type parameter annotated `@noeq`"
-        ))
-      case (ta: TypeApply, where) if typeDefOf(ta).exists(td => isNoEq(td.flags)) =>
-        val name = s"`${typeDefOf(ta).get.id.name}`"
-        Some(where.fold(s"the type member $name is annotated `@noeq`")(w =>
-          s"$w is of type $name, a type member annotated `@noeq`"
-        ))
-      case _ => None
+      case (leaf, where) => noEqReason(leaf).map { why =>
+          // A value of type `Any` may be of any type, while the other leaves are the types themselves
+          val of = if leaf == AnyType() then "may be of type" else "is of type"
+          where.fold(why)(w => s"$w $of `${typeName(leaf)}`, and $why")
+        }
     }.headOption
 
     /* ====================================
