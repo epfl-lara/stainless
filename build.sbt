@@ -346,6 +346,17 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
       val compilerJars = scalaInstance.value.allJars.map(_.getName).toSet
       (assembly / fullClasspath).value.filter(jar => compilerJars(jar.data.getName))
     },
+    // The compiler loads the classes of a plugin by reflection, and the plugin jar is not on the classpath of the
+    // programs it compiles, so the compiler never reads the TASTy files of the jar. Users get the TASTy files of the
+    // Stainless library from `stainless-library`.
+    assembly / assemblyMergeStrategy := {
+      val default = (assembly / assemblyMergeStrategy).value
+
+      {
+        case path if path.endsWith(".tasty") => MergeStrategy.discard
+        case path => default(path)
+      }
+    },
   )
   .dependsOn(`stainless-core`)
   .dependsOn(`stainless-library`)
