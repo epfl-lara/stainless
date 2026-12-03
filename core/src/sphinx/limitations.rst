@@ -90,11 +90,23 @@ compared, for instance with ``isInstanceOf`` and pattern matching on
 types. To compare such values, narrow them to a concrete type first.
 
 For the same reason, a disagreement with the JVM, ``==`` is rejected on
-a class that is not a case class (its values are compared by reference
-on the JVM), such a class is treated like ``Any`` in the rules above,
-and a class cannot override ``equals``. A class with member classes is
-exempt: Stainless gives its instances an identity, which ``==`` compares
-too.
+the values that the JVM compares by reference while Stainless compares
+their contents: arrays, and the instances of a class that is not a case
+class. Arrays and such classes are treated like ``Any`` in the rules
+above, also when they are fields of a compared case class, and a class
+cannot override ``equals``. The elements of an array can still be
+compared, and a class with member classes is exempt: Stainless gives its
+instances an identity, which ``==`` compares too.
+
+.. code-block:: scala
+
+  case class Buffer(data: Array[Int], size: Int)
+
+  def test(a: Array[Int], b: Buffer) =
+    a(0) == a(0)           // ok: compares the elements
+    a == a.clone()         // rejected: false on the JVM
+    b == Buffer(b.data.clone(), b.size) // rejected: compares the field data
+    Cell(a)                // ok: the type parameter of Cell is @noeq
 
 ``Float`` and ``Double`` are treated like ``Any`` in the rules above as
 well. A ``==`` between two floats is the IEEE comparison, on the JVM and
@@ -121,18 +133,5 @@ A float can still be passed for a ``@noeq`` type parameter, and the
 ``equiv`` method compares two floats structurally (NaN is equivalent to
 itself, and ``0.0`` is not equivalent to ``-0.0``).
 
-Arrays are treated like ``Any`` too, with no exception for a direct
-``==``: the JVM compares arrays by reference, also as fields of a case
-class, while Stainless would compare their elements. ``Array``,
-``Float`` and ``Double`` thus behave as if they were annotated
-``@noeq``:
-
-.. code-block:: scala
-
-  case class Buffer(data: Array[Int], size: Int)
-
-  def test(a: Array[Int], b: Buffer) =
-    a(0) == a(0)           // ok: compares the elements
-    a == a.clone()         // rejected: false on the JVM
-    b == Buffer(b.data.clone(), b.size) // rejected: compares the field data
-    Cell(a)                // ok: the type parameter of Cell is @noeq
+``Array``, ``Float`` and ``Double`` thus behave as if they were
+annotated ``@noeq``, except that two floats can be compared directly.
