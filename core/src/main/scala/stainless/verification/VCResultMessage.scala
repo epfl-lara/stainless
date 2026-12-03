@@ -6,7 +6,6 @@ package verification
 case class VCResultMessage[T <: ast.Trees, +M](
   vc: VC[T],
   result: VCResult[M]
-  //condition: String // Might be too much burden
 ) extends ReportMessage {
 
   override val sbtPluginOnly: Boolean = true
