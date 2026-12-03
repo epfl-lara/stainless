@@ -29,15 +29,4 @@ package object inlining {
     utils.NamedPipeline("ChooseEncoder", ChooseEncoder(trees, trees)) `andThen`
     utils.NamedPipeline("FunctionInlining", FunctionInlining(trees, trace.trees))
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = trace.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: inlining.trees.type } = {
-    extraction.phaseSemantics(inlining.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: trace.trees.type } = {
-    trace.phaseSemantics
-  }
 }

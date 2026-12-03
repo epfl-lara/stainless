@@ -37,15 +37,4 @@ package object innerclasses {
   def extractor(using inox.Context) = {
     utils.NamedPipeline("InnerClasses", InnerClasses(trees, methods.trees))
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = methods.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: innerclasses.trees.type } = {
-    extraction.phaseSemantics(innerclasses.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: methods.trees.type } = {
-    methods.phaseSemantics
-  }
 }

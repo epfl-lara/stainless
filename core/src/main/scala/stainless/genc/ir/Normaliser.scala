@@ -4,6 +4,8 @@ package stainless
 package genc
 package ir
 
+import inox.utils.UniqueCounter
+
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
 import Operators._
@@ -448,7 +450,7 @@ final class Normaliser(val ctx: inox.Context) extends Transformer(CIR, NIR) with
 
   private def freshId(id: String): to.Id = id + "_" + freshCounter.next(id)
 
-  private val freshCounter = new utils.UniqueCounter[String]()
+  private val freshCounter = new UniqueCounter[String]()
 
   private val backward = new Transformer(NIR, CIR) with NoEnv
 }

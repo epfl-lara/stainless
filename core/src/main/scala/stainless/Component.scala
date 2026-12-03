@@ -2,7 +2,7 @@
 
 package stainless
 
-import utils.{CheckFilter, DefinitionIdFinder, DependenciesFinder}
+import utils.CheckFilter
 import extraction.xlang.{trees => xt}
 import stainless.extraction.ExtractionSummary
 

@@ -128,13 +128,6 @@ trait ASTExtractors {
 
   // Well-known symbols that we match on
 
-  protected lazy val scalaAnySym  = classFromName("scala.Any")
-  protected lazy val scalaMapSym  = classFromName("scala.collection.immutable.Map")
-  protected lazy val scalaSetSym  = classFromName("scala.collection.immutable.Set")
-  protected lazy val scalaListSym = classFromName("scala.collection.immutable.List")
-
-  protected lazy val scalaProductClassSym = classFromName("scala.Product")
-
   protected lazy val exceptionSym = classFromName("stainless.lang.Exception")
 
   /** The Java exceptions that are extracted as Stainless library classes (see `stainless/lang/JavaExceptions.scala`).
@@ -166,7 +159,6 @@ trait ASTExtractors {
   protected lazy val mutableMapSym  = classFromName("stainless.lang.MutableMap")
   protected lazy val bagSym         = classFromName("stainless.lang.Bag")
   protected lazy val realSym        = classFromName("stainless.lang.Real")
-   protected lazy val cellSym       = classFromName("stainless.lang.Cell")
 
   protected lazy val unsignedModuleClass = moduleFromName("stainless.math.Unsigned").moduleClass
   private lazy val unsignedTypeNames = Seq("UByte" -> 8, "UShort" -> 16, "UInt" -> 32, "ULong" -> 64)
@@ -190,26 +182,18 @@ trait ASTExtractors {
   protected lazy val someSymbol   = classFromName("stainless.lang.Some")
   protected lazy val noneSymbol   = classFromName("stainless.lang.None")
 
-  protected lazy val listSymbol = classFromName("stainless.collection.List")
   protected lazy val consSymbol = classFromName("stainless.collection.Cons")
   protected lazy val nilSymbol  = classFromName("stainless.collection.Nil")
 
-  protected lazy val covListSymbol = classFromName("stainless.covcollection.List")
   protected lazy val covConsSymbol = classFromName("stainless.covcollection.::")
   protected lazy val covNilSymbol  = moduleFromName("stainless.covcollection.Nil").moduleClass
 
   protected lazy val optionClassSym     = classFromName("scala.Option")
   protected lazy val arraySym           = classFromName("scala.Array")
-  protected lazy val someClassSym       = classFromName("scala.Some")
   protected lazy val bigIntSym          = classFromName("scala.math.BigInt")
   protected lazy val stringSym          = classFromName("java.lang.String")
   protected lazy val wrappedFloatSym    = classFromName("stainless.lang.WrappedFloat")
   protected lazy val wrappedDoubleSym   = classFromName("stainless.lang.WrappedDouble")
-
-  protected def functionTraitSym(i:Int) = {
-    require(0 <= i && i <= 22)
-    classFromName("scala.Function" + i)
-  }
 
   def isTuple(sym: Symbol, size: Int): Boolean = {
     (size > 0 && size <= 22) && {
@@ -257,10 +241,6 @@ trait ASTExtractors {
     }
   }
 
-  def isAnySym(sym: Symbol) : Boolean = {
-    getResolvedTypeSym(sym) == scalaAnySym
-  }
-
   def isSetSym(sym: Symbol) : Boolean = {
     getResolvedTypeSym(sym) == setSym
   }
@@ -281,35 +261,7 @@ trait ASTExtractors {
     getResolvedTypeSym(sym) == realSym
   }
 
-  def isCellSym(sym: Symbol): Boolean = {
-    getResolvedTypeSym(sym) == cellSym
-  }
-
-  def isScalaSetSym(sym: Symbol) : Boolean = {
-    getResolvedTypeSym(sym) == scalaSetSym
-  }
-
-  def isScalaListSym(sym: Symbol): Boolean = {
-    getResolvedTypeSym(sym) == scalaListSym
-  }
-
-  def isScalaMapSym(sym: Symbol) : Boolean = {
-    getResolvedTypeSym(sym) == scalaMapSym
-  }
-
-  def isOptionClassSym(sym : Symbol) : Boolean = {
-    sym == optionClassSym || sym == someClassSym
-  }
-
-  def isFunction(sym: Symbol, i: Int) : Boolean = {
-    0 <= i && i <= 22 && sym == functionTraitSym(i)
-  }
-
   def isArrayClassSym(sym: Symbol): Boolean = sym == arraySym
-
-  def hasIntType(t: tpd.Tree) = {
-    t.tpe frozen_<:< defn.IntClass.info
-  }
 
   def hasBigIntType(t: tpd.Tree) = isBigIntSym(t.tpe.typeSymbol)
 
@@ -318,8 +270,6 @@ trait ASTExtractors {
     */
   def hasIntOrLongType(t: tpd.Tree): Boolean =
     (t.tpe frozen_<:< defn.IntType) || (t.tpe frozen_<:< defn.LongType)
-
-  def hasStringType(t: tpd.Tree) = isStringSym(t.tpe.typeSymbol)
 
   private lazy val bvtypes = OrderedSet(defn.ByteType, defn.ShortType, defn.IntType, defn.LongType)
 
@@ -395,13 +345,6 @@ trait ASTExtractors {
     object ExIdentifier {
       def unapply(tree: tpd.Tree): Option[(Symbol, tpd.Ident)] = tree match {
         case i: tpd.Ident => Some((i.symbol, i))
-        case _ => None
-      }
-    }
-
-    object ExThis {
-      def unapply(tree: tpd.Tree): Option[(Symbol, tpd.This)] = tree match {
-        case thiz: tpd.This => Some((thiz.symbol, thiz))
         case _ => None
       }
     }
@@ -610,13 +553,6 @@ trait ASTExtractors {
     object ExFPMaxCall {
       def unapply(tree: tpd.Tree): Option[(tpd.Tree, tpd.Tree)] = tree match {
         case Apply(ExSymbol("stainless", "math", "package$", "max"), Seq(lhs, rhs)) if hasFPType(tree) => Some((lhs, rhs))
-        case _ => None
-      }
-    }
-
-    object ExFloatNaN {
-      def unapply(tree: tpd.Tree): Option[tpd.Tree] = tree match {
-        case s@ExSymbol("scala", "Float", "NaN") => Some(s)
         case _ => None
       }
     }
@@ -831,7 +767,6 @@ trait ASTExtractors {
         case Apply(ExSymbol("stainless", "lang", "package$", "WrappedDouble"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "Throwing"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "BooleanDecorations"), Seq(arg)) => Some(arg)
-        case Apply(ExSymbol("stainless", "lang", "package$", "SpecsDecorations"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "StringDecorations"), Seq(arg)) => Some(arg)
         case Apply(ExSymbol("stainless", "lang", "package$", "WhileDecorations"), Seq(arg)) => Some(arg)
         case _ => Some(tree)

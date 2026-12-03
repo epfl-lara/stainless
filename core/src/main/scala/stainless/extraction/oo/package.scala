@@ -40,15 +40,4 @@ package object oo {
     utils.NamedPipeline("InvariantInitialization", InvariantInitialization(trees, trees)) `andThen`
     lowering
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = innerfuns.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: oo.trees.type } = {
-    extraction.phaseSemantics(oo.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: innerfuns.trees.type } = {
-    innerfuns.phaseSemantics
-  }
 }
