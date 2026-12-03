@@ -65,6 +65,11 @@ import inox.utils.{NoPosition, Position}
  *  between two floats is left alone: the frontend only produces it for `equiv`
  *  and for its own encodings, where the structural comparison is intended.
  *
+ *  Arrays are treated like `Any` too, with no exception: the JVM compares them
+ *  by reference (also as fields of a case class), while Stainless compares
+ *  their elements. So `Array`, `Float` and `Double` behave as if they were
+ *  annotated `@noeq`.
+ *
  *  This mirrors how `@mutable` lets a type parameter be instantiated with
  *  mutable types, and as `Any` is also a mutable type for Stainless, a type
  *  parameter needs both annotations to be instantiated with `Any`. Wildcard
@@ -79,7 +84,7 @@ import inox.utils.{NoPosition, Position}
  *
  *  Implementation: `reach` lists the leaf types that structural equality on a
  *  type visits, and `unsafe` describes the first of them that is `Any`, a float
- *  type, a class compared by reference or a `@noeq` type parameter or member,
+ *  type, an array, a class compared by reference or a `@noeq` type parameter or member,
  *  if any. The traverser applies `unsafe` to the type of each `==` and literal
  *  pattern (`comparedType`, the least upper bound with pairwise type
  *  arguments), to the element and key types of collections, and to the
@@ -213,7 +218,8 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
               }
             case SetType(base) => go(base, Some(s"the elements of `${tpe.asString}`"))
             case BagType(base) => go(base, Some(s"the elements of `${tpe.asString}`"))
-            case ArrayType(base) => go(base, Some(s"the elements of `${tpe.asString}`"))
+            // Arrays are compared by reference on the JVM, so their elements are not reached
+            case ArrayType(_) => leaves += ((tpe, where))
             case MapType(from, to) =>
               go(from, Some(s"the keys of `${tpe.asString}`"))
               go(to, Some(s"the values of `${tpe.asString}`"))
@@ -252,7 +258,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
 
     /** Why `==` on values of type `tpe` is not supported, if it is not: the
-     *  first `Any`, float type, class compared by reference, `@noeq` type
+     *  first `Any`, float type, array, class compared by reference, `@noeq` type
      *  parameter or `@noeq` type member reached.
      */
     private def unsafe(tpe: Type): Option[String] = reach(tpe).view.flatMap {
@@ -264,6 +270,11 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         val name = s"`${fp.asString}`"
         Some(where.fold(s"$name values can only be compared by a `==` between two $name values")(w =>
           s"$w is of type $name, and $name values can only be compared by a `==` between two $name values"
+        ))
+      case (at: ArrayType, where) =>
+        val name = s"`${at.asString}`"
+        Some(where.fold(s"arrays are compared by reference on the JVM")(w =>
+          s"$w is of type $name, and arrays are compared by reference on the JVM"
         ))
       case (ct: ClassType, where) =>
         val name = s"`${ct.id.name}`"

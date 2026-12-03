@@ -120,3 +120,19 @@ only depend on the values. Stainless does not model this:
 A float can still be passed for a ``@noeq`` type parameter, and the
 ``equiv`` method compares two floats structurally (NaN is equivalent to
 itself, and ``0.0`` is not equivalent to ``-0.0``).
+
+Arrays are treated like ``Any`` too, with no exception for a direct
+``==``: the JVM compares arrays by reference, also as fields of a case
+class, while Stainless would compare their elements. ``Array``,
+``Float`` and ``Double`` thus behave as if they were annotated
+``@noeq``:
+
+.. code-block:: scala
+
+  case class Buffer(data: Array[Int], size: Int)
+
+  def test(a: Array[Int], b: Buffer) =
+    a(0) == a(0)           // ok: compares the elements
+    a == a.clone()         // rejected: false on the JVM
+    b == Buffer(b.data.clone(), b.size) // rejected: compares the field data
+    Cell(a)                // ok: the type parameter of Cell is @noeq

@@ -53,3 +53,14 @@ object NoEqOk:
 
   // A `@noeq` type parameter can be instantiated with a float type
   def firstDouble(): Double = first[Double](1.0, 2.0)
+
+  // An array is fine if it is not compared: its elements can be, and it can be passed for a `@noeq` type parameter
+  case class Buffer(data: Array[Int], size: Int)
+
+  def elements(a: Array[Int], b: Array[Int]): Boolean =
+    require(a.length > 0 && b.length > 0)
+    a(0) == b(0)
+
+  def firstArray(a: Array[Int], b: Array[Int]): Array[Int] = first(a, b)
+
+  def cell(a: Array[Int]): Cell[Array[Int]] = Cell(a)
