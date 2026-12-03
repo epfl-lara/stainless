@@ -6,7 +6,6 @@ package evaluators
 import inox.collections.*
 
 import inox.evaluators.EvaluationResults.{EvaluatorError, RuntimeError, Successful}
-import io.circe.*
 import stainless.extraction.ExtractionSummary
 
 import scala.concurrent.Future
@@ -66,8 +65,6 @@ class EvaluatorRun private(override val component: EvaluatorComponent.type,
   import trees._
   import component.{Report, Analysis}
   import EvaluatorRun._
-
-  override def parse(json: Json): Report = EvaluatorReport.parse(json)
 
   private given givenDebugSection: DebugSectionEvaluator.type = DebugSectionEvaluator
 

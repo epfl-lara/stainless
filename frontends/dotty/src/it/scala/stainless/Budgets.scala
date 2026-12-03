@@ -6,10 +6,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
-import _root_.io.circe.*
-import _root_.io.circe.generic.semiauto.*
-import _root_.io.circe.parser.*
-import _root_.io.circe.syntax.*
+import upickle.default.{macroR, macroW, read, writeJs, Reader, Writer}
 
 import inox.solvers.smtlib.{optCVC4Rlimit, optCVC5Rlimit, optZ3Rlimit}
 import inox.solvers.unrolling.optUnrollBound
@@ -79,13 +76,11 @@ object Budgets:
         case (Some(o), Some(b)) => Some(o.orElse(b))
         case (o, b) => o.orElse(b)
 
-  given Decoder[Limits] = deriveDecoder
-  given Encoder[Limits] = deriveEncoder[Limits].mapJson(_.dropNullValues)
-  given Decoder[Budget] = deriveDecoder[Budget].prepare(_.withFocus(_.mapObject(obj =>
-    if obj.contains("overrides") then obj else obj.add("overrides", Json.obj()))))
-  given Encoder[Budget] = deriveEncoder
+  // The fields that a budget leaves out take their default values
+  given Reader[Limits] = macroR
+  given Reader[Budget] = macroR
 
-  def parse(json: String): Budget = decode[Budget](json).fold(throw _, identity)
+  def parse(json: String): Budget = read[Budget](json)
 
   /** The budget of the suite `suite`, if it has one. */
   def load(suite: String): Option[Budget] =
@@ -214,7 +209,7 @@ object Calibration:
                    terminationWork: Option[Double], seconds: Double,
                    totalResources: Option[Long], totalUnrollings: Option[Int])
 
-  given Encoder[Usage] = deriveEncoder
+  given Writer[Usage] = macroW
 
   /** A key of the configuration `options` of a suite, which tells its configurations apart, also those
    *  with the same solver (such as `smt-z3` with and without `--feeling-lucky`).
@@ -254,7 +249,8 @@ object Calibration:
         totalUnrollings = Option.when(allUnrollings.nonEmpty)(allUnrollings.sum))
       val file = File(dir, s"$suite/${benchmark.replace('/', '~')}~$solver~$config.json")
       file.getParentFile.mkdirs()
-      Files.writeString(file.toPath, usage.asJson.dropNullValues.spaces2 + "\n")
+      val fields = writeJs(usage).obj.toSeq.filter((_, value) => value != ujson.Null)
+      Files.writeString(file.toPath, ujson.write(ujson.Obj.from(fields), indent = 2) + "\n")
 
 /** A test suite whose benchmarks are bounded by the budget of the suite (see [[Budgets]]), or by the
  *  generous limits of a calibration run (see [[Calibration]]).

@@ -4,10 +4,9 @@ package stainless
 
 import inox.utils.Position
 import inox.utils.ASCIIHelpers.*
-import io.circe.*
-import io.circe.syntax.*
 import stainless.extraction.*
-import stainless.utils.JsonConvertions.given
+import stainless.utils.JsonWriter
+import stainless.utils.JsonWriter.toJson
 
 case class ReportStats(total: Int, time: Long, valid: Int, validFromCache: Int, trivial: Int, invalid: Int, unknown: Int) {
   def +(more: ReportStats) = ReportStats(
@@ -52,7 +51,7 @@ case class RecordRow(
 trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
   val name: String // The same name as the [[AbstractAnalysis]] this report was derived from.
 
-  def emitJson: Json
+  def emitJson: ujson.Value
 
   def stats: ReportStats
 
@@ -524,8 +523,8 @@ trait BuildableAbstractReport[Record <: AbstractReportHelper.Record,
                               SelfType <: BuildableAbstractReport[Record, SelfType]]
   extends AbstractReport[SelfType] { self: SelfType =>
 
-  protected val encoder: Encoder[Record]
-  given Encoder[Record] = encoder
+  protected val encoder: JsonWriter[Record]
+  given JsonWriter[Record] = encoder
 
   protected val results: Seq[Record]
   protected val sources: Set[Identifier]
@@ -543,7 +542,7 @@ trait BuildableAbstractReport[Record <: AbstractReportHelper.Record,
     sources & ids
   )
 
-  final override def emitJson: Json = (results, sources).asJson
+  final override def emitJson: ujson.Value = ujson.Arr(results.toJson, sources.toJson)
 }
 
 object AbstractReportHelper {
@@ -574,7 +573,7 @@ object AbstractReportHelper {
 
 class NoReport extends AbstractReport[NoReport] { // can't do this CRTP with object...
   override val name = "no-report"
-  override val emitJson = Json.arr()
+  override val emitJson = ujson.Arr()
   override val annotatedRows = Seq.empty
   override val extractionSummary = ExtractionSummary.NoSummary
   override val stats = ReportStats(0, 0, 0, 0, 0, 0, 0)

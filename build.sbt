@@ -34,7 +34,7 @@ Global / excludeLintKeys += buildInfoPackage
 Global / excludeLintKeys += testOptions
 Global / excludeLintKeys += publishArtifact
 
-val circeVersion = "0.14.17"
+val upickleVersion = "4.4.3"
 
 // The number of test suites (e.g. VerificationSuite, UncheckedSuite) run in parallel
 // Note that this does not dictate the parallelism per test case (e.g. verification/valid/AbstractPost.scala,
@@ -54,7 +54,7 @@ lazy val nTestSuiteParallelism = {
   }
 }
 
-// The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
+// The lazy vals of the dependencies compiled with Scala 3.7 or older, such as ScalaTest, use sun.misc.Unsafe, which
 // Java 24 and later warn about unless it is allowed (see #1893). Java 22 and older don't know the option.
 lazy val unsafeMemoryAccessOptions: Seq[String] =
   if (java.lang.Runtime.version().feature() >= 24) Seq("--sun-misc-unsafe-memory-access=allow") else Seq()
@@ -106,12 +106,11 @@ lazy val commonSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
   libraryDependencies ++= Seq(
     // "ch.epfl.lara"    %% "inox"          % inoxVersion,
     // "ch.epfl.lara"    %% "inox"          % inoxVersion % "test" classifier "tests",
-    "io.circe"               %% "circe-core"                 % circeVersion,
-    "io.circe"               %% "circe-generic"              % circeVersion,
-    "io.circe"               %% "circe-parser"               % circeVersion,
+    "com.lihaoyi"            %% "ujson"                      % upickleVersion,
     "com.typesafe"            % "config"                     % "1.4.10",
 
-    "org.scalatest"   %% "scalatest"     % "3.2.20" % "test"
+    "org.scalatest"   %% "scalatest"     % "3.2.20" % "test",
+    "com.lihaoyi"     %% "upickle"       % upickleVersion % "test"
   ),
 
   excludeDependencies ++= Seq(
@@ -334,7 +333,7 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
     # Prepend the default so explicit JVM options can override it.
     java_args=("-XX:+UseCompactObjectHeaders" "${java_args[@]}")
   fi
-  # The lazy vals of the dependencies compiled with Scala 3.7 or older, such as Circe, use sun.misc.Unsafe, which
+  # The lazy vals of the dependencies compiled with Scala 3.7 or older use sun.misc.Unsafe, which
   # Java 24 and later warn about otherwise (see #1893). Java 22 and older don't know the option.
   if [[ "$runtime_java_major" -ge 24 ]]; then
     java_args=("--sun-misc-unsafe-memory-access=allow" "${java_args[@]}")

@@ -14,7 +14,6 @@ import java.io.File
 import scala.concurrent.Await
 import scala.concurrent.duration.*
 import scala.util.{Failure, Success, Try}
-import _root_.io.circe.JsonObject
 
 class EquivChkSuite extends ComponentTestSuite {
   override val component: EquivalenceCheckingComponent.type = EquivalenceCheckingComponent
@@ -133,17 +132,17 @@ object EquivChkSuite extends ConfigurableTests {
 
   override def parseTestConf(f: File): TestConf = {
     val json = JsonUtils.parseFile(f)
-    val jsonObj = json.asObject.getOrCry("Expected top-level json to be an object")
+    val jsonObj = json.objOpt.getOrCry("Expected top-level json to be an object")
     val models = jsonObj.getStringArrayOrCry("models")
     val candidates = jsonObj.getStringArrayOrCry("comparefuns")
     val tests = if (jsonObj.contains("tests")) jsonObj.getStringArrayOrCry("tests") else Seq.empty
-    val norm = jsonObj("norm").map(_.asString.getOrCry("Expected 'norm' to be a string"))
-    val n = jsonObj("n").map(_.asNumber.getOrCry("Expected 'n' to be an int").toInt.getOrCry("'n' is too large"))
-    val initScore = jsonObj("init-score").map(_.asNumber.getOrCry("Expected 'init-score' to be an int").toInt.getOrCry("'init-score' is too large"))
-    val maxPerm = jsonObj("max-perm").map(_.asNumber.getOrCry("Expected 'max-perm' to be an int").toInt.getOrCry("'max-perm' is too large"))
-    val timeout = jsonObj("timeout").map(_.asNumber.getOrCry("Expected 'timeout' to be an double").toDouble)
-    val unrollBound = jsonObj("unroll-bound").map(_.asNumber.getOrCry("Expected 'unroll-bound' to be an int").toInt.getOrCry("'unroll-bound' is too large"))
-    val z3Rlimit = jsonObj("z3-rlimit").map(_.asNumber.getOrCry("Expected 'z3-rlimit' to be an int").toInt.getOrCry("'z3-rlimit' is too large"))
+    val norm = jsonObj.get("norm").map(_.strOpt.getOrCry("Expected 'norm' to be a string"))
+    val n = jsonObj.get("n").map(_.numOpt.getOrCry("Expected 'n' to be an int").toIntOrCry("'n' is too large"))
+    val initScore = jsonObj.get("init-score").map(_.numOpt.getOrCry("Expected 'init-score' to be an int").toIntOrCry("'init-score' is too large"))
+    val maxPerm = jsonObj.get("max-perm").map(_.numOpt.getOrCry("Expected 'max-perm' to be an int").toIntOrCry("'max-perm' is too large"))
+    val timeout = jsonObj.get("timeout").map(_.numOpt.getOrCry("Expected 'timeout' to be an double"))
+    val unrollBound = jsonObj.get("unroll-bound").map(_.numOpt.getOrCry("Expected 'unroll-bound' to be an int").toIntOrCry("'unroll-bound' is too large"))
+    val z3Rlimit = jsonObj.get("z3-rlimit").map(_.numOpt.getOrCry("Expected 'z3-rlimit' to be an int").toIntOrCry("'z3-rlimit' is too large"))
     assert(models.nonEmpty, "At least one model must be specified")
     assert(candidates.nonEmpty, "At least one candidate must be specified")
     val res = parseExpectedOutcome(jsonObj.getObjectOrCry("outcome"))
@@ -151,12 +150,12 @@ object EquivChkSuite extends ConfigurableTests {
   }
 
   private def parseExpectedOutcome(jsonObj: JsonObject): Results = {
-    val equivObj = jsonObj("equivalent").getOrCry("Expected 'equivalent' field")
-      .asArray.getOrCry("Expected 'equivalent' to be an array")
+    val equivObj = jsonObj.get("equivalent").getOrCry("Expected 'equivalent' field")
+      .arrOpt.getOrCry("Expected 'equivalent' to be an array").toSeq
     val equiv = equivObj.map { elem =>
-      val elemObj = elem.asObject.getOrCry("Expected elements in 'equivalent' to be objects")
-      val model = elemObj("model").getOrCry("Expected a 'model' field in 'equivalent'")
-        .asString.getOrCry("Expected 'model' to be a string")
+      val elemObj = elem.objOpt.getOrCry("Expected elements in 'equivalent' to be objects")
+      val model = elemObj.get("model").getOrCry("Expected a 'model' field in 'equivalent'")
+        .strOpt.getOrCry("Expected 'model' to be a string")
       val fns = elemObj.getStringArrayOrCry("functions").toSet
       model -> fns
     }.toMap

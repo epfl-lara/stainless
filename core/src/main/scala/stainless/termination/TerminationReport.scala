@@ -4,14 +4,9 @@ package stainless
 package termination
 
 import inox.utils.ASCIIHelpers.{ Cell, Row }
-import stainless.utils.JsonConvertions.given
+import stainless.utils.JsonWriter
+import stainless.utils.JsonWriter.{constructor, toJson}
 import stainless.extraction.ExtractionSummary
-
-import io.circe._
-import io.circe.syntax._
-import io.circe.generic.semiauto._
-
-import scala.util.{ Right, Left }
 
 object TerminationReport {
 
@@ -25,8 +20,11 @@ object TerminationReport {
   case object Terminating extends Status
   case object NonTerminating extends Status
 
-  given statusDecoder: Decoder[Status] = deriveDecoder
-  given statusEncoder: Encoder[Status] = deriveEncoder
+  given statusWriter: JsonWriter[Status] = {
+    case Unknown => constructor("Unknown")
+    case Terminating => constructor("Terminating")
+    case NonTerminating => constructor("NonTerminating")
+  }
 
   case class Record(
     id: Identifier,
@@ -35,13 +33,12 @@ object TerminationReport {
     derivedFrom: Identifier
   ) extends AbstractReportHelper.Record
 
-  given recordDecoder: Decoder[Record] = deriveDecoder
-  given recordEncoder: Encoder[Record] = deriveEncoder
-
-  def parse(json: Json) = json.as[(Seq[Record], Set[Identifier])] match {
-    case Right((records, sources)) => new TerminationReport(records, sources, ExtractionSummary.NoSummary)
-    case Left(error) => throw error
-  }
+  given recordWriter: JsonWriter[Record] = record => ujson.Obj(
+    "id" -> record.id.toJson,
+    "pos" -> record.pos.toJson,
+    "status" -> record.status.toJson,
+    "derivedFrom" -> record.derivedFrom.toJson
+  )
 
 }
 
@@ -50,7 +47,7 @@ class TerminationReport(val results: Seq[TerminationReport.Record], val sources:
   extends BuildableAbstractReport[TerminationReport.Record, TerminationReport] {
   import TerminationReport.{given, _}
 
-  override val encoder = recordEncoder
+  override val encoder = recordWriter
 
   override def build(results: Seq[Record], sources: Set[Identifier]) =
     new TerminationReport(results, sources, ExtractionSummary.NoSummary)

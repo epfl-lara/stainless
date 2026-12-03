@@ -5,8 +5,6 @@ package frontend
 
 import inox.collections.*
 
-import io.circe._
-import io.circe.syntax._
 import stainless.extraction.ExtractionSummary
 
 trait StainlessReports {
@@ -33,7 +31,7 @@ trait StainlessReports {
     // most columns (the other reports only have a status)
     override def extraHeaders = reports.map(_.report.extraHeaders).maxByOption(_.size).getOrElse(Seq.empty)
 
-    override def emitJson = reports.map(rr => rr.run.component.name -> rr.report.emitJson).asJson
+    override def emitJson = ujson.Arr.from(reports.map(rr => ujson.Arr(ujson.Str(rr.run.component.name), rr.report.emitJson)))
 
     override def filter(ids: Set[Identifier]): Report =
       Report(reports.map(rr => RunReport(rr.run)(rr.report `filter` ids)))

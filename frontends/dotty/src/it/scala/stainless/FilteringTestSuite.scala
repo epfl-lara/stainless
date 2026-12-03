@@ -1,6 +1,5 @@
 package stainless
 
-import _root_.io.circe.JsonObject
 import org.scalatest.concurrent.*
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
@@ -37,13 +36,13 @@ object FilteringTestSuite extends ConfigurableTests {
 
   override def parseTestConf(f: File): TestConf = {
     val json = JsonUtils.parseFile(f)
-    val jsonObj = json.asObject.getOrCry("Expected top-level json to be an object")
+    val jsonObj = json.objOpt.getOrCry("Expected top-level json to be an object")
     val toKeep = jsonObj.getStringArrayOrCry("toKeep").toSet
     val expected = jsonObj.getArrayOrCry("expected")
       .map { objOrStr =>
-        objOrStr.asString.map(Results(_, 1))
+        objOrStr.strOpt.map(Results(_, 1))
           .getOrElse {
-            val obj = objOrStr.asObject.getOrCry("Expected 'expected' elements to be a string or an object")
+            val obj = objOrStr.objOpt.getOrCry("Expected 'expected' elements to be a string or an object")
             Results(obj.getStringOrCry("fn"), obj.getIntOrCry("occurrences"))
           }
       }.toSet

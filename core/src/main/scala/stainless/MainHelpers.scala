@@ -8,7 +8,6 @@ import inox.collections.*
 import utils.JsonUtils
 import java.io.File
 
-import io.circe.Json
 
 object MainHelpers {
 
@@ -293,7 +292,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
   /** Exports the reports to the given file in JSON format. */
   private def exportJson(report: Option[AbstractReport[?]], file: String): Unit = {
-    val json = Json.fromFields(report map { r => (r.name -> r.emitJson) })
+    val json = ujson.Obj.from(report map { r => (r.name -> r.emitJson) })
     JsonUtils.writeFile(new File(file), json)
   }
 }

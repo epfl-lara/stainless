@@ -5,7 +5,6 @@ package termination
 
 import inox.collections.*
 
-import io.circe.*
 import stainless.extraction.ExtractionSummary
 
 import scala.concurrent.Future
@@ -42,8 +41,6 @@ class TerminationRun private(override val component: TerminationComponent.type,
     this(TerminationComponent, stainless.trees, pipeline)
 
   import component.{Report, Analysis}
-
-  override def parse(json: Json): Report = TerminationReport.parse(json)
 
   override private[stainless] def execute(functions: Seq[Identifier], symbols: trees.Symbols, exSummary: ExtractionSummary): Future[Analysis] = {
     import trees._

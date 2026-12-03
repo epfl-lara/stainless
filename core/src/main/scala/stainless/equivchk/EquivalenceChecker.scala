@@ -7,7 +7,6 @@ import inox.collections.*
 
 
 import inox.utils.Position
-import io.circe.{Json, JsonObject}
 import stainless.equivchk.EquivalenceChecker._
 import stainless.extraction.trace._
 import stainless.verification._

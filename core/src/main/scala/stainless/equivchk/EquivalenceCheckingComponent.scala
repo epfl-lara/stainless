@@ -5,7 +5,6 @@ import inox.collections.*
 
 
 import inox.Context
-import io.circe.Json
 import stainless.extraction._
 import stainless.extraction.xlang.{trees => xt}
 import stainless.termination.MeasureInference
@@ -104,8 +103,6 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
 
   import component.{Analysis, Report}
   import extraction.given
-
-  override def parse(json: Json): Report = ???
 
   override def createPipeline = underlyingRun.createPipeline
   given givenDebugSection: DebugSectionEquivChk.type = DebugSectionEquivChk
@@ -405,25 +402,25 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
   }
 
   private def dumpResultsJson(out: File, ec: EquivalenceChecker)(res: ec.Results): Unit = {
-    def ctexJson(ctex: ec.Ctex): Json = {
-      val args = Json.fromFields(ctex.mapping.map { case (vd, expr) => vd.id.name -> Json.fromString(expr.toString) })
-      Json.fromFields(
+    def ctexJson(ctex: ec.Ctex): ujson.Value = {
+      val args = ujson.Obj.from(ctex.mapping.map { case (vd, expr) => vd.id.name -> ujson.Str(expr.toString) })
+      ujson.Obj.from(
         Seq("args" -> args) ++
         ctex.eval.map(ev => Seq(
-          "expected" -> Json.fromString(ev.expected.toString),
-          "got" -> Json.fromString(ev.got.toString)
+          "expected" -> ujson.Str(ev.expected.toString),
+          "got" -> ujson.Str(ev.got.toString)
         )).getOrElse(Seq.empty)
       )
     }
 
-    def unsafeCtexJson(data: ec.UnsafeCtex): Json = Json.fromFields(Seq(
-      "kind" -> Json.fromString(data.kind.name),
-      "position" -> Json.fromString(s"${data.pos.line}:${data.pos.col}"),
-      "ctex" -> data.ctex.map(mapping => ctexJson(ec.Ctex(mapping, None))).getOrElse(Json.Null)
+    def unsafeCtexJson(data: ec.UnsafeCtex): ujson.Value = ujson.Obj.from(Seq(
+      "kind" -> ujson.Str(data.kind.name),
+      "position" -> ujson.Str(s"${data.pos.line}:${data.pos.col}"),
+      "ctex" -> data.ctex.map(mapping => ctexJson(ec.Ctex(mapping, None))).getOrElse(ujson.Null)
     ))
-    def unknownVCJson(data: ec.UnknownSafetyVC): Json = Json.fromFields(Seq(
-      "kind" -> Json.fromString(data.kind.name),
-      "position" -> Json.fromString(s"${data.pos.line}:${data.pos.col}"),
+    def unknownVCJson(data: ec.UnknownSafetyVC): ujson.Value = ujson.Obj.from(Seq(
+      "kind" -> ujson.Str(data.kind.name),
+      "position" -> ujson.Str(s"${data.pos.line}:${data.pos.col}"),
     ))
 
     val equivs = res.equiv.map { case (m, l) => m.fullName -> l.map(_.fullName).toSeq.sorted }
@@ -433,44 +430,44 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
     val weights = res.weights.map { case (mod, w) => mod.fullName -> w }.toSeq
       .sortBy { case (mod, w) => (-w, mod) }
 
-    val json = Json.fromFields(Seq(
-      "equivalent" -> Json.fromValues(equivs.map { case (m, l) =>
-        Json.fromFields(Seq(
-          "model" -> Json.fromString(m),
-          "functions" -> Json.fromValues(l.map(Json.fromString))
+    val json = ujson.Obj.from(Seq(
+      "equivalent" -> ujson.Arr.from(equivs.map { case (m, l) =>
+        ujson.Obj.from(Seq(
+          "model" -> ujson.Str(m),
+          "functions" -> ujson.Arr.from(l.map(ujson.Str(_)))
         ))
       }),
-      "unequivalent" -> Json.fromValues(res.unequivalent.toSeq.sortBy(_._1).map { case (cand, data) =>
-        Json.fromFields(Seq(
-          "function" -> Json.fromString(cand.fullName),
-          "ctexs" -> Json.fromValues(data.ctexs.map(ctexJson))
+      "unequivalent" -> ujson.Arr.from(res.unequivalent.toSeq.sortBy(_._1).map { case (cand, data) =>
+        ujson.Obj.from(Seq(
+          "function" -> ujson.Str(cand.fullName),
+          "ctexs" -> ujson.Arr.from(data.ctexs.map(ctexJson))
         ))
       }),
-      "unsafe" -> Json.fromValues(res.unsafe.toSeq.sortBy(_._1).map { case (cand, data) =>
-        Json.fromFields(Seq(
-          "function" -> Json.fromString(cand.fullName),
-          "self" -> Json.fromValues(data.self.map(unsafeCtexJson)),
-          "auxiliaries" -> Json.fromFields(
+      "unsafe" -> ujson.Arr.from(res.unsafe.toSeq.sortBy(_._1).map { case (cand, data) =>
+        ujson.Obj.from(Seq(
+          "function" -> ujson.Str(cand.fullName),
+          "self" -> ujson.Arr.from(data.self.map(unsafeCtexJson)),
+          "auxiliaries" -> ujson.Obj.from(
             data.auxiliaries.toSeq.map { case (aux, ctexs) =>
-              aux.fullName -> Json.fromValues(ctexs.map(unsafeCtexJson))
+              aux.fullName -> ujson.Arr.from(ctexs.map(unsafeCtexJson))
             }.sortBy(_._1)
           )
         ))
       }),
-      "unknownSafety" -> Json.fromValues(res.unknownsSafety.toSeq.sortBy(_._1).map { case (cand, data) =>
-        Json.fromFields(Seq(
-          "function" -> Json.fromString(cand.fullName),
-          "self" -> Json.fromValues(data.self.map(unknownVCJson)),
-          "auxiliaries" -> Json.fromFields(
+      "unknownSafety" -> ujson.Arr.from(res.unknownsSafety.toSeq.sortBy(_._1).map { case (cand, data) =>
+        ujson.Obj.from(Seq(
+          "function" -> ujson.Str(cand.fullName),
+          "self" -> ujson.Arr.from(data.self.map(unknownVCJson)),
+          "auxiliaries" -> ujson.Obj.from(
             data.auxiliaries.toSeq.map { case (aux, ctexs) =>
-              aux.fullName -> Json.fromValues(ctexs.map(unknownVCJson))
+              aux.fullName -> ujson.Arr.from(ctexs.map(unknownVCJson))
             }.sortBy(_._1)
           )
         ))
       }),
-      "unknownEquivalence" -> Json.fromValues(unknownsEquiv.sorted.map(Json.fromString)),
-      "wrong" -> Json.fromValues(wrongs.sorted.map(Json.fromString)),
-      "weights" -> Json.fromFields(weights.map { case (mod, w) => mod -> Json.fromInt(w) })
+      "unknownEquivalence" -> ujson.Arr.from(unknownsEquiv.sorted.map(ujson.Str(_))),
+      "wrong" -> ujson.Arr.from(wrongs.sorted.map(ujson.Str(_))),
+      "weights" -> ujson.Obj.from(weights.map { case (mod, w) => mod -> ujson.Num(w) })
     ))
     JsonUtils.writeFile(out, json)
   }

@@ -3,33 +3,14 @@
 package stainless
 package utils
 
-import java.io.{ File, PrintWriter }
-import java.util.Scanner
-
-import scala.util.{ Left, Right }
-
-import io.circe.Json
-import io.circe.parser._
+import java.io.File
+import java.nio.file.Files
 
 object JsonUtils {
 
-  def parseString(str: String): Json = parse(str) match {
-    case Right(json) => json
-    case Left(error) => throw error
-  }
+  def parseFile(file: File): ujson.Value = ujson.read(file.toPath)
 
-  def parseFile(file: File): Json = {
-    val sc = new Scanner(file)
-    val sb = new StringBuilder
-    while (sc.hasNextLine) { sb ++= sc.nextLine + "\n" }
-    parseString(sb.toString)
-  }
-
-  def writeFile(file: File, json: Json): Unit = {
-    val string = json.noSpaces
-    val pw = new PrintWriter(file)
-    try pw.write(string) finally pw.close()
-  }
+  def writeFile(file: File, json: ujson.Value): Unit =
+    Files.writeString(file.toPath, ujson.write(json))
 
 }
-

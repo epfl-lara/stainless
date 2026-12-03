@@ -86,9 +86,9 @@ if ! [[ -r "$STAINLESS_JAR" ]]; then
     exit 1
 fi
 
-# --sun-misc-unsafe-memory-access: the lazy vals of the dependencies compiled with Scala 3.7 or older, such as
-# Circe, use sun.misc.Unsafe, which Java 24+ warns about otherwise (see stainless#1893). Java 22 and older
-# don't know the option.
+# --sun-misc-unsafe-memory-access: the lazy vals of the dependencies compiled with Scala 3.7 or older use
+# sun.misc.Unsafe, which Java 24+ warns about otherwise (see stainless#1893). Java 22 and older don't know the
+# option.
 JAVA_MAJOR=$(java -version 2>&1 | awk -F '"' '/version/ {split($2, v, "."); print v[1]; exit}')
 UNSAFE_OPTS=()
 if [[ "$JAVA_MAJOR" =~ ^[0-9]+$ ]] && (( JAVA_MAJOR >= 24 )); then

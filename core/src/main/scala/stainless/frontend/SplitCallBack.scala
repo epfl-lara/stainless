@@ -14,8 +14,6 @@ import extraction.utils.DebugSymbols
 import utils.{CheckFilter, JsonUtils}
 
 import scala.collection.mutable.{ListBuffer, Set as MutableSet}
-import io.circe.*
-import io.circe.syntax.*
 import stainless.extraction.ExtractionFailed
 
 import java.io.File
