@@ -62,8 +62,8 @@ import inox.utils.{NoPosition, Position}
  *  boxed NaN, so the result is not even a function of the values. A float
  *  literal pattern is rejected too: the JVM matches it with the IEEE
  *  comparison, while the pattern is structural for Stainless. An `Equals`
- *  between two floats is left alone: the frontend only produces it for `equiv`
- *  and for its own encodings, where the structural comparison is intended.
+ *  between two floats is left alone: the frontend only produces it for
+ *  `equiv`, where the structural comparison is intended.
  *
  *  Arrays are treated like `Any` too, with no exception: the JVM compares them
  *  by reference (also as fields of a case class), while Stainless compares
@@ -378,8 +378,8 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     private def equality(lhs: Expr, rhs: Expr, site: Expr): Unit =
       val (lt, rt) = (lhs.getType, rhs.getType)
       val lub = comparedType(lt, rt)
-      // An `Equals` between two floats is the structural comparison of `equiv` or of an encoding of the
-      // frontend: a `==` between two floats is an `FPEquals`
+      // The frontend extracts a `==` between two floats as `FPEquals`, the IEEE comparison, so an `Equals` whose
+      // operands are floats comes from `x.equiv(y)`, which compares them structurally on purpose: it is not checked
       if lub != Untyped && !lub.isInstanceOf[FPType] then
         unsafe(lub).foreach { why =>
           val types = if lt == rt then s"values of type `${lt.asString}`"

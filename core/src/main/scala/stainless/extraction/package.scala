@@ -39,7 +39,7 @@ import inox.collections.*
     "InnerClasses"              -> "Lift inner classes",
     "AbstractMethods"           -> "Check the use of AbstractMethodBody(), the body of abstract methods with a specification",
     "InternallyMutableFields"   -> "Check that @internallyMutable fields are only accessed by allowed methods, and not compared by equality",
-    "EqualityCheck"             -> "Reject equalities on values that may be of type Any and check the @noeq annotations",
+    "EqualityCheck"             -> "Reject equalities on values that may be of type Any or of a @noeq type, such as Array, Float and Double",
     "ObservationallyPureCalls"  -> "Replace calls to observationally pure methods by their pure reference function",
     "Laws"                      -> "Rewrite laws as abstract functions with contracts",
     "SuperInvariants"           -> "Ensure super class invariant cannot be weakened in subclasses",
