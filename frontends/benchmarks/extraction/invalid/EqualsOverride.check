@@ -1,0 +1,30 @@
+[ Error  ] EqualsOverride.scala:11:39: Cannot compare values of type `Q` with `==`: `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def direct(q1: Q, q2: Q): Boolean = q1 == q2
+                                                 ^^^^^^^^
+[ Error  ] EqualsOverride.scala:16:51: Cannot compare values of type `Holder` with `==`: the field `q` of `Holder` is of type `Q`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def viaField(h1: Holder, h2: Holder): Boolean = h1 == h2
+                                                             ^^^^^^^^
+[ Error  ] EqualsOverride.scala:24:54: Cannot compare values of type `Derived` with `==`: `Derived` inherits the `equals` of `Base`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
+                                                                ^^^^^^^^
+[ Error  ] EqualsOverride.scala:32:50: Cannot compare values of type `Animal` with `==`: a value of type `Animal` may be of type `Dog`, and `Dog` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def animals(a1: Animal, a2: Animal): Boolean = a1 == a2
+                                                            ^^^^^^^^
+[ Error  ] EqualsOverride.scala:35:39: Cannot compare values of type `(Q, BigInt)` with `==`: the component 1 of `(Q, BigInt)` is of type `Q`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def tuples(q1: Q, q2: Q): Boolean = (q1, BigInt(0)) == (q2, BigInt(0))
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] EqualsOverride.scala:38:13: Cannot use a `Set` with elements of type `Q`: elements are compared with `==`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def inSet(s: Set[Q], q: Q): Boolean = s.contains(q)
+                       ^
+[ Error  ] EqualsOverride.scala:40:15: Cannot use a `Map` with keys of type `Q`: keys are compared with `==`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def mapKeys(m: Map[Q, BigInt], q: Q): BigInt = m(q)
+                         ^
+[ Error  ] EqualsOverride.scala:46:37: Cannot call `same` with the type argument `Q`: `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and the type parameter `T` of `same` is not annotated `@noeq`
+             def typeArgument(q: Q): Boolean = same(q, q)
+                                               ^^^^^^^^^^
+[ Error  ] EqualsOverride.scala:48:13: Cannot use the type `List[Q]`: `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and the type parameter `T` of `List` is not annotated `@noeq`
+             def lists(l: List[Q], q: Q): Boolean = l.contains(q)
+                       ^
+[ Error  ] EqualsOverride.scala:51:65: Cannot compare values of type `LArray[BigInt]` with `==`: `LArray` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def arrays(a1: LArray[BigInt], a2: LArray[BigInt]): Boolean = a1 == a2
+                                                                           ^^^^^^^^

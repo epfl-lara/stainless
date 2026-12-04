@@ -1,0 +1,80 @@
+/* Copyright 2009-2025 EPFL, Lausanne */
+
+package stainless
+package extraction
+package methods
+
+import scala.collection.mutable
+
+/** Annotates `@noeq` the classes whose values cannot be compared with `==`, so that [[EqualityCheck]] only has
+ *  to reject `==` on the `@noeq` types.
+ *
+ *  A class is `@noeq` if:
+ *
+ *    - it is annotated `@noeq` by the user;
+ *    - it is not a case class: the JVM compares its values by reference, while Stainless would compare their
+ *      fields (see [[EqualityCheck]] for the exceptions);
+ *    - it or one of its ancestors overrides `equals`: the JVM calls it for `==`, while Stainless would compare the
+ *      values structurally. Calling `equals` directly is accepted, with the specification of the method;
+ *    - one of its fields reaches a `@noeq` type ([[NoEqTypes.reach]]): `Any`, a float type, an array, a `@noeq`
+ *      type parameter (of the class itself, as in `Cell[@noeq T](var v: T)`) or type member, or a `@noeq`
+ *      class, as comparing two values compares their fields;
+ *    - one of its descendants is `@noeq`, as its values may be instances of that descendant.
+ *
+ *  The last two rules are applied until no more class becomes `@noeq`. A descendant of a `@noeq` class does not
+ *  become `@noeq` itself: an equality type is a subtype of a `@noeq` type. Heap references of the full imperative
+ *  mode never become `@noeq`, as they are compared by identity.
+ */
+class NoEqPropagation(override val s: Trees)(override val t: s.type)(using override val context: inox.Context)
+    extends ExtractionPipeline:
+  self =>
+
+  import s.*
+
+  override def invalidate(id: Identifier): Unit = ()
+
+  override def extract(symbols: s.Symbols): (t.Symbols, ExtractionSummary) =
+    val noEq = new Propagation(symbols).noEqClasses
+    val classes = symbols.classes.values.toSeq.map { cd =>
+      if noEq(cd.id) && !(cd.flags contains NoEq) then
+        new ClassDef(cd.id, cd.tparams, cd.parents, cd.fields, cd.flags :+ NoEq).copiedFrom(cd)
+      else cd
+    }
+    (symbols.withClasses(classes), ExtractionSummary.NoSummary)
+
+  private class Propagation(override val symbols: s.Symbols) extends NoEqTypes:
+    override val trees: self.s.type = self.s
+    import symbols.{*, given}
+
+    override given printerOptions: PrinterOptions = PrinterOptions.fromSymbols(symbols, context)
+
+    private val classes: Seq[ClassDef] = symbols.classes.values.toSeq.sortBy(cd => (cd.getPos, cd.id.name))
+
+    /** The classes that are `@noeq`, in the order in which they became so. */
+    lazy val noEqClasses: mutable.LinkedHashSet[Identifier] =
+      val noEq = mutable.LinkedHashSet.empty[Identifier]
+      val candidates = classes.filterNot(cd => isHeapRef(cd.typed))
+      candidates.foreach { cd =>
+        if isNoEq(cd.flags) || isPlain(cd.typed) || equalsOwner(cd.typed).isDefined then noEq += cd.id
+      }
+
+      val classReason: ClassType => Option[String] = ct => Option.when(noEq(ct.id))("")
+      var changed = true
+      while changed do
+        changed = false
+        candidates.filterNot(cd => noEq(cd.id)).foreach { cd =>
+          val byField = cd.fields.exists(vd => fieldReason(cd, vd, classReason).isDefined)
+          val byDescendant = cd.descendants.exists(d => noEq(d.id))
+          if byField || byDescendant then
+            noEq += cd.id
+            changed = true
+        }
+      noEq
+
+object NoEqPropagation:
+  def apply(tr: Trees)(using inox.Context): ExtractionPipeline {
+    val s: tr.type
+    val t: tr.type
+  } =
+    class Impl(override val s: tr.type, override val t: tr.type) extends NoEqPropagation(s)(t)
+    new Impl(tr, tr)

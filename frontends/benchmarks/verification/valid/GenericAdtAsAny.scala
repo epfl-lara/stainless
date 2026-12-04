@@ -8,6 +8,6 @@ object GenericAdtAsAny {
   def toAny[V](s: Shape[V]): Any = s
 
   def test: Unit = {
-    assert(toAny(Labeled(BigInt(1))) == toAny(Labeled(BigInt(1))))
+    assert(toAny(Labeled(BigInt(1))).asInstanceOf[Shape[BigInt]] == Labeled(BigInt(1)))
   }
 }

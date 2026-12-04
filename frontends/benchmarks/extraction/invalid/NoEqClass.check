@@ -1,0 +1,30 @@
+[ Error  ] NoEqClass.scala:8:49: Cannot compare values of type `Handle` with `==`: the class `Handle` is annotated `@noeq`
+             def direct(h1: Handle, h2: Handle): Boolean = h1 == h2
+                                                           ^^^^^^^^
+[ Error  ] NoEqClass.scala:13:47: Cannot compare values of type `Pair` with `==`: the field `h` of `Pair` is of type `Handle`, and the class `Handle` is annotated `@noeq`
+             def viaField(p1: Pair, p2: Pair): Boolean = p1 == p2
+                                                         ^^^^^^^^
+[ Error  ] NoEqClass.scala:18:42: Cannot call `same` with the type argument `Handle`: the class `Handle` is annotated `@noeq`, and the type parameter `T` of `same` is not annotated `@noeq`
+             def viaTypeParam(h: Handle): Boolean = same(h, h)
+                                                    ^^^^^^^^^^
+[ Error  ] NoEqClass.scala:20:26: Cannot use the type `List[Handle]`: the class `Handle` is annotated `@noeq`, and the type parameter `T` of `List` is not annotated `@noeq`
+             def inList(h: Handle): List[Handle] = List(h)
+                                    ^^^^^^^^^^^^
+[ Error  ] NoEqClass.scala:20:41: Cannot use the type `Nil[Handle]`: the class `Handle` is annotated `@noeq`, and the type parameter `T` of `Nil` is not annotated `@noeq`
+             def inList(h: Handle): List[Handle] = List(h)
+                                                   ^^^^^^^
+[ Error  ] NoEqClass.scala:20:46: Cannot use the type `Cons[Handle]`: the class `Handle` is annotated `@noeq`, and the type parameter `T` of `Cons` is not annotated `@noeq`
+             def inList(h: Handle): List[Handle] = List(h)
+                                                        ^
+[ Error  ] NoEqClass.scala:22:25: Cannot use a `Set` with elements of type `Handle`: elements are compared with `==`, and the class `Handle` is annotated `@noeq`
+             def inSet(h: Handle): Set[Handle] = Set(h)
+                                   ^^^^^^^^^^^
+[ Error  ] NoEqClass.scala:22:39: Cannot use a `Set` with elements of type `Handle`: elements are compared with `==`, and the class `Handle` is annotated `@noeq`
+             def inSet(h: Handle): Set[Handle] = Set(h)
+                                                 ^^^^^^
+[ Error  ] NoEqClass.scala:29:47: Cannot compare values of type `Shape` with `==`: a value of type `Shape` may be of type `Opaque`, and the class `Opaque` is annotated `@noeq`
+             def shapes(s1: Shape, s2: Shape): Boolean = s1 == s2
+                                                         ^^^^^^^^
+[ Error  ] NoEqClass.scala:33:58: Cannot compare values of type `Box[BigInt]` with `==`: the class `Box` is annotated `@noeq`
+             def boxes(b1: Box[BigInt], b2: Box[BigInt]): Boolean = b1 == b2
+                                                                    ^^^^^^^^
