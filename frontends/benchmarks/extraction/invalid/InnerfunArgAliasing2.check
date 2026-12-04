@@ -1,3 +1,4 @@
-[ Error  ] InnerfunArgAliasing2.scala:22:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+[ Error  ] InnerfunArgAliasing2.scala:22:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   `z.box` and `x` both reach what `box` of the BBox passed as `x` held initially
                inner(z.box)
                ^^^^^^^^^^^^

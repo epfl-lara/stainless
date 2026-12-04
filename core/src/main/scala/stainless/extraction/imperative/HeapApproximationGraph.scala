@@ -10,6 +10,10 @@ import scala.annotation.tailrec
 import scala.collection.immutable.SortedSet
 import scala.collection.immutable.Queue
 
+/** A construct the heap analysis does not handle. */
+class UnsupportedConstructException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
+  s"this construct is not yet supported by AssignmentRewrite's heap analysis: ${tree.getClass.getSimpleName}")
+
 trait HeapApproximationGraphs extends HeapApproximationPoints {
   import s._
   import s.exprOps.Deconstructor
@@ -93,7 +97,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
     def dependsOnVariables: Set[Identifier] = {
       val variables = e match {
         case v: Variable => OrderedSet(v)
-        case w @ WriteBack(_) => OrderedSet(w.v)
+        case w @ ParameterWriteBack(_) => OrderedSet(w.v)
 
         case x: Lambda => exprOps.variablesOf(x)
         case LetRec(fds, _) => {
@@ -143,6 +147,10 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
     /** The variables the body declares. */
     lazy val localVariables: Set[Identifier] = points.values.flatMap(_.declaredVariables).toOrderedSet
+
+    /** The parameters the body never copies into a variable: those `FunctionRewrite` found unmutated. */
+    lazy val unmutatedParameters: Set[Identifier] =
+      parameters.map(_.id).toOrderedSet -- points.values.collect { case ProgramPoint(_, _, ParameterCopy(_, parameter)) => parameter.id }
 
     /** The results each point reads: those of its operands, except the one it passes on as its own. */
     lazy val dependsOn: Map[ExpressionID, Set[ExpressionID]] = points.map { case (id, point) =>
@@ -385,7 +393,7 @@ trait HeapApproximationGraphs extends HeapApproximationPoints {
 
         // rejected
         case e: MatchExpr =>
-          throw AliasingRewriteException.unsupportedConstruct(e)
+          throw UnsupportedConstructException(e)
 
         // lambda -> next    (the lambda body gets no point here)
         case e: Lambda =>

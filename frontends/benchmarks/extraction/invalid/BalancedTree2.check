@@ -1,3 +1,0 @@
-[ Error  ] BalancedTree2.scala:30:7: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
-                 updateHeight()
-                 ^^^^^^^^^^^^^^

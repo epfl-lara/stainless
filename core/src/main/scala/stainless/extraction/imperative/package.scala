@@ -38,118 +38,17 @@ package object imperative {
     def apply(tree: inox.ast.Trees#Tree, msg: String) = new ImperativeEliminationException(tree, msg)
   }
 
-  class AliasingRewriteException(tree: inox.ast.Trees#Tree, msg: String)
-    extends MalformedStainlessCode(tree, msg)
+  /** A program that the aliasing rewrite rejects, at `tree`: `headline`, then each line of `facts`, indented. */
+  class AliasingRewriteException(tree: inox.ast.Trees#Tree, headline: String, facts: Seq[String] = Seq.empty)
+    extends MalformedStainlessCode(tree, if (facts.isEmpty) headline else (s"$headline:" +: facts).mkString("\n  "))
 
-  object AliasingRewriteException {
-    def apply(tree: inox.ast.Trees#Tree, msg: String) = new AliasingRewriteException(tree, msg)
+  extension (tree: inox.ast.Trees#Tree) {
+    /** The first line of `tree`, cut to `length` characters. */
+    def asShortString(length: Int): String = {
+      val line = tree.toString.linesIterator.nextOption().getOrElse("")
 
-    private val capturedMutationMessage =
-      "a lambda or local function mutates an object it captured from its enclosing function -- its enclosing aliases cannot be refreshed"
-
-    def capturedMutation(tree: inox.ast.Trees#Tree) = apply(tree, capturedMutationMessage)
-
-    private val innerAliasMessage =
-      "an object inside this call's argument is also reachable from outside the argument -- the callee may mutate or replace it, so its outside aliases cannot be refreshed definitely"
-
-    def innerAlias(tree: inox.ast.Trees#Tree) = apply(tree, innerAliasMessage)
-
-    private val nonFreshResultMessage =
-      "this recursive function or lambda returns a result, or leaves a mutated parameter, in which a mutable object is shared -- " +
-      "AssignmentRewrite treats its calls as opaque and assumes they leave disjoint trees"
-
-    def nonFreshResult(tree: inox.ast.Trees#Tree) = apply(tree, nonFreshResultMessage)
-
-    private val reassignedCopyMessage =
-      "this recursive function or lambda reassigns the local copy of a mutable parameter -- its effect on the parameter cannot be written back"
-
-    def reassignedCopy(tree: inox.ast.Trees#Tree) = apply(tree, reassignedCopyMessage)
-
-    private val nonFreshDefaultMessage =
-      "the default value of `Array.fill` must be fresh -- every position would hold the same object"
-
-    def nonFreshDefault(tree: inox.ast.Trees#Tree) = apply(tree, nonFreshDefaultMessage)
-
-    private val sharedCollectionMessage =
-      "a collection and its copy are both used after the copy -- they share their mutable elements"
-
-    def sharedCollection(tree: inox.ast.Trees#Tree) = apply(tree, sharedCollectionMessage)
-
-    private val danglingIndexMessage =
-      "this collection element is indexed by a variable that goes out of scope while the element is still reachable"
-
-    def danglingIndex(tree: inox.ast.Trees#Tree) = apply(tree, danglingIndexMessage)
-
-    private val loopSummaryMessage =
-      "this mutates or copies an object that a loop created in an earlier iteration, which the analysis no longer tells apart from the objects of other iterations"
-
-    def loopSummary(tree: inox.ast.Trees#Tree) = apply(tree, loopSummaryMessage)
-
-    private val unimportableCallMessage =
-      "the effect of this call cannot be expressed at the call site"
-
-    def unimportableCall(tree: inox.ast.Trees#Tree) = apply(tree, unimportableCallMessage)
-
-    private val effectfulIndexedCallMessage =
-      "an argument of this call has side effects, while a collection element passed to it is indexed by a value that may change -- " +
-      "bind the arguments to variables before the call"
-
-    def effectfulIndexedCall(tree: inox.ast.Trees#Tree) = apply(tree, effectfulIndexedCallMessage)
-
-    private val opaqueEffectMessage =
-      "this recursive function or lambda returns an object reachable from its parameters -- " +
-      "AssignmentRewrite treats its calls as opaque and cannot import such an effect"
-
-    def opaqueEffect(tree: inox.ast.Trees#Tree) = apply(tree, opaqueEffectMessage)
-
-    private val unknownVariableMessage =
-      "a refresh targets a variable that is not declared in the function body -- " +
-      "this indicates a gap in AssignmentRewrite's analysis"
-
-    def unknownVariable(tree: inox.ast.Trees#Tree) = apply(tree, unknownVariableMessage)
-
-    private val unrebuildableValueMessage =
-      "a refresh needs to rebuild a value whose type is neither a class nor a tuple"
-
-    def unrebuildableValue(tree: inox.ast.Trees#Tree) = apply(tree, unrebuildableValueMessage)
-
-    private val unknownFieldOwnerMessage =
-      "a refresh writes a field whose owning class could not be found"
-
-    def unknownFieldOwner(tree: inox.ast.Trees#Tree) = apply(tree, unknownFieldOwnerMessage)
-
-    private val unsupportedConstructMessage =
-      "this construct is not yet supported by AssignmentRewrite's heap analysis"
-
-    def unsupportedConstruct(tree: inox.ast.Trees#Tree) = apply(tree, s"$unsupportedConstructMessage: ${tree.getClass.getSimpleName}")
-
-    private val ambiguousAliasMessage =
-      "this mutation may or may not affect another live alias (it depends on a branch, a loop " +
-      "iteration, or which object the receiver denotes), so AssignmentRewrite cannot refresh it definitely"
-
-    def ambiguousAlias(tree: inox.ast.Trees#Tree) = apply(tree, ambiguousAliasMessage)
-
-    private val staleCaptureMessage =
-      "this lambda captures a variable that is reassigned or refreshed in the function -- after imperative elimination the lambda would see a stale value"
-
-    def staleCapture(tree: inox.ast.Trees#Tree) = apply(tree, staleCaptureMessage)
-
-    private val conditionOutOfScopeMessage =
-      "this mutation affects an alias only under a branch condition that is no longer in scope here " +
-      "(e.g. the condition of an `if` nested in another branch), so AssignmentRewrite cannot refresh it"
-
-    def conditionOutOfScope(tree: inox.ast.Trees#Tree) = apply(tree, conditionOutOfScopeMessage)
-
-    private val keyOutOfScopeMessage =
-      "this mutation affects an alias stored in a collection under an index or key that is no longer in scope here, " +
-      "so AssignmentRewrite cannot refresh it"
-
-    def keyOutOfScope(tree: inox.ast.Trees#Tree) = apply(tree, keyOutOfScopeMessage)
-
-    private val sharedArgumentMessage =
-      "an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct"
-
-    def sharedArgument(tree: inox.ast.Trees#Tree) = apply(tree, sharedArgumentMessage)
+      if (line.length <= length) line else line.take(length - 1) + "…"
+    }
   }
 
   /**

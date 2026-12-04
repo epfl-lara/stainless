@@ -1,3 +1,6 @@
-[ Error  ] IllegalAliasing2.scala:12:15: this collection element is indexed by a variable that goes out of scope while the element is still reachable
+[ Error  ] IllegalAliasing2.scala:12:15: this collection element is indexed by a variable that goes out of scope while the element is still reachable:
+[ Error  ]   the element `index` of the Array passed as `a` is indexed by `index`
+[ Error  ]   `a(index)` still reaches it
+[ Error  ]   `index` is bound to `zero`
                f(a(0), a(zero)) // Illegal passing of aliased parameters
                          ^^^^

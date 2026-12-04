@@ -1,0 +1,6 @@
+[ Error  ] MapDuplicateBound.scala:11:5: this mutation may or may not affect another live alias, so AssignmentRewrite cannot refresh it definitely:
+[ Error  ]   `x` holds what `(n)` of the MutableMap built by `MutableMap.withDefaultValue[Int,Box](((…` at 7:13 held initially
+[ Error  ]   it is held by the element `n` of the MutableMap built by `MutableMap.withDefaultValue[Int,Box](((…` at 7:13 too
+[ Error  ]   the elements of the MutableMap built by `MutableMap.withDefaultValue[Int,Box](((…` at 7:13 are also those of the MutableMap built by `m.duplicate()` at 9:13, so which of them holds it cannot be told
+               x.value = 5
+               ^^^^^^^^^^^

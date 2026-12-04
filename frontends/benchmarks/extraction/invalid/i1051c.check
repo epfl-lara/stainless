@@ -1,3 +1,5 @@
-[ Error  ] i1051c.scala:19:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+[ Error  ] i1051c.scala:19:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   what `Transaction(from, from, false)` reaches is not a tree
+[ Error  ]   the fields `account` and `account2` of the Transaction built by `Transaction(from, from, false)` at 19:13 both reach the BankAccount passed as `from`
                execute(Transaction(from, from, false)) // Illegal aliasing within expr
                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

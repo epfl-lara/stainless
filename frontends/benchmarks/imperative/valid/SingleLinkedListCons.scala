@@ -182,23 +182,19 @@ object SingleLinkedListCons {
     assert(l.toList == List[BigInt](0, 1, 2))
   }
 
-  // Known limitation: pop_back after pop_front on the same list is rejected with
-  // "an object is reachable through two different paths of this call's arguments".
-  // See extraction/invalid/SingleLinkedList1.
-  //
-  // def popThenRead(): Unit = {
-  //   val l = LinkedList(Nil())
-  //   l.push_back(0)
-  //   l.push_back(1)
-  //   l.push_back(2)
-  //
-  //   val first = l.pop_front()
-  //   val last = l.pop_back()
-  //
-  //   assert(first == Some[BigInt](0))
-  //   assert(last == Some[BigInt](2))
-  //   assert(l.toList == List[BigInt](1))
-  // }
+  def popThenRead(): Unit = {
+    val l = LinkedList(Nil())
+    l.push_back(0)
+    l.push_back(1)
+    l.push_back(2)
+
+    val first = l.pop_front()
+    val last = l.pop_back()
+
+    assert(first == Some[BigInt](0))
+    assert(last == Some[BigInt](2))
+    assert(l.toList == List[BigInt](1))
+  }
 
   def popFrontThenRead(): Unit = {
     val l = LinkedList(Nil())

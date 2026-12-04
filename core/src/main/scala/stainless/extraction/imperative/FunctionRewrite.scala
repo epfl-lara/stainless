@@ -9,7 +9,19 @@ import inox.collections.*
 
 import scala.util.{Failure, Success, Try}
 
-/** The annotations `FunctionRewrite` leaves for `AssignmentRewrite`: the results of calls, and the write backs of their effects. */
+/** A lambda or local function that mutates an object it captured. */
+class CapturedMutationException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
+  "a lambda or local function mutates an object it captured from its enclosing function -- its enclosing aliases cannot be refreshed")
+
+/** A refresh that rebuilds a value of a type it cannot rebuild. */
+class UnrebuildableValueException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
+  "a refresh needs to rebuild a value whose type is neither a class nor a tuple")
+
+/** A refresh that writes a field of no known class. */
+class UnknownFieldOwnerException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
+  "a refresh writes a field whose owning class could not be found")
+
+/** The annotations `FunctionRewrite` leaves for `AssignmentRewrite`: the results of calls, the copies of mutated parameters, and the write backs of their effects. */
 trait CallResults {
   val s: Trees
   import s._
@@ -30,9 +42,21 @@ trait CallResults {
       exprOps.exists { case CallResult() => true; case _ => false }(e)
   }
 
+  /** A `var` that copies a mutated parameter: the function works on the copy and returns it, and its callers write it back. */
+  object ParameterCopy {
+    /** The annotation marking a parameter copy. */
+    val flag: Flag = Annotation("ParameterCopy", Seq.empty)
+
+    /** The copy and the parameter it copies, when `e` declares a parameter copy. */
+    def unapply(e: LetVar): Option[(ValDef, Variable)] = e.value match {
+      case Annotated(parameter: Variable, flags) if flags.contains(flag) => Some((e.vd, parameter))
+      case _ => None
+    }
+  }
+
   /** An assignment that stores the effect of a call back into an argument, annotated with the location it writes. */
-  object WriteBack {
-    private val name = "WriteBack"
+  object ParameterWriteBack {
+    private val name = "ParameterWriteBack"
 
     /** The annotation marking a write back of `location`. */
     def flag(location: Expr): Flag = Annotation(name, Seq(location))
@@ -125,7 +149,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
       exprOps.preTraversal {
         case assignment @ Assignment(variable, _) if captured(variable.id) && symbols.isMutableType(variable.tpe) =>
-          throw AliasingRewriteException.capturedMutation(assignment)
+          throw CapturedMutationException(assignment)
 
         case _ =>
       }(localBody)
@@ -602,7 +626,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
         case (_, Nil) => (BooleanLiteral(true).setPos(pos), expr)
 
-        case (_, _) => throw AliasingRewriteException.unrebuildableValue(expr)
+        case (_, _) => throw UnrebuildableValueException(expr)
       }
 
       def updatedTarget(target: Target, newValue: Expr): Expr = {
@@ -619,8 +643,8 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
           case ClassFieldAccessor(selector) :: rest =>
             val cd = receiver.getType match {
-              case ct: ClassType => classForField(ct, selector.id).getOrElse(throw AliasingRewriteException.unknownFieldOwner(receiver))
-              case _ => throw AliasingRewriteException.unrebuildableValue(receiver)
+              case ct: ClassType => classForField(ct, selector.id).getOrElse(throw UnknownFieldOwnerException(receiver))
+              case _ => throw UnrebuildableValueException(receiver)
             }
             val ct = cd.toType
             val isFinal = cd.parents.isEmpty && cd.children.isEmpty
@@ -707,7 +731,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
 
       val location = writtenLocation(target.path.toSeq)
 
-      Assignment(target.receiver, Annotated(castedValue, Seq(WriteBack.flag(location))).copiedFrom(castedValue)).setPos(pos)
+      Assignment(target.receiver, Annotated(castedValue, Seq(ParameterWriteBack.flag(location))).copiedFrom(castedValue)).setPos(pos)
     }
 
     /** `vd` with its function types made explicit, and the substitution of the old variable, when its type changes. */
@@ -740,7 +764,7 @@ class FunctionRewrite(override val s: Trees)(override val t: s.type)(using overr
       val returned: Expr = Let(res, body, Tuple(copies.map(_.toVariable) :+ res.toVariable).copiedFrom(pos)).copiedFrom(pos)
 
       copies.zip(params).foldLeft(returned) { case (rest, (copy, param)) =>
-        LetVar(copy, param.toVariable, rest).copiedFrom(pos)
+        LetVar(copy, Annotated(param.toVariable, Seq(ParameterCopy.flag)).copiedFrom(pos), rest).copiedFrom(pos)
       }
     }
   }

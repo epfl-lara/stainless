@@ -6,6 +6,11 @@ package imperative
 
 import inox.collections.*
 
+/** A call with an effectful argument and an element passed at an index that may change. */
+class EffectfulIndexedCallException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
+  "an argument of this call has side effects, while a collection element passed to it is indexed by a value that may change -- " +
+    "bind the arguments to variables before the call")
+
 /** Turns the matches of mutable type into `if` chains, and binds to fresh variables the operands that `AssignmentRewrite` needs to name:
  * the conditions of `if`s that are neither immutable nor class tests of variables that keep their object, so that branches start from
  * a known heap, and the arguments, receivers, indices and keys that the refreshes designate.
@@ -21,7 +26,7 @@ class OperandHoisting(override val s: Trees)(override val t: s.type)(using overr
 
   override protected def getContext(syms: s.Symbols) = new TransformerContext(self.s, self.t)(using syms)
 
-  /** Hoists the bodies and the specifications with effects of the functions of `symbols`. */
+  /** Hoists the bodies and the specifications of the functions of `symbols`. */
   protected class TransformerContext(override val s: self.s.type, override val t: s.type)
                                     (using symbols: s.Symbols)
     extends oo.ConcreteTreeTransformer(s, t) {
@@ -29,16 +34,7 @@ class OperandHoisting(override val s: Trees)(override val t: s.type)(using overr
     override def transform(fd: s.FunDef): t.FunDef = {
       val (specs, bodyOpt) = exprOps.deconstructSpecs(fd.fullBody)
       val hoistedBody = bodyOpt.map(new Hoister().transform)
-      val hoistedSpecs = specs.map {
-        case exprOps.Postcondition(lambda @ Lambda(params, post)) if exprOps.containsEffect(post) =>
-          exprOps.Postcondition(Lambda(params, new Hoister().transform(post)).copiedFrom(lambda))
-
-        case exprOps.Precondition(pre) if exprOps.containsEffect(pre) =>
-          exprOps.Precondition(new Hoister().transform(pre))
-
-        case spec =>
-          spec
-      }
+      val hoistedSpecs = specs.map(_.transform(e => new Hoister().transform(e)))
 
       val hoistedFullBody = exprOps.reconstructSpecs(hoistedSpecs, hoistedBody, fd.returnType)
 
@@ -209,7 +205,7 @@ class OperandHoisting(override val s: Trees)(override val t: s.type)(using overr
         val Operator(args, _) = value: @unchecked
 
         if (args.exists(exprOps.hasEffect)) {
-          throw AliasingRewriteException.effectfulIndexedCall(value)
+          throw EffectfulIndexedCallException(value)
         }
 
         val indexVariables = changingIndices(value).toSeq.map(index => index -> ValDef.fresh("index", index.getType).copiedFrom(index))
@@ -217,7 +213,7 @@ class OperandHoisting(override val s: Trees)(override val t: s.type)(using overr
 
         val rebindWriteBacks = exprOps.postMap {
           case assignment @ Assignment(v, annotated @ Annotated(written, flags)) if exprOps.variablesOf(written).exists(_.id == vd.id) =>
-            val reboundFlags = flags.map(flag => WriteBack.location(flag).fold(flag)(location => WriteBack.flag(withIndexVariables(location))))
+            val reboundFlags = flags.map(flag => ParameterWriteBack.location(flag).fold(flag)(location => ParameterWriteBack.flag(withIndexVariables(location))))
 
             Some(Assignment(v, Annotated(withIndexVariables(written), reboundFlags).copiedFrom(annotated)).copiedFrom(assignment))
 
