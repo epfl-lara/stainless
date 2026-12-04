@@ -6,7 +6,6 @@ package genc
 import inox.collections.*
 
 import inox.utils.{ Position, NoPosition }
-import utils.{CheckFilter, DefinitionIdFinder, DependenciesFinder}
 
 import extraction.xlang.{trees => xt}
 import extraction.throwing.{trees => tt}

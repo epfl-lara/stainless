@@ -54,15 +54,4 @@ package object methods {
     utils.NamedPipeline("ValueClasses",    ValueClasses(trees))    `andThen`
     utils.NamedPipeline("MethodsLowering", lowering)
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = throwing.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: methods.trees.type } = {
-    extraction.phaseSemantics(methods.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: throwing.trees.type } = {
-    throwing.phaseSemantics
-  }
 }

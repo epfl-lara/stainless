@@ -4,6 +4,7 @@ package stainless
 package genc
 
 import inox.collections.*
+import inox.utils.UniqueCounter
 
 import ir.Operators._
 import ir.PrimitiveTypes._
@@ -249,14 +250,14 @@ object CAST { // C Abstract Syntax Tree
     // NOTE This counter is JVM-global. It is reset at the start of every IR2C run so that the
     //      generated names (and thus the emitted C) only depend on the input program and not on
     //      how many programs were compiled before in the same JVM (e.g. in the test suite).
-    private var counter = new utils.UniqueCounter[String]()
+    private var counter = new UniqueCounter[String]()
 
     def apply(prefix: String): Id = {
       val idx = counter.next(prefix)
       Id("stainless_" + prefix + "_" + idx)
     }
 
-    def reset(): Unit = { counter = new utils.UniqueCounter[String]() }
+    def reset(): Unit = { counter = new UniqueCounter[String]() }
   }
 
   val True = Lit(BoolLit(true))

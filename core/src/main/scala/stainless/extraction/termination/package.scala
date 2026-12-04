@@ -39,14 +39,4 @@ package object termination {
     utils.NamedPipeline("InductElimination", InductElimination(trees)) `andThen`
     lowering
   }
-
-  def fullExtractor(using inox.Context) = extractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: termination.trees.type } = {
-    extraction.phaseSemantics(termination.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: extraction.trees.type } = {
-    extraction.extractionSemantics
-  }
 }

@@ -36,15 +36,4 @@ package object throwing {
     utils.NamedPipeline("ExceptionLifting", ExceptionLifting(trees, imperative.trees))
 
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = imperative.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: throwing.trees.type } = {
-    extraction.phaseSemantics(throwing.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: imperative.trees.type } = {
-    imperative.phaseSemantics
-  }
 }

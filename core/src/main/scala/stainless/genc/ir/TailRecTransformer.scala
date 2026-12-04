@@ -3,6 +3,7 @@ package genc
 package ir
 
 import inox.collections.*
+import inox.utils.UniqueCounter
 
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
@@ -177,5 +178,5 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
 
   private def freshId(id: String): to.Id = id + "_" + freshCounter.next(id)
 
-  private val freshCounter = new utils.UniqueCounter[String]()
+  private val freshCounter = new UniqueCounter[String]()
 }

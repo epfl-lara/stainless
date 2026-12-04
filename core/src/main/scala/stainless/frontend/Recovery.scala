@@ -32,11 +32,7 @@ class Recovery(symbols: xt.Symbols)(using val context: inox.Context) {
 
   import RecoveryResult._
 
-  private val strategies: Seq[RecoveryStrategy] = Seq(
-    RecoverExternTypes
-  )
-
-  private val strategy = strategies.reduceLeft(_ `orElse` _)
+  private val strategy: RecoveryStrategy = RecoverExternTypes
 
   def recover(missings: Map[Identifier, Set[Identifier]]): RecoveryResult = {
     val definitions = (
@@ -192,7 +188,7 @@ object Recovery {
 }
 
 /** A strategy to recover a definition with missing dependencies */
-abstract class RecoveryStrategy { self =>
+abstract class RecoveryStrategy {
   type Recovered[Def] = Either[(Def, Set[Identifier]), Def]
 
   protected def recoverFunction(fd: xt.FunDef, missing: Set[Identifier]): Recovered[xt.FunDef]
@@ -207,40 +203,6 @@ abstract class RecoveryStrategy { self =>
       case as: xt.ADTSort  => sys.error("There should never be any ADTSort at this stage")
     }
   }
-
-  def orElse(other: RecoveryStrategy): RecoveryStrategy = new RecoveryStrategy {
-    override def recover[Def <: xt.Definition](definition: Def, missing: Set[Identifier]): Recovered[Def] = {
-      // Note: This begs for some kind of Validation Monad + Semigroup for the error
-      self.recover(definition, missing) match {
-        case Right(result) => Right(result)
-        case Left((selfRes, selfErrs)) => other.recover(selfRes, missing) match {
-          case Right(result) => Right(result)
-          case Left((otherRes, otherErrs)) => Left((otherRes, selfErrs ++ otherErrs))
-        }
-      }
-    }
-
-    override protected def recoverFunction(fd: xt.FunDef, missing: Set[Identifier]): Recovered[xt.FunDef] =
-      recover(fd, missing)
-
-    override protected def recoverClass(cd: xt.ClassDef, missing: Set[Identifier]): Recovered[xt.ClassDef] =
-      recover(cd, missing)
-
-    override protected def recoverTypeDef(td: xt.TypeDef, missing: Set[Identifier]): Recovered[xt.TypeDef] =
-      recover(td, missing)
-  }
-}
-
-/** Do not attempt any recovery */
-object NoRecovery extends RecoveryStrategy {
-  override protected def recoverFunction(fd: xt.FunDef, missing: Set[Identifier]): Recovered[xt.FunDef] =
-    Left(fd -> missing)
-
-  override protected def recoverClass(cd: xt.ClassDef, missing: Set[Identifier]): Recovered[xt.ClassDef] =
-    Left(cd -> missing)
-
-  override protected def recoverTypeDef(td: xt.TypeDef, missing: Set[Identifier]): Recovered[xt.TypeDef] =
-    Left(td -> missing)
 }
 
 /** References to unknown class types in `extern` definitions are mapped to BigInt */

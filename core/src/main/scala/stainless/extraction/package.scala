@@ -190,12 +190,6 @@ import inox.collections.*
 
   given givenExtractionSemantics: extractionSemantics.type = extractionSemantics
 
-  def phaseSemantics(tr: ast.Trees)
-                    (pipeline: ExtractionPipeline { val s: tr.type; val t: extraction.trees.type }):
-                    inox.SemanticsProvider { val trees: tr.type } = {
-    getSemantics(tr)(syms => pipeline.extract(syms)._1)
-  }
-
   def getSemantics(tr: ast.Trees)(processSymbols: tr.Symbols => extraction.trees.Symbols):
                    inox.SemanticsProvider { val trees: tr.type } =
     new inox.SemanticsProvider {

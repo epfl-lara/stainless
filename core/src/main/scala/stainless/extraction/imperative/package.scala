@@ -198,15 +198,4 @@ package object imperative {
     if (ctx.options.findOptionOrDefault(optFullImperative)) fullImperative
     else if (ctx.options.findOptionOrDefault(optOldAliasing)) oldImperative
     else defaultImperative
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = oo.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: imperative.trees.type } = {
-    extraction.phaseSemantics(imperative.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: oo.trees.type } = {
-    oo.phaseSemantics
-  }
 }

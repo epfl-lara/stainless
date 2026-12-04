@@ -81,15 +81,4 @@ package object xlang {
     utils.NamedPipeline("PartialFunctions", PartialFunctions(trees)) `andThen`
     utils.NamedPipeline("XlangLowering", lowering)
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = innerclasses.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: xlang.trees.type } = {
-    extraction.phaseSemantics(xlang.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: innerclasses.trees.type } = {
-    innerclasses.phaseSemantics
-  }
 }

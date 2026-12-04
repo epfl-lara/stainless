@@ -23,15 +23,4 @@ package object trace {
   def extractor(using inox.Context) = {
     utils.NamedPipeline("TraceInductElimination", TraceInductElimination(trees, termination.trees))
   }
-
-  def fullExtractor(using inox.Context) = extractor `andThen` nextExtractor
-  def nextExtractor(using inox.Context) = termination.fullExtractor
-
-  def phaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: trace.trees.type } = {
-    extraction.phaseSemantics(trace.trees)(fullExtractor)
-  }
-
-  def nextPhaseSemantics(using inox.Context): inox.SemanticsProvider { val trees: termination.trees.type } = {
-    termination.phaseSemantics
-  }
 }

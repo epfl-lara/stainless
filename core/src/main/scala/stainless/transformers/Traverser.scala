@@ -3,8 +3,6 @@
 package stainless
 package transformers
 
-import inox.transformers.TraverserOp
-
 trait Traverser extends inox.transformers.Traverser {
   val trees: ast.Trees
   import trees._
@@ -38,12 +36,4 @@ trait TreeTraverser extends DefinitionTraverser with inox.transformers.TreeTrave
 
   def traverse(pat: Pattern): Unit = super.traverse(pat, ())
   override final def traverse(pat: Pattern, env: Env): Unit = traverse(pat)
-}
-
-trait TraverserWithPatternOp extends Traverser {
-  private val op = new TraverserOp[trees.Pattern, Env](traverse(_, _), super.traverse(_, _))
-
-  protected val patternOp: (trees.Pattern, Env, TraverserOp[trees.Pattern, Env]) => Unit
-
-  override def traverse(pat: trees.Pattern, env: Env): Unit = patternOp(pat, env, op)
 }
