@@ -165,26 +165,61 @@ rewriting, where each field updates becomes essentially a copy of the object wit
 the modified parameter changed.
 
 First class functions may accept mutable classes as declared
-type parameters, but they may not capture mutable objects.
+type parameters. They may read mutable objects they capture, but they may only
+mutate their own parameters (see `Aliasing`_).
 
 Aliasing
 --------
 
-With mutable data structures comes the problem of aliasing. In Stainless, we
-maintain the invariant that in any scope, there is at most one pointer to some
-mutable structure. Stainless will issue an error if you try to create an alias to
-some mutable structure in the same scope:
+With mutable data structures comes the problem of aliasing. Stainless tracks
+which variables may refer to the same mutable object. When the object is mutated
+through one of them, Stainless updates every other alias, so the mutation is
+visible through all of them:
 
 .. code-block:: scala
 
-  val a = Array(1,2,3,4)
-  val b = a //error: illegal aliasing
-  b(0) = 10
-  assert(a(0) == 10)
+  case class Box(var value: BigInt)
+  def f(): Unit = {
+    val a = Box(4)
+    val b = a
+    a.value = 5
+    assert(b.value == 5) // valid
+  }
 
-However, Stainless correctly supports aliasing mutable structures when passing it
-as a parameter to a function (assuming its scope is not shared with the call
-site, i.e. not a nested function). Essentially you can do:
+This also holds for aliases stored in fields of other objects, for ``var``\ s
+holding mutable objects, and for aliases that depend on a branch:
+
+.. code-block:: scala
+
+  def g(cond: Boolean): Unit = {
+    var a = if (cond) Box(4) else Box(9)
+    var b = a
+    a.value = 5
+    assert(b.value == 5) // valid
+  }
+
+Stainless rejects the program when it cannot tell which aliases a mutation
+affects. The most common cases are:
+
+* passing the same object twice to a function, e.g. ``g(c, c)``, either directly or
+  through two different paths of the arguments, since the callee assumes its
+  parameters are distinct;
+* a mutation that may or may not affect another live alias, depending on which
+  object the receiver denotes in a given branch or loop iteration;
+* a lambda or a local function that mutates a mutable object it captured from
+  its enclosing function, or a lambda that captures a variable that is later
+  reassigned;
+* a recursive function or a lambda that returns a mutable object reachable from
+  its parameters, or a result in which a mutable object is shared, since Stainless
+  treats their calls as opaque;
+* a loop that walks a recursive structure, e.g. ``l = l.tail``, on which the
+  aliasing analysis does not stabilize.
+
+The error message names the case. The alternative pipelines described in
+`Aliasing modes`_ accept other programs.
+
+Stainless also supports passing mutable structures as parameters to a function.
+Essentially you can do:
 
 .. code-block:: scala
 
@@ -200,6 +235,38 @@ site, i.e. not a nested function). Essentially you can do:
 
 The function ``updateA`` will have the side effect of updating its argument
 ``a`` and this will be visible at the call site.
+
+Aliasing modes
+**************
+
+The behaviour described above is the default. Two options select a different
+treatment of mutable state:
+
+* ``--old-aliasing`` uses the previous pipeline, which rejects aliasing of
+  mutable objects. At most one variable may refer to a mutable object in a
+  given scope, a ``var`` may not hold a mutable object, and a field, array
+  element or map value of mutable type may only be updated with a freshly
+  constructed object. The examples above are rejected in this mode.
+
+* ``--full-imperative`` models the heap with dynamic frames, which supports
+  arbitrary sharing, including cyclic object graphs. Classes whose instances
+  live on the heap extend ``AnyHeapRef``, and functions declare the objects
+  they read and modify with ``reads(...)`` and ``modifies(...)`` in their
+  specification:
+
+  .. code-block:: scala
+
+    case class Node(var next: Option[Node]) extends AnyHeapRef
+
+    def setNext(n: Node, m: Node): Unit = {
+      reads(Set(n))
+      modifies(Set(n))
+      n.next = Some(m)
+    }
+
+  Proofs about such objects have to reason about these frames. This mode is
+  still under development. See
+  ``frontends/benchmarks/full-imperative/valid`` for examples.
 
 Annotations for Imperative Programming
 --------------------------------------

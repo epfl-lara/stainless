@@ -295,6 +295,24 @@ Verification
   means ``--sat-precond=all``. A witness given with ``requireWitness`` replaces
   this check, see :doc:`verification`.
 
+* ``--old-aliasing``
+
+  Use the previous treatment of mutable state, which rejects aliasing of mutable
+  objects, instead of the default one, which tracks aliases and updates them after
+  each mutation. See :doc:`imperative`.
+
+* ``--full-imperative``
+
+  Model the heap with dynamic frames (``AnyHeapRef``, ``reads``, ``modifies``),
+  which supports arbitrary sharing of mutable objects. This mode is still under
+  development. See :doc:`imperative`.
+
+* ``--heap-max-changes=n``
+
+  How many times the aliasing analysis of the default mode may revise its
+  approximation at one program point before reporting that it does not
+  stabilize (default: 20).
+
 
 
 Termination
