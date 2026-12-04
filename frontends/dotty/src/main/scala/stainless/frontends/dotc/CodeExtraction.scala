@@ -610,6 +610,17 @@ class CodeExtraction(inoxCtx: inox.Context,
       case None => ct
     }
 
+  /** Does the class `sym` itself override `equals(Any)`? The `equals` that the compiler generates for case classes
+    * is synthetic, and compares the fields as Stainless does. */
+  private def overridesEquals(sym: ClassSymbol): Boolean =
+    sym.info.decls.exists { d =>
+      d.name == nme.equals_ && (d `is` Method) && !(d `is` Synthetic) &&
+        (d.info.paramInfoss match {
+          case List(List(tpe)) => tpe =:= defn.AnyType
+          case _ => false
+        })
+    }
+
   private def extractClass(td: tpd.TypeDef)(using dctx: DefContext): (xt.ClassDef, Seq[xt.FunDef], Seq[xt.TypeDef], Seq[xt.ClassDef]) = {
     val sym = td.symbol.asClass
     val id = getIdentifier(sym)
@@ -627,7 +638,9 @@ class CodeExtraction(inoxCtx: inox.Context,
       (if (sym `is` ModuleClass) Some(xt.IsObject) else None) ++
       (if (isMemberClass(sym)) Some(xt.IsMemberOf(getIdentifier(sym.owner))) else None) ++
       (if (sym `is` Trait) Some(xt.IsTrait) else None) ++
-      selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos)))
+      selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos))) ++
+      (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None) ++
+      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None)
 
     val tparams = extractTypeParams(sym.asClass.typeParams)(using DefContext())
 
@@ -1348,6 +1361,10 @@ class CodeExtraction(inoxCtx: inox.Context,
     case ExBigIntPattern(l) =>
       val lit = xt.IntegerLiteral(BigInt(l.const.stringValue))
       (xt.LiteralPattern(binder, lit), dctx)
+
+    // An `Int` literal matched against a `BigInt` compares the values on the JVM, as `==` does
+    case ExInt32Literal(i) if expectedTpe.contains(xt.IntegerType()) =>
+      (xt.LiteralPattern(binder, xt.IntegerLiteral(BigInt(i))), dctx)
 
     case ExFloatLiteral(f)   => (xt.LiteralPattern(binder, xt.Float32Literal(f)), dctx)
     case ExDoubleLiteral(f)  => (xt.LiteralPattern(binder, xt.Float64Literal(f)), dctx)
@@ -2942,6 +2959,10 @@ class CodeExtraction(inoxCtx: inox.Context,
     * An unsigned value can only be compared with a value of the same type: on the JVM, comparing it with a number
     * of another type would compare that number with the signed representation of the unsigned value. The Scala
     * compiler already rejects comparisons with numbers (`Int`, `BigInt`, ...), as these have `CanEqual` instances.
+    *
+    * Two numbers are compared after the JVM's numeric promotion. A number compared with a value of another kind
+    * (`Any`, a type parameter, `BigInt`, ...) is extracted as an equality at their least upper bound, which the
+    * `EqualityCheck` phase rejects.
     */
   private def extractEquals(tr: tpd.Tree, l: tpd.Tree, r: tpd.Tree)(using dctx: DefContext): xt.Expr =
     (extractTree(l), extractType(l), extractTree(r), extractType(r)) match {
@@ -2955,8 +2976,15 @@ class CodeExtraction(inoxCtx: inox.Context,
         if (tpeL == tpeR) xt.Equals(l2, r2)
         else outOfSubsetError(tr, "Unsigned values can only be compared with values of the same type.")
 
+      case (l2, tpeL, r2, tpeR) if isNumber(tpeL) != isNumber(tpeR) => xt.Equals(l2, r2)
+
       case _ => injectCasts(xt.Equals.apply)(l, r)
     }
+
+  private def isNumber(tpe: xt.Type): Boolean = tpe match {
+    case xt.BVType(_, _) | xt.FPType(_, _) => true
+    case _ => false
+  }
 
   /** Inject implicit widening casts according to the Java semantics (5.6.2. Binary Numeric Promotion).
    *  Also converts to floating-point versions of operators when necessary. */

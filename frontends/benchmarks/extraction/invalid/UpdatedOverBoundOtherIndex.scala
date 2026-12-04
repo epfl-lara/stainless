@@ -1,6 +1,6 @@
 import stainless.lang._
 
-object UpdatedOverBoundOtherIndexWrong {
+object UpdatedOverBoundOtherIndex {
   case class Box(var value: BigInt)
 
   def f: Unit = {

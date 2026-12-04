@@ -1,6 +1,6 @@
 import stainless.lang._
 
-object UpdatedWhileBoundDefaultWrong {
+object UpdatedWhileBoundDefault {
   case class Box(var value: BigInt)
 
   def f(k: BigInt): Unit = {

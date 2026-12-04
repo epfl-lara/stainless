@@ -9,9 +9,19 @@ ThisBuild / git.useGitDescribe := true
 
 // SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
 ThisBuild / semanticdbEnabled := true
-// Fetches the Scalafix CLI, which `scalafix` only downloads when it first runs, so that the CI can
-// cache it with the other dependencies
-addCommandAlias("scalafixFetch", "stainless-core/scalafix --help")
+// Fetches what `scalafix --check` would otherwise download when it runs, so that the CI can cache it
+// with the other dependencies: the Scalafix CLI, and the Scala 2.13 library that Scalafix compiles
+// the rules of .scalafix.conf against. It replaces Inox's alias of the same name.
+addCommandAlias("scalafixFetch", "; stainless-core/scalafix --help ; scalafixFetchRuleLibrary")
+lazy val scalafixFetchRuleLibrary =
+  taskKey[Unit]("Fetches the Scala library that Scalafix compiles the rules of .scalafix.conf against")
+// Scalafix fetches it with coursier, from its default repositories, only when it compiles the `file:`
+// rules (see IsolatedScala213Compiler in Scalafix): this is the same fetch, into the same cache
+scalafixFetchRuleLibrary := {
+  coursierapi.Fetch.create()
+    .addDependencies(coursierapi.Dependency.of("org.scala-lang", "scala-library", _root_.scalafix.sbt.BuildInfo.scala213))
+    .fetch()
+}
 useJGitOnlyForReads
 
 // Keep the seven-character descriptions used by the packaging scripts instead of
@@ -362,6 +372,26 @@ lazy val `stainless-dotty` = (project in file("frontends/dotty"))
   .dependsOn(`stainless-library`)
   .dependsOn(inox % "test->test;it->test,it")
   .configs(IntegrationTest)
+
+/** The semantics of Stainless's trees, in `proofs`: `semantics.md` extends Inox's
+ *  (`inox/proofs/semantics.md`), and `sbt stainless-proofs/run` generates its Scala evaluator. Its
+ *  tests check the extraction against it. It is a build-time tool, so it is not published.
+ */
+lazy val `stainless-proofs` = (project in file("proofs"))
+  .disablePlugins(AssemblyPlugin)
+  .settings(commonSettings, noPublishSettings)
+  .settings(
+    // As in stainless-dotty, whose test utilities it uses.
+    scalacOptions += "-language:experimental.qualifiedTypes",
+    // Paths are relative to `proofs`. The evaluators recurse deeply.
+    fork := true,
+    Test / javaOptions ++= Seq("-Xss256M", "-Xms1024M"),
+    // `-Dsemantics-files=a.scala,b.scala` and `-Dsemantics-inputs=N` set what the tests run on
+    Test / javaOptions ++= sys.props.toSeq.collect { case (k, v) if k.startsWith("semantics-") => s"-D$k=$v" },
+    Compile / run / mainClass := Some("stainless.semantics.Codegen"),
+  )
+  .dependsOn(`stainless-dotty` % "compile->compile;test->test")
+  .dependsOn(ProjectRef(file("./inox"), "proofs"))
 
 lazy val `stainless-dotty-plugin` = (project in file("frontends") / "stainless-dotty-plugin")
   .settings(artifactSettings, publishMavenSettings, assemblySettings)

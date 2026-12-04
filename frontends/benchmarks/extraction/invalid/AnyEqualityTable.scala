@@ -1,14 +1,10 @@
-// WRONG RESULTS: every assertion below is proved valid by Stainless, but the ones marked "JVM: ..." fail at
-// runtime. Stainless's `==` on `Any` (and on classes) disagrees with the JVM's: see
-// https://github.com/epfl-lara/stainless/issues/1821 and https://github.com/epfl-lara/stainless/issues/1483.
-// Each assertion states the value that Stainless proves. Once these are fixed, this file should move out of
-// false-valid.
+// The table of https://github.com/epfl-lara/stainless/issues/1821 (see also #1483), formerly a false-valid
+// benchmark: Stainless proved each assertion, which states the value that it gave to the equality, but the
+// ones marked "JVM: ..." fail at runtime. Each equality is now rejected.
 import stainless.annotation.*
 import stainless.lang.*
 
 object AnyEq:
-  // Each assertion states the value of the "Stainless" column of the table
-
   def byteInt(): Unit =
     val a: Any = (5: Byte)
     val b: Any = 5
@@ -57,7 +53,8 @@ object AnyEq:
 
   def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false) // JVM: true
 
-  // Agreeing cases: Stainless and the JVM give the same results
+  // Cases on which Stainless and the JVM agree, rejected all the same as they compare values of type `Any` (the
+  // agreeing case that compares no `Any`, upcast, is verification/valid/AnyEqualityUpcast.scala)
   sealed abstract class D1
   case class C1(x: Int) extends D1
   case class E1(x: Int) extends D1
@@ -71,6 +68,3 @@ object AnyEq:
     val a: Any = C1(1)
     val b: Any = E1(1)
     assert((a == b) == false)
-
-  def upcast(): Unit =
-    assert(((C1(1): D1) == (C1(1): C1)) == true)

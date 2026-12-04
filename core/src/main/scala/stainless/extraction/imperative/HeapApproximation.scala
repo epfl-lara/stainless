@@ -6,6 +6,8 @@ package imperative
 
 import inox.collections.*
 
+import scala.annotation.tailrec
+import scala.collection.immutable.SortedSet
 
 trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   val s: Trees
@@ -22,8 +24,21 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Consistent with `equals`: the expression is hashed by identity. */
     override def hashCode: Int = 31 * System.identityHashCode(expr) + registry.hashCode
 
+    /** The loop iterations and calls this site comes from, the closest first. */
+    def contexts: List[ExpressionID] =
+      registry.context.toList.flatMap(context => context :: context.contexts)
+
+    /** Whether this site, as a context, moves a site one iteration of a loop back rather than into a call. */
+    def isIteration: Boolean = expr.isInstanceOf[While]
+
+    /** The start of the expression and its position, as a user reads them. */
+    def asString: String = expr.getPos match {
+      case inox.utils.NoPosition => s"`${expr.asShortString(40)}`"
+      case position => s"`${expr.asShortString(40)}` at ${position.line}:${position.col}"
+    }
+
     /** Short form for debugging: the start of the expression, its position and its call context. */
-    override def toString: String = s"<${expr.toString.linesIterator.next().take(30)}@${expr.getPos.line}:${expr.getPos.col}${registry.context.fold("")(callsite => s" in $callsite")}>"
+    override def toString: String = s"<${expr.toString.linesIterator.next().take(10)}${registry.context.fold("")(callsite => s" in $callsite")}@${expr.getPos.line}:${expr.getPos.col}>"
   }
 
   object ExpressionID {
@@ -44,6 +59,17 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       id.registry.context
         .fold(this)(context => withContext(relocate(context)))
         .resolve(id.expr)
+
+    /** The id that `relocate` moved to `id`, when `id` is under this registry. */
+    def unrelocate(id: ExpressionID): Option[ExpressionID] = {
+      if (id.registry == this) {
+        return Some(ExpressionRegistry.root.resolve(id.expr))
+      }
+
+      id.registry.context
+        .flatMap(unrelocate)
+        .map(context => ExpressionRegistry(context).resolve(id.expr))
+    }
   }
 
   object ExpressionRegistry {
@@ -56,11 +82,30 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
   /** A node of the heap: a variable, a value, one of its slots, an element set or a location. */
   sealed abstract class HeapObject {
-    /** Replaces the objects matched by `substitution`; a slot or an element set follows its owner when the owner is replaced. */
+    /** Whether this object is an opaque location. */
+    def isOpaque: Boolean = this.isInstanceOf[HeapOpaqueLocation]
+
+    /** Whether this object is a location, where an object is held. */
+    def isLocation: Boolean = this.isInstanceOf[HeapLocation]
+
+    /** Whether this object is a value. */
+    def isValue: Boolean = this.isInstanceOf[HeapValue]
+
+    /** This object as a user reads it. */
+    def asString: String
+
+    /** Replaces the objects matched by `substitution`; a slot, an element set or the original of a slot follows its owner when the
+     * owner is replaced.
+     */
     def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapObject = {
       def owner(value: HeapValue): HeapValue = value.substitute(substitution) match {
         case substituted: HeapValue => substituted
         case other => throw new IllegalArgumentException(s"Substitution maps owner $value of $this to non-value $other")
+      }
+
+      def slot(slot: HeapSlot): HeapSlot = slot.substitute(substitution) match {
+        case substituted: HeapSlot => substituted
+        case other => throw new IllegalArgumentException(s"Substitution maps slot $slot of $this to non-slot $other")
       }
 
       if (substitution.isDefinedAt(this)) {
@@ -68,77 +113,105 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       }
 
       this match {
-        case slot: HeapSlot => HeapSlot(owner(slot.owner), slot.accessor)
-        case HeapOriginal(slot) => slot.substitute(substitution) match {
-          case substituted: HeapSlot => HeapOriginal(substituted)
-          case other => throw new IllegalArgumentException(s"Substitution maps slot $slot of $this to non-slot $other")
-        }
-        case elements: HeapElements => owner(elements.owner) match {
-          case collection: HeapCollection => collection.elements
-          case other => throw new IllegalArgumentException(s"Substitution maps owner ${elements.owner} of $this to non-collection $other")
-        }
+        case HeapInstanceField(instance, accessor) => HeapInstanceField(owner(instance), accessor)
+        case HeapTupleField(tuple, accessor) => HeapTupleField(owner(tuple), accessor)
+        case HeapElement(collection, accessor) => HeapElement(owner(collection), accessor)
+        case HeapElements(collection) => owner(collection).elements
+        case original @ HeapOriginalValue(originalSlot) => HeapOriginalValue(slot(originalSlot))(original.site)
+        case HeapOriginalLocation(original) => HeapOriginalLocation(slot(original))
         case other => other
       }
     }
 
-    /** Moves this object under `registry`; only locations, immutable values and values have a site to move. */
+    /** Moves this object under `registry`; only the locations of expressions and the values they created have a site to move. */
     def relocate(registry: ExpressionRegistry): HeapObject = this match {
-      case HeapLocation(site) => HeapLocation(registry.relocate(site))
-      case HeapImmutable(site) => HeapImmutable(registry.relocate(site))
+      case HeapValueLocation(site) => HeapValueLocation(registry.relocate(site))
+      case HeapInstance(site, tpe) => HeapInstance(registry.relocate(site), tpe)
+      case HeapTuple(site, tpe) => HeapTuple(registry.relocate(site), tpe)
+      case HeapCollection(site, tpe) => HeapCollection(registry.relocate(site), tpe)
+
       case other => throw new IllegalArgumentException(s"$other is not a site")
     }
   }
 
+  /** A variable or a slot: what holds an object. */
+  sealed trait HeapHolder extends HeapObject {
+    /** Replaces the objects matched by `substitution`, which maps a holder to a holder. */
+    override def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapHolder = super.substitute(substitution) match {
+      case holder: HeapHolder => holder
+
+      case other => throw new IllegalArgumentException(s"Substitution maps holder $this to non-holder $other")
+    }
+  }
+
   /** A program variable. */
-  case class HeapVariable(identifier: Identifier) extends HeapObject
+  case class HeapVariable(identifier: Identifier) extends HeapHolder {
+    def asString: String = s"`${identifier.name}`"
+  }
 
-  /** An object of the program, identified by the expression that produced it. */
+  /** An object of the program: one an expression produced, or what a slot held before anything assigned it. */
   sealed abstract class HeapValue extends HeapObject {
-    /** The expression that produced this value. */
-    def site: ExpressionID
+    /** The elements of this value when it is a collection, a node that collections sharing their elements point to. */
+    def elements: HeapElements = HeapElements(this)
 
-    /** The same kind of value, produced by another expression. */
-    def withSite(site: ExpressionID): HeapValue = this match {
-      case _: HeapInstance => HeapInstance(site)
-      case _: HeapTuple => HeapTuple(site)
-      case _: HeapCollection => HeapCollection(site)
+    private def className(tpe: Type): String = tpe match {
+      case ct: ClassType => ct.id.name
+      case _: ArrayType => "Array"
+      case _: MutableMapType => "MutableMap"
+      case tuple: TupleType => s"Tuple${tuple.bases.size}"
+      case other => other.toString
     }
 
-    /** The same value, seen as produced within the call context of `registry`. */
-    override def relocate(registry: ExpressionRegistry): HeapValue =
-      withSite(registry.relocate(site))
+    private def asBuiltString(site: ExpressionID, tpe: Type): String = {
+      val contexts = site.contexts
+      val calls = contexts.filterNot(_.isIteration).map(call => s", in the call ${call.asString}")
+      val iterations = contexts.count(_.isIteration)
+      val back = if (iterations == 0) "" else s", $iterations loop iteration${if (iterations == 1) "" else "s"} back"
 
-    /** Whether this value is the original content of a parameter or a slot, rather than an object created by the code. */
-    def isOriginal: Boolean = site.expr match {
-      case _: ClassSelector | _: TupleSelect | _: ArraySelect | _: MutableMapApply | _: Variable => true
-      case _ => false
+      site.expr match {
+        case Variable(identifier, _, _) if contexts.isEmpty => s"the ${className(tpe)} passed as `${identifier.name}`"
+        case _ => s"the ${className(tpe)} built by ${site.asString}${calls.mkString}$back"
+      }
     }
 
-    /** Whether this value has a slot reached through `accessor`. */
-    def hasSlot(accessor: HeapAccessor)(using Symbols): Boolean
+    /** This value as a user reads it: a parameter by its name, a value an expression built by that expression and the calls and
+     * loop iterations it comes from, an original by the slot that held it.
+     */
+    def asString: String = this match {
+      case HeapInstance(site, tpe) => asBuiltString(site, tpe)
+      case HeapTuple(site, tpe) => asBuiltString(site, tpe)
+      case HeapCollection(site, tpe) => asBuiltString(site, tpe)
+      case HeapOriginalValue(slot) => s"what ${slot.asSelectionString} held initially"
+    }
+
+    /** The type of this value as far as the heap knows: a common supertype when it stands for values of different types, the type
+     * its slot declares for the original of a slot.
+     */
+    def resolveType(using Symbols): Type = this match {
+      case HeapInstance(_, tpe) => tpe
+      case HeapTuple(_, tpe) => tpe
+      case HeapCollection(_, tpe) => tpe
+      case HeapOriginalValue(slot) => slot.tpe
+    }
+
+    /** Whether this value may be of type `target`, as far as its type tells: unless both are classes, neither deriving from the other. */
+    def canBe(target: Type)(using Symbols): Boolean = (resolveType.getType, target.getType) match {
+      case (own: ClassType, other: ClassType) => own.id == other.id || own.tcd.ancestors.exists(_.id == other.id) || other.tcd.ancestors.exists(_.id == own.id)
+      case _ => true
+    }
   }
 
   object HeapValue {
     /** The value produced at `site`, of the kind given by its type. */
     def apply(site: ExpressionID, tpe: Type)(using Symbols): HeapValue = tpe.getType match {
-      case _: TupleType => HeapTuple(site)
-      case _: ArrayType | _: MutableMapType => HeapCollection(site)
-      case _ => HeapInstance(site)
-    }
-  }
-
-  object HeapSlot {
-    /** The slot of `owner` reached through `accessor`, whose kinds match by construction. */
-    def apply(owner: HeapValue, accessor: HeapAccessor): HeapSlot = (owner, accessor) match {
-      case (instance: HeapInstance, accessor: FieldAccessor) => instance.resolveSlot(accessor)
-      case (tuple: HeapTuple, accessor: TupleAccessor) => tuple.resolveSlot(accessor)
-      case (collection: HeapCollection, accessor: ElementAccessor) => collection.resolveSlot(accessor)
-      case _ => throw new IllegalArgumentException(s"$accessor is not a component of $owner")
+      case _: TupleType => HeapTuple(site, tpe)
+      case _: ArrayType | _: MutableMapType => HeapCollection(site, tpe)
+      case _ => HeapInstance(site, tpe)
     }
   }
 
   /** A place inside a value that holds a reference: a field, a tuple component or a collection element. */
-  sealed abstract class HeapSlot extends HeapObject {
+  sealed abstract class HeapSlot extends HeapHolder {
     /** The value this slot belongs to. */
     def owner: HeapValue
 
@@ -147,73 +220,144 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** The object this slot is registered under: its owner, or the element set for a collection element. */
     def parent: HeapObject
-  }
 
-  /** An instance of a class. */
-  case class HeapInstance(site: ExpressionID) extends HeapValue {
-    /** The slot of the field `accessor`. */
-    def resolveSlot(accessor: FieldAccessor): HeapInstanceField = HeapInstanceField(this, accessor)
+    /** The type of what this slot may hold, as declared by the type of its owner; untyped when the owner's type does not tell. */
+    def tpe(using Symbols): Type
 
-    /** Whether `accessor` is a field that the class of this instance, or one of its subclasses, declares. */
-    def hasSlot(accessor: HeapAccessor)(using symbols: Symbols): Boolean = (accessor, site.expr.getType.getType) match {
-      case (FieldAccessor(field), ct: ClassType) => (ct.tcd +: ct.tcd.descendants).exists(_.fields.exists(_.id == field))
-      case _ => false
+    /** What this slot is in its owner: a field, a component or an element. */
+    def kind: String = this match {
+      case _: HeapInstanceField => "field"
+      case _: HeapTupleField => "component"
+      case _: HeapElement => "element"
+    }
+
+    /** The name of this slot in its owner: the field name, the component number, or the index or key. */
+    def label: String = this match {
+      case HeapInstanceField(_, FieldAccessor(identifier)) => identifier.name
+      case HeapTupleField(_, TupleAccessor(index)) => s"_$index"
+      case HeapElement(_, ElementAccessor(index)) => index.asShortString(20)
+    }
+
+    def asString: String = s"the $kind `$label` of ${owner.asString}"
+
+    /** This slot as a selection from the first owner that is not an original, followed by that owner. */
+    def asSelectionString: String = {
+      def selection(slot: HeapSlot): (String, HeapValue) = slot.owner match {
+        case HeapOriginalValue(inner) =>
+          val (path, base) = selection(inner)
+          (slot.accessor.asString(path), base)
+
+        case owner =>
+          (slot.accessor.asString(""), owner)
+      }
+
+      val (path, base) = selection(this)
+
+      s"`${path.stripPrefix(".")}` of ${base.asString}"
     }
   }
 
-  /** A tuple. */
-  case class HeapTuple(site: ExpressionID) extends HeapValue {
-    /** The slot of the component `accessor`. */
-    def resolveSlot(accessor: TupleAccessor): HeapTupleField = HeapTupleField(this, accessor)
+  object HeapSlot {
+    /** The slot of `owner` reached through `accessor`, whose kinds match by construction; an original has any kind. */
+    def apply(owner: HeapValue, accessor: HeapAccessor): HeapSlot = (owner, accessor) match {
+      case (_: HeapInstance | _: HeapOriginalValue, accessor: FieldAccessor) => HeapInstanceField(owner, accessor)
+      case (_: HeapTuple | _: HeapOriginalValue, accessor: TupleAccessor) => HeapTupleField(owner, accessor)
+      case (_: HeapCollection | _: HeapOriginalValue, accessor: ElementAccessor) => HeapElement(owner, accessor)
 
-    /** Whether `accessor` is a tuple component. */
-    def hasSlot(accessor: HeapAccessor)(using Symbols): Boolean = accessor.isInstanceOf[TupleAccessor]
+      case _ => throw new IllegalArgumentException(s"$accessor is not a component of $owner")
+    }
   }
+
+  /** An instance of a class. */
+  case class HeapInstance(site: ExpressionID, tpe: Type) extends HeapValue
+
+  /** A tuple. */
+  case class HeapTuple(site: ExpressionID, tpe: Type) extends HeapValue
 
   /** An array or a mutable map. */
-  case class HeapCollection(site: ExpressionID) extends HeapValue {
-    /** The elements of this collection, a node that collections sharing their elements point to. */
-    def elements: HeapElements = HeapElements(this)
+  case class HeapCollection(site: ExpressionID, tpe: Type) extends HeapValue
 
-    /** The slot of the element at the index of `accessor`. */
-    def resolveSlot(accessor: ElementAccessor): HeapElement = HeapElement(this, accessor)
-
-    /** Whether `accessor` is an element. */
-    def hasSlot(accessor: HeapAccessor)(using Symbols): Boolean = accessor.isInstanceOf[ElementAccessor]
-  }
+  /** What `slot` held before anything assigned it: an instance, a tuple or a collection, as the type of the slot tells. A slot has a
+   * single original, equal whatever its `site`: where it was first seen, the read of the slot or the join where the slot was
+   * assigned on some paths only, which only keys its folding in loops.
+   */
+  case class HeapOriginalValue(slot: HeapSlot)(val site: ExpressionID) extends HeapValue
 
   /** A field of an instance. */
-  case class HeapInstanceField(owner: HeapInstance, accessor: FieldAccessor) extends HeapSlot {
+  case class HeapInstanceField(owner: HeapValue, accessor: FieldAccessor) extends HeapSlot {
     def parent: HeapObject = owner
+
+    /** The type of the field in the class of the owner, or in one of its descendants when the owner's type is a supertype. */
+    def tpe(using Symbols): Type = owner.resolveType.getType match {
+      case ct: ClassType =>
+        ct.getField(accessor.identifier)
+          .orElse(ct.tcd.descendants.view.flatMap(_.fields.find(_.id == accessor.identifier)).headOption)
+          .fold(Untyped: Type)(_.tpe)
+      case _ => Untyped
+    }
   }
 
   /** A component of a tuple. */
-  case class HeapTupleField(owner: HeapTuple, accessor: TupleAccessor) extends HeapSlot {
+  case class HeapTupleField(owner: HeapValue, accessor: TupleAccessor) extends HeapSlot {
     def parent: HeapObject = owner
+
+    def tpe(using Symbols): Type = owner.resolveType.getType match {
+      case TupleType(bases) if bases.isDefinedAt(accessor.index - 1) => bases(accessor.index - 1)
+      case _ => Untyped
+    }
   }
 
   /** The elements of a collection, kept apart so that several collections can share them. */
-  case class HeapElements(owner: HeapCollection) extends HeapObject
+  case class HeapElements(owner: HeapValue) extends HeapObject {
+    def asString: String = s"the elements of ${owner.asString}"
+  }
 
   /** The element of a collection at a given index or key. */
-  case class HeapElement(owner: HeapCollection, accessor: ElementAccessor) extends HeapSlot {
+  case class HeapElement(owner: HeapValue, accessor: ElementAccessor) extends HeapSlot {
     def parent: HeapObject = owner.elements
+
+    def tpe(using Symbols): Type = owner.resolveType.getType match {
+      case ArrayType(base) => base
+      case MutableMapType(_, to) => to
+      case _ => Untyped
+    }
 
     /** The index or key of this element. */
     def index: Expr = accessor.index
 
     /** Whether the index of this element mentions one of `identifiers`. */
-    def indexDependsOn(identifiers: Set[Identifier]): Boolean = exprOps.variablesOf(index).exists(variable => identifiers(variable.id))
+    def hasDependencyOn(identifiers: Set[Identifier]): Boolean = exprOps.variablesOf(index).exists(variable => identifiers(variable.id))
+  }
+
+  /** Where an object is held: it stands for exactly one object, possibly unknown among what it points to, except an opaque location.
+   *
+   * The variables and slots pointing to the same location hold the same object.
+   */
+  sealed trait HeapLocation extends HeapObject {
+    /** Replaces the objects matched by `substitution`, which maps a location to a location. */
+    override def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapLocation = super.substitute(substitution) match {
+      case location: HeapLocation => location
+
+      case other => throw new IllegalArgumentException(s"Substitution maps location $this to non-location $other")
+    }
   }
 
   /** Where the result of an expression is stored. */
-  case class HeapLocation(site: ExpressionID) extends HeapObject
+  case class HeapValueLocation(site: ExpressionID) extends HeapLocation {
+    def asString: String = s"the result of ${site.asString}"
+  }
 
-  /** An immutable value written into a slot at `site`: not an object, but distinct for each write. */
-  case class HeapImmutable(site: ExpressionID) extends HeapObject
+  /** Where `slot` holds its original, which the slot points to by default. It holds nothing until registered with the original. */
+  case class HeapOriginalLocation(slot: HeapSlot) extends HeapLocation {
+    def asString: String = s"what ${slot.asSelectionString} held initially"
+  }
 
-  /** What a slot held before the code under analysis; once read, it points to the value that names it. */
-  case class HeapOriginal(slot: HeapSlot) extends HeapObject
+  /** The objects that earlier iterations of a loop created at a site, or the originals a loop walked through, first seen at a site,
+   * which the analysis no longer tells apart, or any object reachable from them.
+   */
+  case class HeapOpaqueLocation(site: ExpressionID) extends HeapLocation {
+    def asString: String = s"the objects met at ${site.asString} in several iterations of a loop, which the analysis no longer tells apart"
+  }
 
   /** An object registered in the heap, with the scope it was declared in. */
   case class HeapScopedObject(scope: Int, value: HeapObject)
@@ -223,20 +367,14 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Points to the targets of both references. */
     def union(other: HeapReference): HeapReference
 
-    /** Replaces the targets matched by `substitution`. */
-    def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapReference =
-      flatMap(target => ExactHeapReference(target.substitute(substitution)))
+    /** Replaces each target by the one `f` gives for it, keeping the conditions. */
+    def map(f: HeapObject => HeapObject): HeapReference =
+      flatMap(target => ExactHeapReference(f(target)))
 
     /** Replaces each target by the reference `f` gives for it, keeping the conditions. */
     def flatMap(f: HeapObject => HeapReference): HeapReference = this match {
       case ConditionalHeapReference(condition, thenn, elze) => HeapReference.conditional(condition, thenn.flatMap(f), elze.flatMap(f))
       case other => HeapReference.union(other.toSet.map(f))
-    }
-
-    /** Replaces the not-yet-read original by `original`. */
-    def withOriginal(original: HeapObject): HeapReference = flatMap {
-      case _: HeapOriginal => ExactHeapReference(original)
-      case target => ExactHeapReference(target)
     }
 
     /** Forgets the conditions that mention one of `identifiers`, keeping the targets of both branches. */
@@ -272,6 +410,17 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case other =>
         HeapTargetSet.from(other.toSet.collect { case value: HeapValue => HeapTarget(OrderedSet(HeapTargetCondition.always), value) })
     }
+
+    /** Whether this reference, dereferenced beforehand, may point to several values under one of its conditions. */
+    def isAmbiguous: Boolean = this match {
+      case NoHeapReference => false
+      case ExactHeapReference(_: HeapValue) => false
+      case ConditionalHeapReference(_, thenn, elze) => thenn.isAmbiguous || elze.isAmbiguous
+      case _ => true
+    }
+
+    /** Whether this reference may designate an opaque location. */
+    def isOpaque: Boolean = toSet.exists(_.isOpaque)
   }
 
   object HeapReference {
@@ -352,62 +501,69 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     def toSet: Set[HeapObject] = thenn.toSet ++ elze.toSet
   }
 
-  /** The references of all objects, with the reverse index from each target to the objects pointing to it. */
+  /** The references of all objects, with the reverse index from each target to the objects pointing to it.
+   *
+   * An object that was never assigned, or was assigned its default, points to its original location for a slot, and to nothing
+   * otherwise.
+   * Variables and slots point only to locations.
+   */
   case class HeapReferences private (
-    references: Map[HeapObject, HeapReference],
-    parents: Map[HeapObject, Set[HeapObject]]
+    private val references: Map[HeapObject, HeapReference],
+    private val parents: Map[HeapObject, Set[HeapObject]]
   ) {
-    /** What `source` points to; a slot that was never assigned points to its original. */
-    def apply(source: HeapObject): HeapReference = references.getOrElse(source, default(source))
+    /** What `source` points to; a slot that was never assigned points to its original location. */
+    def apply(source: HeapObject): HeapReference =
+      get(source).getOrElse(default(source))
 
     /** What `source` was explicitly assigned, if anything. */
-    def get(source: HeapObject): Option[HeapReference] = references.get(source)
+    def get(source: HeapObject): Option[HeapReference] =
+      references.get(source)
+
+    /** The objects explicitly assigned something. */
+    def sources: Set[HeapObject] = references.keySet
 
     /** The objects pointing directly to `target`. */
     def parentsOf(target: HeapObject): Set[HeapObject] = parents.getOrElse(target, OrderedSet.empty)
 
-    /** The variables and slots that point to `target`, through any locations or read originals in between; a read original is also held by its own slot. */
-    def holdersOf(target: HeapObject): Set[HeapObject] = {
-      def holdersFrom(node: HeapObject, visited: Set[HeapObject]): Set[HeapObject] =
-        parentsOf(node).flatMap {
-          case location: HeapLocation if visited(location) => OrderedSet.empty
-          case location: HeapLocation => holdersFrom(location, visited + location)
-          case original: HeapOriginal if visited(original) => OrderedSet.empty
-          case original: HeapOriginal => holdersFrom(original, visited + original) + original.slot
-          case holder => OrderedSet(holder)
-        }
-
-      holdersFrom(target, OrderedSet.empty)
+    /** The objects pointing directly to `target`, and its slot for an original location while the slot points to it by default. */
+    def sourcesOf(target: HeapObject): Set[HeapObject] = target match {
+      case HeapOriginalLocation(slot) if get(slot).isEmpty => parentsOf(target) + slot
+      case _ => parentsOf(target)
     }
 
-    /** Makes `source` point to `reference`, keeping the reverse index in sync. */
+    /** Makes `source` point to `reference`; a variable or a slot can only point to locations. */
     def updated(source: HeapObject, reference: HeapReference): HeapReferences = {
-      val withoutPrevious = apply(source)
-        .toSet
-        .foldLeft(parents) { (parents, target) =>
-          parents.updatedWith(target)(_.map(_ - source).filter(_.nonEmpty))
-        }
+      val targets = reference.toSet
 
-      val withCurrent = reference
-        .toSet
-        .foldLeft(withoutPrevious) { (parents, target) =>
-          parents.updatedWith(target)(sources => Some(sources.getOrElse(OrderedSet.empty) + source))
-        }
+      if (source.isInstanceOf[HeapHolder] && !targets.forall(_.isLocation)) {
+        throw new IllegalArgumentException(s"$source can only point to locations")
+      }
 
-      val newReferences =
-        if (reference == default(source)) references - source
-        else references + (source -> reference)
+      val previous = get(source).fold(OrderedSet.empty[HeapObject])(_.toSet)
 
-      HeapReferences(newReferences, withCurrent)
+      if (reference == default(source)) {
+        return HeapReferences(references - source, reindexed(source, previous, OrderedSet.empty))
+      }
+
+      HeapReferences(references + (source -> reference), reindexed(source, previous, targets))
     }
 
-    /** What `source` points to when it was never assigned: its original for a slot, nothing otherwise. */
+    private def reindexed(source: HeapObject, previous: Set[HeapObject], targets: Set[HeapObject]): Map[HeapObject, Set[HeapObject]] = {
+      val withoutPrevious = previous.foldLeft(parents) { (parents, target) =>
+        parents.updatedWith(target)(_.map(_ - source).filter(_.nonEmpty))
+      }
+
+      targets.foldLeft(withoutPrevious) { (parents, target) =>
+        parents.updatedWith(target)(sources => Some(sources.getOrElse(OrderedSet.empty) + source))
+      }
+    }
+
     private def default(source: HeapObject): HeapReference = source match {
-      case slot: HeapSlot => ExactHeapReference(HeapOriginal(slot))
+      case slot: HeapSlot => ExactHeapReference(HeapOriginalLocation(slot))
       case _ => NoHeapReference
     }
 
-    /** The objects `source` ends up at, following references until a value or an object pointing to nothing. */
+    /** The objects `source` ends up at, following references until a value, an opaque location or an object pointing to nothing. */
     def resolve(source: HeapObject): Set[HeapObject] = {
       def resolveFrom(source: HeapObject, visited: Set[HeapObject]): Set[HeapObject] = {
         if (visited(source)) {
@@ -416,7 +572,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
         val targets = apply(source).toSet
 
-        if (source.isInstanceOf[HeapValue] || targets.isEmpty) {
+        if (source.isValue || source.isOpaque || targets.isEmpty) {
           return OrderedSet(source)
         }
 
@@ -428,14 +584,15 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** Points each object to the targets it has in either map. */
     def union(other: HeapReferences): HeapReferences =
-      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
-        result.updated(source, apply(source).union(other(source)))
-      }
+      combine(other)(_.union(_))
 
     /** Points each object to what it has in this map when `condition` holds, and in `elze` otherwise. */
     def conditional(condition: Expr, elze: HeapReferences): HeapReferences =
-      (references.keySet ++ elze.references.keySet).foldLeft(this) { (result, source) =>
-        result.updated(source, HeapReference.conditional(condition, apply(source), elze(source)))
+      combine(elze)(HeapReference.conditional(condition, _, _))
+
+    private def combine(other: HeapReferences)(f: (HeapReference, HeapReference) => HeapReference): HeapReferences =
+      (references.keySet ++ other.references.keySet).foldLeft(this) { (result, source) =>
+        result.updated(source, f(apply(source), other(source)))
       }
 
     /** Rewrites every reference with `f`. */
@@ -444,12 +601,24 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         result.updated(source, f(reference))
       }
 
-    /** Drops the references of the objects in `pruned`. */
-    def prune(pruned: Set[HeapObject]): HeapReferences =
-      references.foldLeft(HeapReferences.empty) {
-        case (result, (source, _)) if pruned(source) => result
-        case (result, (source, reference)) => result.updated(source, reference)
+    /** Replaces objects as given by `substitution`, joining the references of the objects that become equal. */
+    def substitute(substitution: PartialFunction[HeapObject, HeapObject]): HeapReferences =
+      references.foldLeft(HeapReferences.empty) { case (result, (source, reference)) =>
+        val key = source.substitute(substitution)
+        val substituted = reference.map(_.substitute(substitution))
+
+        result.updated(key, result.get(key).fold(substituted)(_.union(substituted)))
       }
+
+    /** Drops the references of the objects in `pruned`, and the references to them. */
+    def prune(pruned: Set[HeapObject]): HeapReferences = {
+      val withoutSources = pruned.foldLeft(this)((result, source) => result.updated(source, default(source)))
+      val holders = pruned.flatMap(withoutSources.parentsOf) -- pruned
+
+      holders.foldLeft(withoutSources) { (result, holder) =>
+        result.updated(holder, result(holder).flatMap(target => if (pruned(target)) NoHeapReference else ExactHeapReference(target)))
+      }
+    }
   }
 
   object HeapReferences {
@@ -462,6 +631,10 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Whether both conjunctions require some condition to have opposite values, so that they never hold together. */
     def isDisjoint(other: HeapTargetCondition): Boolean =
       choices.exists { case (condition, holds) => other.choices.contains(condition -> !holds) }
+
+    /** Whether this conjunction implies `other`: it requires all the choices `other` does. */
+    def implies(other: HeapTargetCondition): Boolean =
+      other.choices.forall(choices.contains)
 
     /** Both conjunctions at once. */
     def and(other: HeapTargetCondition): HeapTargetCondition =
@@ -565,7 +738,14 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   }
 
   /** One step from a value to one of its slots. */
-  sealed abstract class HeapAccessor
+  sealed abstract class HeapAccessor {
+    /** The selection of this step from `path`, as written in the source. */
+    def asString(path: String): String = this match {
+      case FieldAccessor(identifier) => s"$path.${identifier.name}"
+      case TupleAccessor(index) => s"$path._$index"
+      case ElementAccessor(index) => s"$path(${index.asShortString(20)})"
+    }
+  }
 
   /** A class field. */
   case class FieldAccessor(identifier: Identifier) extends HeapAccessor
@@ -577,6 +757,10 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
   case class ElementAccessor(index: Expr) extends HeapAccessor
 
   object HeapAccessor {
+    /** The selection of `accessors` from `root`, as written in the source. */
+    def asString(root: Identifier, accessors: Seq[HeapAccessor]): String =
+      s"`${accessors.foldLeft(root.name)((path, accessor) => accessor.asString(path))}`"
+
     /** Splits a selection such as `a.f(i)._1` into its base and the steps leading from it, skipping casts and annotations. */
     def fromExpression(e: Expr): (Expr, Seq[HeapAccessor]) = e match {
       case ClassSelector(owner, field) => appended(owner, FieldAccessor(field))
@@ -595,7 +779,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case (owner, ElementAccessor(index)) => owner.getType.getType match {
         case _: ArrayType => ArraySelect(owner, index).copiedFrom(owner)
         case _: MutableMapType => MutableMapApply(owner, index).copiedFrom(owner)
-        case _ => throw AliasingRewriteException.unrebuildableValue(owner)
+        case _ => throw UnrebuildableValueException(owner)
       }
     }
 
@@ -606,13 +790,13 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
     /** Casts `receiver` to the class that declares `field`, and returns that class type. */
     def narrow(receiver: Expr, field: Identifier)(using symbols: Symbols): (Expr, ClassType) = receiver.getType.getType match {
       case receiverType: ClassType =>
-        val fieldClass = symbols.classForField(receiverType, field).getOrElse(throw AliasingRewriteException.unknownFieldOwner(receiver))
+        val fieldClass = symbols.classForField(receiverType, field).getOrElse(throw UnknownFieldOwnerException(receiver))
         val fieldClassType = fieldClass.toType
 
         (castTo(receiver, fieldClassType), fieldClassType)
 
       case _ =>
-        throw AliasingRewriteException.unrebuildableValue(receiver)
+        throw UnrebuildableValueException(receiver)
     }
 
     /** Casts `value` to `tpe`, unless it already has that type. */
@@ -640,7 +824,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
           }).copiedFrom(value)
 
         case _ =>
-          throw AliasingRewriteException.unrebuildableValue(receiver)
+          throw UnrebuildableValueException(receiver)
       }
 
       accessors match {
@@ -650,7 +834,7 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
         case ElementAccessor(index) +: rest => base.getType.getType match {
           case _: ArrayType => ArrayUpdated(base, index, updated(ArraySelect(base, index).copiedFrom(base), rest, value)).copiedFrom(base)
           case _: MutableMapType => MutableMapUpdated(base, index, updated(MutableMapApply(base, index).copiedFrom(base), rest, value)).copiedFrom(base)
-          case _ => throw AliasingRewriteException.unrebuildableValue(base)
+          case _ => throw UnrebuildableValueException(base)
         }
       }
     }
@@ -662,39 +846,4 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       (base, accessors :+ accessor)
     }
   }
-
-  /** A way to reach some targets from a variable: under `condition`, through `accessors`, with the targets found at each step. */
-  case class HeapTargetDependency(condition: Set[HeapTargetCondition], variable: Identifier, accessors: Seq[HeapAccessor], targets: Seq[HeapTargetSet]) {
-    /** Whether every step of the path points to values that cannot be confused. */
-    def isDisjoint: Boolean = targets.forall(_.isDisjoint)
-
-    /** The same path, continued through `accessor` to `step`. */
-    def appended(accessor: HeapAccessor, step: HeapTargetSet): HeapTargetDependency =
-      copy(accessors = accessors :+ accessor, targets = targets :+ step)
-
-    /** Whether `other` starts with this path: the same variable, then the accessors of this path. */
-    def isPrefixOf(other: HeapTargetDependency): Boolean =
-      variable == other.variable && other.accessors.startsWith(accessors)
-
-    /** The slots this path goes through. */
-    def slots: Set[HeapSlot] =
-      targets
-        .zip(accessors)
-        .flatMap { case (owners, accessor) => owners.values.map(HeapSlot(_, accessor)) }
-        .toOrderedSet
-
-    /** The values this path reaches. */
-    def values: Set[HeapValue] = targets.flatMap(_.values).toOrderedSet
-
-    /** Whether `heapObject` is on this path: a value it reaches, or a variable or slot it goes through. */
-    def isReachable(heapObject: HeapObject): Boolean = heapObject match {
-      case value: HeapValue => values(value)
-      case HeapVariable(identifier) => variable == identifier
-      case slot: HeapSlot => slots(slot)
-      case _ => false
-    }
-  }
-
-  /** All the ways to reach some targets. */
-  type HeapTargetDependencySet = Set[HeapTargetDependency]
 }

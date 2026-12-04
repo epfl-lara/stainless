@@ -1,0 +1,3 @@
+[ Error  ] BalancedTree3.scala:24:5: this recursive function or lambda returns a result, or leaves a mutated parameter, in which a mutable object is shared -- AssignmentRewrite treats its calls as opaque and assumes they leave disjoint trees
+               if (e <= n.key) {
+               ^^^^^^^^^^^^^^^^^...

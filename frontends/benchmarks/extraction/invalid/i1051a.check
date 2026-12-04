@@ -1,3 +1,5 @@
-[ Error  ] i1051a.scala:7:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+[ Error  ] i1051a.scala:7:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   what `A(b, b)` reaches is not a tree
+[ Error  ]   the fields `left` and `right` of the A built by `A(b, b)` at 7:7 both reach the B built by `B(42)` at 6:13
                f(A(b,b)) // Illegal aliasing within expr
                ^^^^^^^^^

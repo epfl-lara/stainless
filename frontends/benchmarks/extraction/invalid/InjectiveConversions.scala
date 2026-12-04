@@ -1,6 +1,8 @@
 import stainless.lang._
 import stainless.collection._
 
+// From #2043, which compares values through `Any`: `==` on `Any` is not supported (see `EqualityCheck`), so it is
+// rejected.
 // Values that are passed to `Any` are converted to their erased instance, which boxes their components.
 // Equal conversions come from equal values, which the solver knows without induction.
 object InjectiveConversions {

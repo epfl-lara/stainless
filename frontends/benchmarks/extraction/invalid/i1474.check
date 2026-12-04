@@ -1,6 +1,15 @@
-[ Error  ] i1474.scala:23:13: Invariants cannot have side-effects
-[ Error  ] Hint: the invariant calls the following impure functions:
-[ Error  ]   -getLast (an @extern function)
-[ Error  ] Hint: @extern functions taking mutable types are considered as impure, unless annotated with @pure
+[ Error  ] i1474.scala:11:40: Cannot use the type `Opt[Node]`: the field `next` of `Node` is of type `Cell[Opt[Node]]`, and the field `v` of `Cell` is of type `T`, and the type parameter `T` is annotated `@noeq`, and the type parameter `T` of `Opt` is not annotated `@noeq`
+             final case class Node(var head: Int, var next: Cell[Opt[Node]])
+                                                  ^
+[ Error  ] i1474.scala:11:50: Cannot use the type `Opt[Node]`: the field `next` of `Node` is of type `Cell[Opt[Node]]`, and the field `v` of `Cell` is of type `T`, and the type parameter `T` is annotated `@noeq`, and the type parameter `T` of `Opt` is not annotated `@noeq`
+             final case class Node(var head: Int, var next: Cell[Opt[Node]])
+                                                            ^^^^^^^^^^^^^^^
+[ Error  ] i1474.scala:23:13: Cannot compare values of type `Node` with `==`: the field `next` of `Node` is of type `Cell[Opt[Node]]`, and the field `v` of `Cell` is of type `T`, and the type parameter `T` is annotated `@noeq`
                require(last == getLast(first))
                        ^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] i1474.scala:26:43: Cannot use the type `Opt[Node]`: the field `next` of `Node` is of type `Cell[Opt[Node]]`, and the field `v` of `Cell` is of type `T`, and the type parameter `T` is annotated `@noeq`, and the type parameter `T` of `Opt` is not annotated `@noeq`
+             def mkEnd(head: Int): Node = Node(head, Cell(NONE[Node]()))
+                                                     ^^^^^^^^^^^^^^^^^^
+[ Error  ] i1474.scala:26:48: Cannot use the type `NONE[Node]`: the field `next` of `Node` is of type `Cell[Opt[Node]]`, and the field `v` of `Cell` is of type `T`, and the type parameter `T` is annotated `@noeq`, and the type parameter `T` of `NONE` is not annotated `@noeq`
+             def mkEnd(head: Int): Node = Node(head, Cell(NONE[Node]()))
+                                                          ^^^^^^^^^^^^

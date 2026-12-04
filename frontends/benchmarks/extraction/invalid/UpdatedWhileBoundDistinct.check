@@ -1,0 +1,5 @@
+[ Error  ] UpdatedWhileBoundDistinct.scala:11:5: this mutation may or may not affect another live alias, so AssignmentRewrite cannot refresh it definitely:
+[ Error  ]   the Box built by `Box(2)` at 7:27 is reachable from the element `1` of the Array built by `Array(Box(1), Box(2))` at 7:13
+[ Error  ]   the elements of the Array built by `Array(Box(1), Box(2))` at 7:13 are also those of the Array built by `a.updated(0, Box(0))` at 10:9, so which of them holds it cannot be told
+               x.value = 5
+               ^^^^^^^^^^^

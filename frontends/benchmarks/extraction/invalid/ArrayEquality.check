@@ -1,0 +1,18 @@
+[ Error  ] ArrayEquality.scala:8:55: Cannot compare values of type `Array[Int]` with `==`: arrays are compared by reference on the JVM
+             def direct(a: Array[Int], b: Array[Int]): Boolean = a == b
+                                                                 ^^^^^^
+[ Error  ] ArrayEquality.scala:10:41: Cannot call `same` with the type argument `Array[Int]`: arrays are compared by reference on the JVM, and the type parameter `T` of `same` is not annotated `@noeq`
+             def viaCall(a: Array[Int]): Boolean = same(a, a.clone())
+                                                   ^^^^^^^^^^^^^^^^^^
+[ Error  ] ArrayEquality.scala:15:50: Cannot compare values of type `Buffer` with `==`: the field `data` of `Buffer` is of type `Array[Int]`, and arrays are compared by reference on the JVM
+             def buffers(b1: Buffer, b2: Buffer): Boolean = b1 == b2
+                                                            ^^^^^^^^
+[ Error  ] ArrayEquality.scala:17:69: Cannot compare values of type `Array[Array[Int]]` with `==`: arrays are compared by reference on the JVM
+             def nested(a: Array[Array[Int]], b: Array[Array[Int]]): Boolean = a == b
+                                                                               ^^^^^^
+[ Error  ] ArrayEquality.scala:21:27: Cannot use the type `Box[Array[Int]]`: arrays are compared by reference on the JVM, and the type parameter `T` of `Box` is not annotated `@noeq`
+             def box(a: Array[Int]): Box[Array[Int]] = Box(a)
+                                     ^^^^^^^^^^^^^^^
+[ Error  ] ArrayEquality.scala:21:45: Cannot use the type `Box[Array[Int]]`: arrays are compared by reference on the JVM, and the type parameter `T` of `Box` is not annotated `@noeq`
+             def box(a: Array[Int]): Box[Array[Int]] = Box(a)
+                                                       ^^^^^^

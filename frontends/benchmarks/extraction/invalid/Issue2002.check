@@ -1,0 +1,6 @@
+[ Error  ] Issue2002.scala:10:5: Cannot call `same` with the type argument `Double`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and the type parameter `T` of `same` is not annotated `@noeq`
+               same(naan, naan)
+               ^^^^^^^^^^^^^^^^
+[ Error  ] Issue2002.scala:14:5: Cannot call `same` with the type argument `Any`: equality on `Any` is not supported, and the type parameter `T` of `same` is not annotated `@noeq`
+               same(naanTakeaway, naanTakeaway)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

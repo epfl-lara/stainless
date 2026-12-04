@@ -13,6 +13,10 @@ jobs:
   scalafix:
     name: Scalafix
     runs-on: ubuntu-latest
+    env:
+      # Scalafix's dependencies include a version range (gson, through lsp4j), whose list of versions
+      # coursier fetches again when the cached one is a day old, even when every jar is cached: keep it
+      COURSIER_TTL: Inf
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -33,9 +37,14 @@ jobs:
       uses: ./.github/actions/sbt-dependencies
       with:
         key: lint
-        # with the Scalafix CLI, which `scalafix` would otherwise download on each run
+        # with the Scalafix CLI and the library it compiles the rules against, which `scalafix` would
+        # otherwise download on each run
         sbt-args: stainless-core/update stainless-dotty/update scalafixFetch
     # The rules of .scalafix.conf, such as Inox's NoHashCollections: the sets and maps that iterate in
     # the order of the hash codes of their elements make each run depend on the global ids of identifiers
     - name: Check the rules of Scalafix
+      # Offline, so that a dependency missing from the step above fails the check right away, rather
+      # than being downloaded from Maven Central on each run
+      env:
+        COURSIER_MODE: offline
       run: sbt -batch "stainless-core/scalafix --check" "stainless-dotty/scalafix --check"

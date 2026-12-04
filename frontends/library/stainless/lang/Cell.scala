@@ -11,4 +11,4 @@ import stainless.annotation._
 
 
 @library
-case class Cell[@mutable T](var v: T) 
+case class Cell[@mutable @noeq T](var v: T)

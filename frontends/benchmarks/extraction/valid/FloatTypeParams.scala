@@ -1,26 +1,30 @@
+import stainless.annotation._
 import stainless.lang._
 
 object FloatTypeParams {
+  // A float can only be passed for a type parameter or member whose values are never compared (`@noeq`)
+  case class Box[@noeq X](x: X)
+
   trait One {
-    type T
-    def f(): Option[T]
+    @noeq type T
+    def f(t: T): Box[T]
   }
 
   case object OneImplFloat extends One {
     type T = Float
-    def f(): Option[T] = None()
+    def f(t: T): Box[T] = Box(t)
   }
 
   case object OneImplDouble extends One {
     type T = Double
-    def f(): Option[T] = None()
+    def f(t: T): Box[T] = Box(t)
   }
 
-  abstract class Test[A] {
+  abstract class Test[@noeq A] {
     def something: A
   }
 
-  case class FooBar[B, C](b: B, c: C) extends Test[B] {
+  case class FooBar[@noeq B, @noeq C](b: B, c: C) extends Test[B] {
     def something: B = b
   }
 
