@@ -671,8 +671,18 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     case tp => None
   } (tp)
 
-  private def instanceOf(e: t.Expr, in: s.Type, tpe: s.Type)(using scope: Scope): t.Expr = {
-    ((dealias(in)(using scope.symbols), dealias(tpe)(using scope.symbols)) match {
+  private def instanceOf(e: t.Expr, in: s.Type, expected: s.Type)(using scope: Scope): t.Expr = {
+    // A value is an instance of a wildcard `? <: hi`, such as the type that a pattern `case x: Box[?]` binds,
+    // when it is an instance of `hi`: `Box[?]` is then tested as `Box[Any]`, by its constructor only. This
+    // doesn't hold of the arguments of functions and the keys of maps, which aren't covariant, so it is done
+    // after resolving aliases. Types with binders are left to the cases below, which test their parts.
+    def widenBounds(tpe: s.Type): s.Type = tpe match {
+      case s.TypeBounds(s.NothingType(), hi, _) => widenBounds(hi)
+      case _: s.FunctionType | _: s.PiType | _: s.SigmaType | _: s.RefinementType | _: s.MapType => tpe
+      case s.NAryType(tps, recons) => recons(tps.map(widenBounds))
+    }
+    val tpe = widenBounds(dealias(expected)(using scope.symbols))
+    ((dealias(in)(using scope.symbols), tpe) match {
       case (tp1, tp2) if (
         tp1 == tp2 &&
         !s.typeOps.typeParamsOf(tp2).exists { t2 =>
