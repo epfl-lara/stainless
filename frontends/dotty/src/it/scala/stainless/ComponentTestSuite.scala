@@ -14,6 +14,8 @@ import stainless.ComponentTestSuite.LoadedPrograms
 
 import java.io.File
 
+import inox.collections.{ConcurrentLookupMap, LookupSet}
+
 // Note: this class extends FixedThreadPoolParallelExecution which extends ParallelTestExecution.
 // When extending ParallelTestExecution, scalatest will create a new instance for each parallel test,
 // running the class init code many times.
@@ -137,10 +139,53 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
   case class LoadedPrograms(unitsWithFile: Seq[(xt.UnitDef, File)], programSymbols: xt.Symbols)
   case class LoadedProgramsWithResource[R](lp: LoadedPrograms, resource: R)
 
+  /** Keeps every file of a directory. The programs loaded with it are shared by the suites. */
+  val keepAll: String => Boolean = _ => true
+
+  // Several suites test the same directories (`imperative/valid` in ImperativeSuite and
+  // TerminationSuite, `termination/valid` in TerminationSuite and TerminationVerificationSuite,
+  // `verification/valid` in VerificationSuite and TerminationSuite), and compiling and extracting
+  // the benchmarks is a large part of their time, so the directories loaded in full are loaded
+  // once per JVM, recursively, and the suites share them. Symbols are immutable. A suite that
+  // tests only the top level of a directory tests the units of the files directly in it, with
+  // the symbols of the whole directory.
+  private final class SharedLoad(dir: String) {
+    lazy val lp: LoadedPrograms = load(dir, recursive = true, keepAll)
+  }
+  private val sharedLoads = ConcurrentLookupMap.empty[String, SharedLoad]
+
+  /** The file that marks a subdirectory that the suites never load, such as benchmarks that are
+    * to be run one by one. (Not a hidden file, which sbt leaves out of the resources.) */
+  private val notLoadedMarker = "NOT_LOADED"
+
+  /** Whether `file`, found under `dir`, is outside the subdirectories marked as not loaded. */
+  private def isLoaded(dir: String, file: File): Boolean = {
+    val root = File(getClass.getResource(s"/$dir").getPath).getCanonicalFile
+    Iterator.iterate(file.getCanonicalFile.getParentFile)(_.getParentFile)
+      .takeWhile(d => d != null && d != root)
+      .forall(d => !File(d, notLoadedMarker).exists)
+  }
+
   // Note: Scala files that are not kept will not even be loaded and extracted.
-  def loadProgramsWithResource[R](dir: String, recursive: Boolean = false, keepOnly: String => Boolean = _ => true)
+  def loadProgramsWithResource[R](dir: String, recursive: Boolean = false, keepOnly: String => Boolean = keepAll)
                                  (mkResource: LoadedPrograms => R): LoadedProgramsWithResource[R] = {
-    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f), recursive).toList
+    val lp =
+      if (keepOnly ne keepAll) load(dir, recursive, keepOnly)
+      else {
+        val all = sharedLoads.computeIfAbsent(dir)(_ => SharedLoad(dir)).lp
+        if (recursive) all else topLevelOf(dir, all)
+      }
+    LoadedProgramsWithResource(lp, mkResource(lp))
+  }
+
+  /** Only the units of the files directly in `dir`. */
+  private def topLevelOf(dir: String, lp: LoadedPrograms): LoadedPrograms = {
+    val top = LookupSet.from(resourceFiles(dir, _.endsWith(".scala"), recursive = false).map(_.getCanonicalFile))
+    lp.copy(unitsWithFile = lp.unitsWithFile.filter { case (_, file) => top(file.getCanonicalFile) })
+  }
+
+  private def load(dir: String, recursive: Boolean, keepOnly: String => Boolean): LoadedPrograms = {
+    val fs = resourceFiles(dir, f => f.endsWith(".scala") && keepOnly(f), recursive).filter(isLoaded(dir, _)).toList
     val ctx: inox.Context = inox.TestContext.empty
     import ctx.given
 
@@ -156,11 +201,9 @@ object ComponentTestSuite extends inox.ResourceUtils with InputUtils {
 
     val programSymbols = userFiltering.debugWithoutSummary(frontend.UserFiltering().transform)(program.symbols)._1
     programSymbols.ensureWellFormed
-    val lp = LoadedPrograms(unitsWithFile, programSymbols)
-    val resource = mkResource(lp)
-    LoadedProgramsWithResource(lp, resource)
+    LoadedPrograms(unitsWithFile, programSymbols)
   }
 
-  def loadPrograms(dir: String, recursive: Boolean = false, keepOnly: String => Boolean = _ => true): LoadedPrograms =
+  def loadPrograms(dir: String, recursive: Boolean = false, keepOnly: String => Boolean = keepAll): LoadedPrograms =
     loadProgramsWithResource(dir, recursive, keepOnly)(_ => ()).lp
 }
