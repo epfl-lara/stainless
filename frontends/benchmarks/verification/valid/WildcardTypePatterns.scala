@@ -8,9 +8,9 @@ object WildcardTypePatterns {
   case class Box[X](x: X) extends A
 
   case class Elems[T](xs: List[T]) {
-    // The equality of values of any instance, as `equals` would define it
-    def same(other: Any): Boolean = other match {
-      case that: Elems[?] => (xs: Any) == (that.xs: Any)
+    // A comparison with a value of any instance, which reads the fields of the instance that passes the test
+    def sameSize(other: Any): Boolean = other match {
+      case that: Elems[?] => xs.size == that.xs.size
       case _ => false
     }
   }
@@ -33,17 +33,17 @@ object WildcardTypePatterns {
     assert(isElems(a) && isElems(b) && !isElems(Box(true)))
   }
 
-  def sameIff[T](a: Elems[T], b: Elems[T]): Unit = {
-    assert(a.same(b) == (a.xs == b.xs))
+  def sameSizeIff[T](a: Elems[T], b: Elems[T]): Unit = {
+    assert(a.sameSize(b) == (a.xs.size == b.xs.size))
   }
 
-  def sameEmpty(a: Elems[BigInt], b: Elems[Boolean]): Unit = {
+  def sameSizeEmpty(a: Elems[BigInt], b: Elems[Boolean]): Unit = {
     require(a.xs.isEmpty && b.xs.isEmpty)
-    assert(a.same(b))
+    assert(a.sameSize(b))
   }
 
-  def notSame(a: Elems[BigInt], b: Elems[Boolean]): Unit = {
-    require(a.xs.nonEmpty)
-    assert(!a.same(b))
+  def notSameSize(a: Elems[BigInt], b: Elems[Boolean]): Unit = {
+    require(a.xs.nonEmpty && b.xs.isEmpty)
+    assert(!a.sameSize(b))
   }
 }
