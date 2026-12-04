@@ -9,9 +9,19 @@ ThisBuild / git.useGitDescribe := true
 
 // SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
 ThisBuild / semanticdbEnabled := true
-// Fetches the Scalafix CLI, which `scalafix` only downloads when it first runs, so that the CI can
-// cache it with the other dependencies
-addCommandAlias("scalafixFetch", "stainless-core/scalafix --help")
+// Fetches what `scalafix --check` would otherwise download when it runs, so that the CI can cache it
+// with the other dependencies: the Scalafix CLI, and the Scala 2.13 library that Scalafix compiles
+// the rules of .scalafix.conf against. It replaces Inox's alias of the same name.
+addCommandAlias("scalafixFetch", "; stainless-core/scalafix --help ; scalafixFetchRuleLibrary")
+lazy val scalafixFetchRuleLibrary =
+  taskKey[Unit]("Fetches the Scala library that Scalafix compiles the rules of .scalafix.conf against")
+// Scalafix fetches it with coursier, from its default repositories, only when it compiles the `file:`
+// rules (see IsolatedScala213Compiler in Scalafix): this is the same fetch, into the same cache
+scalafixFetchRuleLibrary := {
+  coursierapi.Fetch.create()
+    .addDependencies(coursierapi.Dependency.of("org.scala-lang", "scala-library", _root_.scalafix.sbt.BuildInfo.scala213))
+    .fetch()
+}
 useJGitOnlyForReads
 
 // Keep the seven-character descriptions used by the packaging scripts instead of
