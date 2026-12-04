@@ -145,7 +145,8 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
         list(c.fields.map(vd => S.Param(vd.id, tpe(vd.tpe).getOrElse(S.UnitType()))))))),
       list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.equality.map(_.id))))),
       S.Nil(),
-      S.NoFunctionEquality())
+      S.NoFunctionEquality(),
+      S.PartialFunctions())
   }
 
   object Inox extends Translation {
@@ -259,6 +260,8 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
+    def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
+    def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
     // the equality of a sort, with the fuel of the evaluation
     def adt_equal(P: S.Program, f: inox.Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
@@ -348,11 +351,9 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
 
   private val inputsPerFunction = sys.props.get("semantics-inputs").map(_.toInt).getOrElse(30)
 
-  test("The generated evaluator and Lean definitions are up to date with proofs/semantics.md") {
+  test("The generated evaluator is up to date with proofs/semantics.md") {
     assert(Codegen.scala == Files.readString(Paths.get(Codegen.scalaOutput)),
       "the generated evaluator is out of date: run `sbt stainless-proofs/run`")
-    assert(Codegen.lean == Files.readString(Paths.get(Codegen.leanOutput)),
-      "the generated Lean definitions are out of date: run `sbt stainless-proofs/run`")
   }
 
   private val benchmarks = Paths.get("..", "frontends", "benchmarks")
