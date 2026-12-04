@@ -1,5 +1,7 @@
 import stainless.lang._
 
+// From #2043, which compares values through `Any`: `==` on `Any` is not supported (see `EqualityCheck`), so it is
+// rejected.
 // The conversions of parametric hierarchies, which aren't sorts, are injective too. Two open hierarchies
 // make both of them hierarchies (an unknown subclass may extend both), with unknown objects.
 object InjectiveHierarchyConversions {
