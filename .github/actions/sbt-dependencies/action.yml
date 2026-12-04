@@ -5,7 +5,7 @@ description: >
   files, so a change to them (an Inox bump changes inox/build.sbt) downloaded
   everything again from Maven Central, which rate-limits (HTTP 429) and fails
   the job. This cache starts from the previous one instead, the downloads are
-  retried, and the compiler bridge, which update doesn't fetch, is cached too.
+  retried, and the compiler bridges, which update doesn't fetch, are cached too.
 inputs:
   key:
     description: >
@@ -13,8 +13,13 @@ inputs:
       different names, since a job that finds its cache doesn't save it again.
     required: true
   sbt-args:
-    description: The sbt arguments that resolve the dependencies.
-    default: update Test/update IntegrationTest/update
+    description: >
+      The sbt arguments that resolve the dependencies. Compiling sbt-stainless
+      fetches the sources of the Scala 2.12 compiler bridge, which zinc compiles
+      for the sbt plugin: otherwise `scripted`, whose publishLocal makes the
+      scaladoc of the plugin, downloads them on each run, and fails the tests
+      when the download fails.
+    default: update Test/update IntegrationTest/update sbt-stainless/compile
   save:
     description: Whether to save the cache when it wasn't found under the current build files.
     default: 'true'
@@ -31,10 +36,12 @@ runs:
           ~/.sbt/boot
         # "sbt-deps" rather than "sbt": the caches saved before Inox's compiler
         # and compiler bridge were fetched would otherwise match exactly, and
-        # never be saved again with them.
+        # never be saved again with them. The key hashes this file too, so that
+        # a change to what it fetches saves the cache again.
         key: >-
           sbt-deps-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-${{
-          hashFiles('**/*.sbt', '**/project/build.properties', '**/project/*.scala') }}
+          hashFiles('**/*.sbt', '**/project/build.properties', '**/project/*.scala',
+          '.github/actions/sbt-dependencies/action.yml') }}
         # A build change only adds or bumps a few dependencies: start from the
         # previous cache (or one saved without Inox's compiler) and download the rest.
         restore-keys: |
