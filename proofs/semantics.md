@@ -234,7 +234,7 @@ with `out` itself when none applies.
     ((WildcardPattern b) (Ok (Some (bind-binder b v (Nil)))))
     ((ADTPattern b c subs)
       (match v
-        ((ADTV d vs)
+        ((ADTV d _ vs)
           (if (= c d)
             (let! ((m (match-patterns P fuel env vs subs)))
               (Ok (add-binder b v m)))
@@ -506,4 +506,188 @@ applied to its arguments, as `ADT`, after evaluating its size.
   (let! ((vs (eval-list P fuel env args))
          (n (eval P fuel env size)))
     (construct P fuel env c tps vs)))
+```
+
+## Equivalent values
+
+Inox defines when two expressions match, up to the names of their bound
+variables, and the pairs of free variables that matching them gives (see
+"Equivalent values" in Inox's semantics). Stainless's expressions match in the
+same way. The binders of a pattern are bound in its guard and its right-hand
+side in the order in which matching binds them: a pattern's own binder first,
+then those of its subpatterns, in order. The parameter of a refinement pattern
+is bound in its predicate only.
+
+A `choose` reads the parameters of its interpretation from the environment by
+their names, which aren't in the expression, so matching it would pair no
+variable for them: a `choose` matches no expression, and a closure whose body
+holds one is equivalent to no other closure.
+
+```inox-sem
+(case pair-expr (NoTree)
+  (match f ((NoTree) (Some (Nil))) (_ (None))))
+
+(case pair-expr (Choose res1 tps1 tpe1 pred1)
+  (None))
+
+(case pair-expr (Require pred1 body1)
+  (match f ((Require pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+
+(case pair-expr (Annotated body1)
+  (match f ((Annotated body2) (pair-expr rho body1 body2)) (_ (None))))
+
+(case pair-expr (Ensuring body1 res1 post1)
+  (match f ((Ensuring body2 res2 post2) (join-pairs (pair-expr rho body1 body2) (pair-expr (Cons (IdPair res1 res2) rho) post1 post2))) (_ (None))))
+
+(case pair-expr (Assert pred1 body1)
+  (match f ((Assert pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+
+(case pair-expr (MatchExpr scrutinee1 cases1)
+  (match f ((MatchExpr scrutinee2 cases2) (join-pairs (pair-expr rho scrutinee1 scrutinee2) (pair-cases rho cases1 cases2))) (_ (None))))
+
+(case pair-expr (Passes in1 out1 cases1)
+  (match f ((Passes in2 out2 cases2) (join-pairs (pair-expr rho in1 in2) (join-pairs (pair-expr rho out1 out2) (pair-cases rho cases1 cases2)))) (_ (None))))
+
+(case pair-expr (JVMDivision lhs1 rhs1)
+  (match f ((JVMDivision lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (JVMRemainder lhs1 rhs1)
+  (match f ((JVMRemainder lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (JVMShiftLeft lhs1 rhs1)
+  (match f ((JVMShiftLeft lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (JVMAShiftRight lhs1 rhs1)
+  (match f ((JVMAShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (JVMLShiftRight lhs1 rhs1)
+  (match f ((JVMLShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FiniteArray elems1)
+  (match f ((FiniteArray elems2) (pair-exprs rho elems1 elems2)) (_ (None))))
+
+(case pair-expr (LargeArray elems1 default1 size1)
+  (match f ((LargeArray elems2 default2 size2) (join-pairs (pair-array-entries rho elems1 elems2) (join-pairs (pair-expr rho default1 default2) (pair-expr rho size1 size2)))) (_ (None))))
+
+(case pair-expr (ArraySelect array1 index1)
+  (match f ((ArraySelect array2 index2) (join-pairs (pair-expr rho array1 array2) (pair-expr rho index1 index2))) (_ (None))))
+
+(case pair-expr (ArrayUpdated array1 index1 value1)
+  (match f ((ArrayUpdated array2 index2 value2) (join-pairs (pair-expr rho array1 array2) (join-pairs (pair-expr rho index1 index2) (pair-expr rho value1 value2)))) (_ (None))))
+
+(case pair-expr (ArrayLength array1)
+  (match f ((ArrayLength array2) (pair-expr rho array1 array2)) (_ (None))))
+
+(case pair-expr (Decreases body1)
+  (match f ((Decreases body2) (pair-expr rho body1 body2)) (_ (None))))
+
+(case pair-expr (Max exprs1)
+  (match f ((Max exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+
+(case pair-expr (SizedADT id1 tps1 args1 size1)
+  (match f ((SizedADT id2 tps2 args2 size2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (join-pairs (pair-exprs rho args1 args2) (pair-expr rho size1 size2))))) (_ (None))))
+
+(case pair-type (ArrayType base1)
+  (match u ((ArrayType base2) (pair-type rho base1 base2)) (_ (None))))
+
+(define (pair-array-entries (rho (List IdPair)) (es (List ArrayEntry)) (fs (List ArrayEntry))) (Option (List IdPair))
+  (match es
+    ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons (ArrayEntry i e) es2)
+      (match fs
+        ((Cons (ArrayEntry j g) fs2)
+          (join-pairs (pairs-if (= i j)) (join-pairs (pair-expr rho e g) (pair-array-entries rho es2 fs2))))
+        (_ (None))))))
+
+(define (pair-binder (b (Option Id)) (c (Option Id)) (rho (List IdPair))) (List IdPair)
+  (match b
+    ((Some x) (match c ((Some y) (Cons (IdPair x y) rho)) (_ rho)))
+    (_ rho)))
+
+;; the pairs of the binders of two patterns, in the order in which matching binds
+;; them, before `rho`
+(define (binder-pairs (p Pattern) (q Pattern) (rho (List IdPair))) (List IdPair)
+  (match p
+    ((WildcardPattern b) (match q ((WildcardPattern c) (pair-binder b c rho)) (_ rho)))
+    ((ADTPattern b _ subs)
+      (match q ((ADTPattern c _ subs2) (pair-binder b c (binders-pairs subs subs2 rho))) (_ rho)))
+    ((TuplePattern b subs)
+      (match q ((TuplePattern c subs2) (pair-binder b c (binders-pairs subs subs2 rho))) (_ rho)))
+    ((LiteralPattern b _) (match q ((LiteralPattern c _) (pair-binder b c rho)) (_ rho)))
+    ((AlternativePattern b _) (match q ((AlternativePattern c _) (pair-binder b c rho)) (_ rho)))
+    ((RefinementPattern under _ _)
+      (match q ((RefinementPattern under2 _ _) (binder-pairs under under2 rho)) (_ rho)))
+    ((UnapplyPattern b _ _ _ _ _ _ _ subs)
+      (match q ((UnapplyPattern c _ _ _ _ _ _ _ subs2) (pair-binder b c (binders-pairs subs subs2 rho))) (_ rho)))))
+
+(define (binders-pairs (ps (List Pattern)) (qs (List Pattern)) (rho (List IdPair))) (List IdPair)
+  (match ps
+    ((Cons p ps2)
+      (match qs ((Cons q qs2) (binder-pairs p q (binders-pairs ps2 qs2 rho))) (_ rho)))
+    (_ rho)))
+
+(define (same-binder (b (Option Id)) (c (Option Id))) Bool
+  (match b
+    ((None) (match c ((None) true) (_ false)))
+    ((Some _) (match c ((Some _) true) (_ false)))))
+
+;; the pairs of the free variables of the expressions in two patterns
+(define (pair-pattern (rho (List IdPair)) (p Pattern) (q Pattern)) (Option (List IdPair))
+  (match p
+    ((WildcardPattern b) (match q ((WildcardPattern c) (pairs-if (same-binder b c))) (_ (None))))
+    ((ADTPattern b id1 subs1)
+      (match q
+        ((ADTPattern c id2 subs2)
+          (join-pairs (pairs-if (and (same-binder b c) (= id1 id2))) (pair-patterns rho subs1 subs2)))
+        (_ (None))))
+    ((TuplePattern b subs1)
+      (match q
+        ((TuplePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns rho subs1 subs2)))
+        (_ (None))))
+    ((LiteralPattern b lit1)
+      (match q
+        ((LiteralPattern c lit2) (join-pairs (pairs-if (same-binder b c)) (pair-expr rho lit1 lit2)))
+        (_ (None))))
+    ((AlternativePattern b subs1)
+      (match q
+        ((AlternativePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns rho subs1 subs2)))
+        (_ (None))))
+    ((RefinementPattern under1 x1 pred1)
+      (match q
+        ((RefinementPattern under2 x2 pred2)
+          (join-pairs (pair-pattern rho under1 under2) (pair-expr (Cons (IdPair x1 x2) rho) pred1 pred2)))
+        (_ (None))))
+    ((UnapplyPattern b recs1 id1 tps1 ie1 iet1 get1 gett1 subs1)
+      (match q
+        ((UnapplyPattern c recs2 id2 tps2 ie2 iet2 get2 gett2 subs2)
+          (join-pairs
+            (pairs-if (and (same-binder b c) (and (= id1 id2) (and (= tps1 tps2) (and (= ie1 ie2)
+              (and (= iet1 iet2) (and (= get1 get2) (= gett1 gett2))))))))
+            (join-pairs (pair-exprs rho recs1 recs2) (pair-patterns rho subs1 subs2))))
+        (_ (None))))))
+
+(define (pair-patterns (rho (List IdPair)) (ps (List Pattern)) (qs (List Pattern))) (Option (List IdPair))
+  (match ps
+    ((Nil) (match qs ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons p ps2)
+      (match qs
+        ((Cons q qs2) (join-pairs (pair-pattern rho p q) (pair-patterns rho ps2 qs2)))
+        (_ (None))))))
+
+(define (pair-guard (rho (List IdPair)) (g (Option Expr)) (h (Option Expr))) (Option (List IdPair))
+  (match g
+    ((None) (match h ((None) (Some (Nil))) (_ (None))))
+    ((Some e) (match h ((Some f) (pair-expr rho e f)) (_ (None))))))
+
+(define (pair-cases (rho (List IdPair)) (cs (List MatchCase)) (ds (List MatchCase))) (Option (List IdPair))
+  (match cs
+    ((Nil) (match ds ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons (MatchCase p g r) cs2)
+      (match ds
+        ((Cons (MatchCase q h s) ds2)
+          (let ((inner (binder-pairs p q rho)))
+            (join-pairs (pair-pattern rho p q)
+              (join-pairs (pair-guard inner g h)
+                (join-pairs (pair-expr inner r s) (pair-cases rho cs2 ds2))))))
+        (_ (None))))))
 ```

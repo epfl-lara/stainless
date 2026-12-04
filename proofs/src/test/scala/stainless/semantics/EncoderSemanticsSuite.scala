@@ -117,9 +117,10 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
         case BVLShiftRight(a, b) => two(a, b)(S.BVLShiftRight(_, _))
         case BVNarrowingCast(a, BVType(_, w)) => expr(a).map(S.BVNarrowingCast(_, BigInt(w)))
         case BVWideningCast(a, BVType(_, w)) => expr(a).map(S.BVWideningCast(_, BigInt(w)))
-        case FiniteMap(pairs, d, _, _) =>
-          for (ps <- all(pairs.map { case (k, v) => (for (a <- expr(k); b <- expr(v)) yield S.ExprPair(a, b)) }); x <- expr(d))
-          yield S.FiniteMap(ps, x)
+        case FiniteMap(pairs, d, kt, vt) =>
+          for (ps <- all(pairs.map { case (k, v) => (for (a <- expr(k); b <- expr(v)) yield S.ExprPair(a, b)) }); x <- expr(d);
+               k <- tpe(kt); v <- tpe(vt))
+          yield S.FiniteMap(ps, x, k, v)
         case MapApply(m, k) => two(m, k)(S.MapApply(_, _))
         case MapUpdated(m, k, v) => for (x <- expr(m); y <- expr(k); z <- expr(v)) yield S.MapUpdated(x, y, z)
         case Tuple(xs) => es(xs).map(S.Tuple(_))
@@ -142,7 +143,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       list(fs.values.toSeq),
       list(syms.constructors.values.toSeq.map(c => S.Constructor(c.id, c.sort,
         list(c.fields.map(vd => S.Param(vd.id, tpe(vd.tpe).getOrElse(S.UnitType()))))))),
-      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id))))),
+      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.equality.map(_.id))))),
       S.Nil(),
       S.NoFunctionEquality())
   }
@@ -258,7 +259,13 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
-    def closures_equal(P: S.Program, f: S.Value, g: S.Value): Boolean = throw Unsupported()
+    def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
+    // the equality of a sort, with the fuel of the evaluation
+    def adt_equal(P: S.Program, f: inox.Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
+      call(P, EncoderSemanticsSuite.this.fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
+        case S.Ok(S.BoolV(same)) => S.Ok(same)
+        case _ => S.Stuck()
+      }
   }
 
   /** Values equal up to closures, whose bodies the encoder changes, and arrays, which the encoder
@@ -271,8 +278,8 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
   private def sameValue(a: S.Value, b: S.Value): Boolean = (a, b) match {
     case (_: S.ClosureV, _: S.ClosureV) => true
     case (S.TupleV(xs), S.TupleV(ys)) => sameValues(xs, ys)
-    case (S.ADTV(c, xs), S.ADTV(d, ys)) => c == d && sameValues(xs, ys)
-    case (S.ArrayV(xs), S.ADTV(_, S.Cons(S.MapV(entries, d), S.Cons(S.BVV(true, 32, n), S.Nil())))) =>
+    case (S.ADTV(c, _, xs), S.ADTV(d, _, ys)) => c == d && sameValues(xs, ys)
+    case (S.ArrayV(xs), S.ADTV(_, _, S.Cons(S.MapV(_, _, entries, d), S.Cons(S.BVV(true, 32, n), S.Nil())))) =>
       val elems = seq(xs)
       def at(i: Int): S.Value = seq(entries).collectFirst {
         case S.MapEntry(S.BVV(true, 32, k), v) if k == BigInt(i) => v
@@ -341,9 +348,11 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
 
   private val inputsPerFunction = sys.props.get("semantics-inputs").map(_.toInt).getOrElse(30)
 
-  test("The generated evaluator is up to date with proofs/semantics.md") {
+  test("The generated evaluator and Lean definitions are up to date with proofs/semantics.md") {
     assert(Codegen.scala == Files.readString(Paths.get(Codegen.scalaOutput)),
       "the generated evaluator is out of date: run `sbt stainless-proofs/run`")
+    assert(Codegen.lean == Files.readString(Paths.get(Codegen.leanOutput)),
+      "the generated Lean definitions are out of date: run `sbt stainless-proofs/run`")
   }
 
   private val benchmarks = Paths.get("..", "frontends", "benchmarks")
