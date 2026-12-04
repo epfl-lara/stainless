@@ -14,6 +14,8 @@ import scala.collection.mutable
  *    - it is annotated `@noeq` by the user;
  *    - it is not a case class: the JVM compares its values by reference, while Stainless would compare their
  *      fields (see [[EqualityCheck]] for the exceptions);
+ *    - it or one of its ancestors overrides `equals`: the JVM calls it for `==`, while Stainless would compare the
+ *      values structurally. Calling `equals` directly is accepted, with the specification of the method;
  *    - one of its fields reaches a `@noeq` type ([[NoEqTypes.reach]]): `Any`, a float type, an array, a `@noeq`
  *      type parameter (of the class itself, as in `Cell[@noeq T](var v: T)`) or type member, or a `@noeq`
  *      class, as comparing two values compares their fields;
@@ -52,7 +54,9 @@ class NoEqPropagation(override val s: Trees)(override val t: s.type)(using overr
     lazy val noEqClasses: mutable.LinkedHashSet[Identifier] =
       val noEq = mutable.LinkedHashSet.empty[Identifier]
       val candidates = classes.filterNot(cd => isHeapRef(cd.typed))
-      candidates.foreach { cd => if isNoEq(cd.flags) || isPlain(cd.typed) then noEq += cd.id }
+      candidates.foreach { cd =>
+        if isNoEq(cd.flags) || isPlain(cd.typed) || equalsOwner(cd.typed).isDefined then noEq += cd.id
+      }
 
       val classReason: ClassType => Option[String] = ct => Option.when(noEq(ct.id))("")
       var changed = true

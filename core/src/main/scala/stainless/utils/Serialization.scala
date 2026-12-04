@@ -191,6 +191,7 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
       stainlessClassSerializer[IsOpen.type]      (275),
       stainlessClassSerializer[IsPlaceholder.type](277),
       stainlessClassSerializer[IsPlainClass.type](279),
+      stainlessClassSerializer[OverridesEquals.type](280),
       stainlessClassSerializer[TypeSelect]       (237),
       stainlessClassSerializer[TypeApply]        (254),
       stainlessClassSerializer[TypeDef]          (255),

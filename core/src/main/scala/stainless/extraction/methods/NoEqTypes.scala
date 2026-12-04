@@ -48,6 +48,12 @@ private[methods] trait NoEqTypes:
   def isPlain(tcd: TypedClassDef): Boolean =
     (tcd.cd.flags contains IsPlainClass) && !isHeapRef(tcd) && !hasIdentity(tcd)
 
+  /** The class whose `equals` the JVM calls to compare values of `tcd` with `==`, if `tcd` or one of its ancestors
+   *  overrides it. Stainless would compare the values structurally instead.
+   */
+  def equalsOwner(tcd: TypedClassDef): Option[ClassDef] =
+    (tcd +: tcd.ancestors).map(_.cd).find(_.flags contains OverridesEquals)
+
   private val reachCache = MutableOrderedMap.empty[Type, Seq[(Type, Option[String])]]
 
   /** The leaf types reached from a type by structural equality, each with a description of where it lies

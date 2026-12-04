@@ -610,6 +610,17 @@ class CodeExtraction(inoxCtx: inox.Context,
       case None => ct
     }
 
+  /** Does the class `sym` itself override `equals(Any)`? The `equals` that the compiler generates for case classes
+    * is synthetic, and compares the fields as Stainless does. */
+  private def overridesEquals(sym: ClassSymbol): Boolean =
+    sym.info.decls.exists { d =>
+      d.name == nme.equals_ && (d `is` Method) && !(d `is` Synthetic) &&
+        (d.info.paramInfoss match {
+          case List(List(tpe)) => tpe =:= defn.AnyType
+          case _ => false
+        })
+    }
+
   private def extractClass(td: tpd.TypeDef)(using dctx: DefContext): (xt.ClassDef, Seq[xt.FunDef], Seq[xt.TypeDef], Seq[xt.ClassDef]) = {
     val sym = td.symbol.asClass
     val id = getIdentifier(sym)
@@ -628,7 +639,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       (if (isMemberClass(sym)) Some(xt.IsMemberOf(getIdentifier(sym.owner))) else None) ++
       (if (sym `is` Trait) Some(xt.IsTrait) else None) ++
       selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos))) ++
-      (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None)
+      (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None) ++
+      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None)
 
     val tparams = extractTypeParams(sym.asClass.typeParams)(using DefContext())
 

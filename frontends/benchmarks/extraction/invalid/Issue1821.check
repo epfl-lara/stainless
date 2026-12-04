@@ -25,9 +25,9 @@
 [ Error  ] Issue1821.scala:46:36: Cannot compare values of type `P` with `==`: `P` is not a case class, so its values are compared by reference on the JVM
              def plainClass(): Unit = assert((new P(1) == new P(1)) == true)
                                               ^^^^^^^^^^^^^^^^^^^^
-[ Error  ] Issue1821.scala:49:18: Cannot override `equals` in `Q`: Stainless compares values structurally
-               override def equals(that: Any): Boolean = that match
-                            ^
+[ Error  ] Issue1821.scala:53:38: Cannot compare values of type `Q` with `==`: `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false)
+                                                ^^^^^^^^^^^^^^^^^^
 [ Error  ] Issue1821.scala:63:13: Cannot compare values of type `Any` with `==`: equality on `Any` is not supported
                assert((a == b) == true)
                        ^^^^^^

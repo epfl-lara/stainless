@@ -25,9 +25,9 @@
 [ Error  ] AnyEqualityTable.scala:47:36: Cannot compare values of type `P` with `==`: `P` is not a case class, so its values are compared by reference on the JVM
              def plainClass(): Unit = assert((new P(1) == new P(1)) == true) // JVM: false
                                               ^^^^^^^^^^^^^^^^^^^^
-[ Error  ] AnyEqualityTable.scala:50:18: Cannot override `equals` in `Q`: Stainless compares values structurally
-               override def equals(that: Any): Boolean = that match
-                            ^
+[ Error  ] AnyEqualityTable.scala:54:38: Cannot compare values of type `Q` with `==`: `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
+             def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false) // JVM: true
+                                                ^^^^^^^^^^^^^^^^^^
 [ Error  ] AnyEqualityTable.scala:65:13: Cannot compare values of type `Any` with `==`: equality on `Any` is not supported
                assert((a == b) == true)
                        ^^^^^^

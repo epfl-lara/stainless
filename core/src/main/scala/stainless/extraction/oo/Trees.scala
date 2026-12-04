@@ -504,6 +504,7 @@ trait TreeDeconstructor extends innerfuns.TreeDeconstructor {
     case s.IsCaseObject => (Seq(), Seq(), Seq(), (_, _, _) => t.IsCaseObject)
     case s.IsExtensible => (Seq(), Seq(), Seq(), (_, _, _) => t.IsExtensible)
     case s.IsPlainClass => (Seq(), Seq(), Seq(), (_, _, _) => t.IsPlainClass)
+    case s.OverridesEquals => (Seq(), Seq(), Seq(), (_, _, _) => t.OverridesEquals)
     case s.IsInvariant => (Seq(), Seq(), Seq(), (_, _, _) => t.IsInvariant)
     case s.IsAbstract => (Seq(), Seq(), Seq() ,(_, _, _) => t.IsAbstract)
     case s.IsSealed => (Seq(), Seq(), Seq(), (_, _, _) => t.IsSealed)

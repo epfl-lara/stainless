@@ -52,9 +52,11 @@ import inox.utils.{NoPosition, Position}
  *  Two more equalities are rejected for the same reason, a disagreement with
  *  the JVM (https://github.com/epfl-lara/stainless/issues/1483): the values of
  *  a class that is not a case class are compared by reference on the JVM, so
- *  [[NoEqPropagation]] makes such a class `@noeq`, and a class cannot override
- *  `equals`. A class that holds an identity (see [[xlang.OuterIdentities]]) is
- *  exempt, as its structural equality compares the identities, and so are the
+ *  [[NoEqPropagation]] makes such a class `@noeq`, and the same goes for a
+ *  class that overrides `equals` or inherits an override, which the JVM calls
+ *  for `==`; calling `equals` directly is accepted. A class that holds an
+ *  identity (see [[xlang.OuterIdentities]]) is exempt from the first rule, as
+ *  its structural equality compares the identities, and so are the
  *  comparisons that this phase generates to test outer instances.
  *
  *  `Float` and `Double` are treated like `Any` as well
@@ -117,7 +119,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
     (stripNoEq(symbols), ExtractionSummary.NoSummary)
 
   /** Removes the `@noeq` annotations (of type parameters, type members and
-   *  classes) and the [[IsPlainClass]] flags, which have no meaning after this
+   *  classes) and the [[IsPlainClass]] and [[OverridesEquals]] flags, which have no meaning after this
    *  phase.
    */
   private def stripNoEq(symbols: s.Symbols): t.Symbols =
@@ -133,7 +135,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
       override def transform(cd: self.s.ClassDef): self.s.ClassDef =
         val ncd = super.transform(cd)
-        new self.s.ClassDef(ncd.id, ncd.tparams, ncd.parents, ncd.fields, ncd.flags.filterNot(f => f == IsPlainClass || f == NoEq))
+        new self.s.ClassDef(ncd.id, ncd.tparams, ncd.parents, ncd.fields, ncd.flags.filterNot(f => f == IsPlainClass || f == OverridesEquals || f == NoEq))
           .copiedFrom(cd)
 
     t.NoSymbols
@@ -197,6 +199,12 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       def reasonOf(cd: ClassDef): Option[String] =
         val name = s"`${cd.id.name}`"
         if isPlain(cd.typed) then Some(s"$name is not a case class, so its values are compared by reference on the JVM")
+        else if equalsOwner(cd.typed).isDefined then
+          val owner = equalsOwner(cd.typed).get
+          val overrides =
+            if owner.id == cd.id then s"$name overrides `equals`"
+            else s"$name inherits the `equals` of `${owner.id.name}`"
+          Some(s"$overrides, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)")
         else
           val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
           val byDescendant = cd.descendants.view.flatMap { d =>
@@ -530,24 +538,12 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       }
     }
 
-    /** Rejects the methods overriding `equals`: `==` would not compare values
-     *  structurally.
-     */
-    private def checkEquals(): Unit = functions.foreach { fd =>
-      if fd.isMethod && fd.id.name == "equals" && fd.params.map(_.tpe) == Seq(AnyType()) then
-        report(
-          fd,
-          s"Cannot override `equals` in `${fd.getClassId.fold("")(_.name)}`: Stainless compares values structurally"
-        )
-    }
-
     def check(): Unit =
       functions.foreach(fd => at(fd.getPos)(traverser.traverse(fd)))
       classes.foreach(cd => at(cd.getPos)(traverser.traverse(cd)))
       typeDefs.foreach(td => at(td.getPos)(traverser.traverse(td)))
       checkMembers()
       checkOverrides()
-      checkEquals()
       if errors.nonEmpty then
         errors.toSeq.sortBy(_._1).foreach { case (pos, msg) => context.reporter.error(pos, msg) }
         throw ExtractionFailed()
