@@ -21,12 +21,6 @@ object MutableOptionGenericWrong {
     o.value = x
   }
 
-  def swap[@mutable T](a: MutableSome[T], b: MutableSome[T]): Unit = {
-    val t = a.value
-    a.value = b.value
-    b.value = t
-  }
-
   def getOrElse[@mutable T](o: MutableOption[T], default: T): T = {
     o match {
       case MutableSome(x) => x
@@ -56,6 +50,12 @@ object MutableOptionGenericWrong {
   }
 
   def swapThenMutate(): Unit = {
+    def swap(a: MutableSome[Box], b: MutableSome[Box]): Unit = {
+      val t = a.value
+      a.value = b.value
+      b.value = t
+    }
+
     val b = Box(1)
     val c = Box(2)
     val o1 = MutableSome(b)
