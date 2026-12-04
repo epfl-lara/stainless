@@ -1,0 +1,5 @@
+[ Error  ] AmbiguousHolder.scala:16:5: this mutation may or may not affect another live alias, so AssignmentRewrite cannot refresh it definitely:
+[ Error  ]   `h.box` may denote the Box built by `Box(1)` at 10:14 or the Box built by `Box(2)` at 11:14
+[ Error  ]   so whether `h.box` holds the Box built by `Box(1)` at 10:14 cannot be told
+               c1.value = 5
+               ^^^^^^^^^^^^

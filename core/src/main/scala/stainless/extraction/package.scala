@@ -57,7 +57,7 @@ import inox.collections.*
     "EffectElaboration"         -> "Transform all side-effectful operations into mutable map updates",
     "EffectsCheck"              -> "Check that effects only occur where allowed: purity, specifications, refinements and type parameters",
     "FunctionRewrite"           -> "Rewrite function/lambda signatures and call-sites to make aliasing effects explicit",
-    "ConditionalHoisting"       -> "Hoist if conditions into variables and lower matches into if-chains with hoisted case conditions",
+    "OperandHoisting"           -> "Lower matches into if-chains and bind to variables the conditions, arguments, receivers, indices and keys to name",
     "AssignmentRewrite"         -> "Inject refresh assignments for known-aliased variables after mutations",
     "AntiAliasing"              -> "Rewrite field and array mutations",
     "ReturnElimination"         -> "Eliminate `return` expressions",

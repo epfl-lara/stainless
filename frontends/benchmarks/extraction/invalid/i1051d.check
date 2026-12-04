@@ -1,3 +1,5 @@
-[ Error  ] i1051d.scala:6:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+[ Error  ] i1051d.scala:6:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   what `(b, b)` reaches is not a tree
+[ Error  ]   the components `_1` and `_2` of the Tuple2 built by `(b, b)` at 6:7 both reach the B built by `B(42)` at 5:13
                f((b, b)) // Illegal aliasing within expr
                ^^^^^^^^^

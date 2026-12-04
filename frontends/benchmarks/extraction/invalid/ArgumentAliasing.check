@@ -1,3 +1,4 @@
-[ Error  ] ArgumentAliasing.scala:14:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct
+[ Error  ] ArgumentAliasing.scala:14:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   `c1` and `c2` both reach the IntRef built by `IntRef(42)` at 3:11, in the call `f` at 12:14
                g(c1, c2)
                ^^^^^^^^^

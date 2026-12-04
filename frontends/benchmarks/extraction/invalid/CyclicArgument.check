@@ -1,0 +1,5 @@
+[ Error  ] CyclicArgument.scala:15:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   what `n` reaches is not a tree
+[ Error  ]   the Cons built by `Cons(1, Nil())` at 13:13 reaches itself through its field `next`
+               touch(n)
+               ^^^^^^^^

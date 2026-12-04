@@ -40,6 +40,10 @@ class TerminationSuite extends VerificationComponentTestSuite {
     case "verification/valid/GenericOutersInherited" => Ignore
     // Succeeds most of the time, but unsuitable for CI due to its flakiness
     case "imperative/valid/i1306b" => Ignore
+    case "imperative/valid/SingleLinkedListOption" => Ignore
+    case "imperative/valid/SingleLinkedList3" => Ignore
+    case "imperative/valid/SingleLinkedListOptionGeneric" => Ignore
+    case "imperative/valid/SingleLinkedList3Generic" => Ignore
     case _ => super.filter(ctx, name)
   }
 

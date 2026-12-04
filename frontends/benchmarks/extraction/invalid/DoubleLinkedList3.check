@@ -1,0 +1,5 @@
+[ Error  ] DoubleLinkedList3.scala:24:5: an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct:
+[ Error  ]   what `l` reaches is not a tree
+[ Error  ]   the fields `head` and `last` of the LinkedList built by `LinkedList(Nil(), Nil())` at 22:13 both reach the Cons built by `Cons(x, l.last, Nil())` at 11:16, in the call `push_back(l, 1)` at 23:5
+               push_back(l, 2)
+               ^^^^^^^^^^^^^^^

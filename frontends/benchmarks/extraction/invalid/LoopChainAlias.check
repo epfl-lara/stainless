@@ -1,0 +1,4 @@
+[ Error  ] LoopChainAlias.scala:18:5: this mutation may or may not affect another live alias, so AssignmentRewrite cannot refresh it definitely:
+[ Error  ]   the Box built by `Box(1)` at 11:13 may also be reached from the objects met at `Link(b, c)` at 15:11 in several iterations of a loop, which the analysis no longer tells apart
+               b.value = 5
+               ^^^^^^^^^^^

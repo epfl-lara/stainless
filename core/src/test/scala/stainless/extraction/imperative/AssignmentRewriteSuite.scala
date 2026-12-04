@@ -6,15 +6,23 @@ package imperative
 
 import org.scalatest.funsuite.AnyFunSuite
 
-/** Checks how `AssignmentRewrite` binds the receivers and indices of nested collection reads. */
+/** Checks how `OperandHoisting` binds the receivers and indices of nested collection reads. */
 class AssignmentRewriteSuite extends AnyFunSuite {
   import imperative.trees._
 
   given inox.Context = inox.Context.empty
   given Symbols = NoSymbols
 
-  class Impl(override val s: trees.type, override val t: trees.type) extends AssignmentRewrite(s)(t)
-  val rewriter = new Impl(trees, trees)
+  class Hoisting(override val s: trees.type, override val t: trees.type) extends OperandHoisting(s)(t) {
+    def hoistBody(body: Expr)(using Symbols): Expr = {
+      val context = TransformerContext(s, t)
+
+      context.Hoister().transform(body)
+    }
+  }
+  class Rewrite(override val s: trees.type, override val t: trees.type) extends AssignmentRewrite(s)(t)
+  val hoisting = Hoisting(trees, trees)
+  val rewriter = Rewrite(trees, trees)
 
   val intMatrix = ArrayType(ArrayType(Int32Type()))
   val a = ValDef.fresh("a", intMatrix).toVariable
@@ -37,7 +45,7 @@ class AssignmentRewriteSuite extends AnyFunSuite {
   def names(e: Expr): Set[String] = exprOps.variablesOf(e).map(_.id.name)
 
   test("The bindings of a row read through a var index enclose the length of the row") {
-    val (bindings, body) = peel(rewriter.normalizeBody(ArrayLength(ArraySelect(a, i))))
+    val (bindings, body) = peel(hoisting.hoistBody(ArrayLength(ArraySelect(a, i))))
 
     assert(bindings.map(_._1) == Seq("array", "index"))
     assert(bindings.map(_._2) == Seq(a, i))
@@ -48,7 +56,7 @@ class AssignmentRewriteSuite extends AnyFunSuite {
   }
 
   test("The bindings of a row read through a var index enclose the read of its cell") {
-    val (bindings, body) = peel(rewriter.normalizeBody(ArraySelect(ArraySelect(a, i), j)))
+    val (bindings, body) = peel(hoisting.hoistBody(ArraySelect(ArraySelect(a, i), j)))
 
     assert(bindings.map(_._1) == Seq("array", "index", "array", "index"))
     assert(bindings.map(_._2).take(2) == Seq(a, i))
@@ -64,7 +72,7 @@ class AssignmentRewriteSuite extends AnyFunSuite {
   }
 
   test("The bindings of a row read through a var index enclose the read of a cell at a constant index") {
-    val (bindings, body) = peel(rewriter.normalizeBody(ArraySelect(ArraySelect(a, i), Int32Literal(0))))
+    val (bindings, body) = peel(hoisting.hoistBody(ArraySelect(ArraySelect(a, i), Int32Literal(0))))
 
     assert(bindings.map(_._1) == Seq("array", "index"))
     assert(body match {
@@ -77,7 +85,7 @@ class AssignmentRewriteSuite extends AnyFunSuite {
   test("A read through an immutable index is left unbound") {
     val read = ArraySelect(ArraySelect(a, k), Int32Literal(0))
 
-    assert(rewriter.normalizeBody(ArrayLength(read)) == ArrayLength(read))
+    assert(hoisting.hoistBody(ArrayLength(read)) == ArrayLength(read))
   }
 
   test("The heap analysis accepts reads of a row through a var index that it consumes right away") {
@@ -94,6 +102,6 @@ class AssignmentRewriteSuite extends AnyFunSuite {
     val body = LetVar(s, Int32Literal(0), LetVar(iVd, Int32Literal(0), Block(Seq(loop), s.toVariable)))
     val fd = new FunDef(FreshIdentifier("f"), Seq.empty, Seq(a.toVal), Int32Type(), body, Seq.empty)
 
-    rewriter.extract(NoSymbols.withFunctions(Seq(fd)))
+    rewriter.extract(hoisting.extract(NoSymbols.withFunctions(Seq(fd)))._1)
   }
 }

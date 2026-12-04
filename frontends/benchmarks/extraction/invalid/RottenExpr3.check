@@ -1,3 +1,3 @@
-[ Error  ] RottenExpr3.scala:13:5: this recursive function or lambda returns an object reachable from its parameters -- AssignmentRewrite treats its calls as opaque and cannot import such an effect
+[ Error  ] RottenExpr3.scala:13:5: this recursive function or lambda returns a result, or leaves a mutated parameter, in which a mutable object is shared -- AssignmentRewrite treats its calls as opaque and assumes they leave disjoint trees
                val c12 = C1(C2(C3(x)))
                ^^^^^^^^^^^^^^^^^^^^^^^
