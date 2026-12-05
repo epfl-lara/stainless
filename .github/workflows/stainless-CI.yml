@@ -28,12 +28,30 @@ jobs:
     outputs:
       vc-cache: ${{ steps.mode.outputs.mode }}
       reused-run: ${{ steps.lookup.outputs.run-id }}
+      proofs-only: ${{ steps.proofs.outputs.only }}
     steps:
     - uses: actions/checkout@v7
       with:
         sparse-checkout: .github/actions
     - id: mode
       uses: ./.github/actions/vc-cache-mode
+    - id: proofs
+      name: Check whether the pull request only changes the proofs
+      # Then only the tests of the semantics run, not the integration tests. A failed check
+      # only means that all tests run.
+      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+        [[ -n "$files" ]] || exit 0
+        if ! grep -qv '^proofs/' <<< "$files"; then
+          echo "only=true" >> "$GITHUB_OUTPUT"
+          echo "The pull request only changes proofs/: only the tests of the semantics run." | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - id: lookup
       name: Look for a passing PR run of the same tree
       if: ${{ !cancelled() && github.event_name == 'push' }}
@@ -86,6 +104,7 @@ jobs:
       # The benchmarks tagged slow run in Stainless Nightly instead (see Budgets.scala), except
       # those with Princess, which the VC cache makes fast
       java-opts: -Dskip-tags=slow,-princess
+      only-semantics: ${{ needs.prepare.outputs.proofs-only == 'true' }}
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.

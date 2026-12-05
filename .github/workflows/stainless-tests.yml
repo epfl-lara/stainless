@@ -31,6 +31,12 @@ on:
           that Stainless's extension of it must follow
         type: boolean
         default: false
+      only-semantics:
+        description: >
+          Run only the tests of Stainless's semantics, not the unit, integration and sbt plugin
+          tests, for a change to proofs/ alone
+        type: boolean
+        default: false
       java-opts:
         description: Java options added to those of the tests, such as -Dskip-tags=slow
         type: string
@@ -208,6 +214,7 @@ jobs:
   # run in the last shard.
   tests:
     needs: build
+    if: ${{ !inputs.only-semantics }}
     name: shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     # A shard takes about 12 minutes. Without this limit, a test that hangs
