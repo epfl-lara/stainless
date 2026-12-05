@@ -1,7 +1,8 @@
 name: Stainless tests
 
 # Builds Stainless once and runs its unit, integration and sbt plugin tests in
-# two shards on GitHub-hosted runners (4 cores, 16 GB). Called by Stainless CI,
+# two shards on GitHub-hosted runners (4 cores, 16 GB), and the tests and Lean
+# proofs of its semantics in a third job. Called by Stainless CI,
 # and by Inox's CI to test Stainless against an Inox change.
 on:
   workflow_call:
@@ -24,6 +25,12 @@ on:
         description: Globs of the benchmarks to remove, relative to frontends/benchmarks, one per line
         type: string
         default: ''
+      skip-semantics:
+        description: >
+          Skip the tests of Stainless's semantics (proofs/), for an Inox change to Inox's semantics
+          that Stainless's extension of it must follow
+        type: boolean
+        default: false
       java-opts:
         description: Java options added to those of the tests, such as -Dskip-tags=slow
         type: string
@@ -138,6 +145,59 @@ jobs:
         path: ${{ runner.temp }}/stainless-build.tar.zst
         compression-level: 0
         retention-days: 1
+
+  # Stainless's semantics (proofs/semantics.md) extends Inox's: the evaluator generated from them,
+  # the test that InoxEncoder preserves their meaning, and the Lean proofs about them. With
+  # another Inox than the submodule's, it first regenerates the evaluator and the Lean
+  # definitions from that Inox's semantics, so that an Inox change to its semantics is tested
+  # against Stainless's extension and proofs.
+  semantics:
+    needs: build
+    if: ${{ !inputs.skip-semantics }}
+    name: semantics
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - name: Download the build
+      uses: actions/download-artifact@v8
+      with:
+        name: stainless-build
+        path: ${{ runner.temp }}
+    - name: Unpack the build
+      run: tar -I zstd -xf "$RUNNER_TEMP/stainless-build.tar.zst" && rm "$RUNNER_TEMP/stainless-build.tar.zst"
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+    - name: Install sbt
+      run: |
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
+        save: 'false'
+    - name: Regenerate the semantics from the Inox under test
+      if: inputs.inox-artifact != ''
+      run: |
+        sbt -batch stainless-proofs/run
+        git status --short proofs
+    - name: Test the semantics
+      run: sbt -batch stainless-proofs/test
+    - name: Install Lean
+      if: hashFiles('proofs/lean/lean-toolchain') != ''
+      run: |
+        version=$(sed -n 's|^leanprover/lean4:v||p' proofs/lean/lean-toolchain)
+        wget -q "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst" -O - |
+          tar -I zstd -x -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
+    - name: Build the Lean proofs
+      if: hashFiles('proofs/lean/lean-toolchain') != ''
+      working-directory: proofs/lean
+      run: lake build
 
   # The tests take about 30 minutes on a 4-core runner when run one suite at a
   # time, and 19 when run two at a time, so two shards make a run about 15
