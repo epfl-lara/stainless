@@ -160,7 +160,7 @@ function's body, and otherwise those that its type refers to, as
   (if (<= fuel 0)
     (OutOfFuel)
     (match P
-      ((Program _ _ _ is _)
+      ((Program _ _ _ is _ _)
         (let! ((i (lookup-interpretation is res (resolve-all (env-types env) tps))))
           (match i
             ((Interpretation _ _ params body)
