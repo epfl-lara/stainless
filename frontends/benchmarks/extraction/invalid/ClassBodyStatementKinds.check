@@ -1,0 +1,51 @@
+[ Error  ] ClassBodyStatementKinds.scala:12:5: Only definitions are allowed inside class bodies.
+               42 // not allowed here
+               ^^
+[ Error  ] ClassBodyStatementKinds.scala:13:5: Only definitions are allowed inside class bodies.
+               "abc" // not allowed here
+               ^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:14:5: Only definitions are allowed inside class bodies.
+               () // not allowed here
+               ^^
+[ Error  ] ClassBodyStatementKinds.scala:17:5: Only definitions are allowed inside class bodies.
+               pure(x) // not allowed here
+               ^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:18:5: Only definitions are allowed inside class bodies.
+               this.get // not allowed here
+               ^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:19:5: Only definitions are allowed inside class bodies.
+               Literals(x) // not allowed here
+               ^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:20:5: Only definitions are allowed inside class bodies.
+               ((y: BigInt) => y + 1)(x) // not allowed here
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:24:5: Only definitions are allowed inside class bodies.
+               assume(x > 0) // not allowed here
+               ^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:25:5: Only definitions are allowed inside class bodies.
+               StaticChecks.assert(x > 0) // not allowed here
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:26:5: Only definitions are allowed inside class bodies.
+               ghost(x) // not allowed here
+               ^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:27:5: Only definitions are allowed inside class bodies.
+               decreases(x) // not allowed here
+               ^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:30:5: Only definitions are allowed inside class bodies.
+               if (x > 0) pure(x) else pure(-x) // not allowed here
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:31:5: Only definitions are allowed inside class bodies.
+               x match // not allowed here
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+[ Error  ] ClassBodyStatementKinds.scala:34:5: Only definitions are allowed inside class bodies.
+               { val z = x; pure(z) } // not allowed here
+               ^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:35:5: Only definitions are allowed inside class bodies.
+               while (false) () // not allowed here
+               ^^^^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:38:5: Only definitions are allowed inside class bodies.
+               c.value = 0 // not allowed here
+               ^^^^^^^^^^^
+[ Error  ] ClassBodyStatementKinds.scala:41:5: Only definitions are allowed inside class bodies.
+               pure(0) // not allowed here
+               ^^^^^^^

@@ -1,0 +1,18 @@
+[ Error  ] ClassBodyStatementsNested.scala:9:5: Only definitions are allowed inside class bodies.
+               pure(x) // not allowed here
+               ^^^^^^^
+[ Error  ] ClassBodyStatementsNested.scala:13:7: Only definitions are allowed inside class bodies.
+                 pure(y) // not allowed here
+                 ^^^^^^^
+[ Error  ] ClassBodyStatementsNested.scala:16:7: Only definitions are allowed inside class bodies.
+                 pure(0) // not allowed here
+                 ^^^^^^^
+[ Error  ] ClassBodyStatementsNested.scala:17:7: `require` is not allowed inside object bodies.
+                 require(true) // not allowed inside objects
+                 ^^^^^^^^^^^^^
+[ Error  ] ClassBodyStatementsNested.scala:20:5: Only definitions are allowed inside class bodies.
+               pure(0) // not allowed here
+               ^^^^^^^
+[ Error  ] ClassBodyStatementsNested.scala:25:7: Only definitions are allowed inside class bodies.
+                 pure(y) // not allowed here
+                 ^^^^^^^
