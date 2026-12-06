@@ -1,9 +1,9 @@
 name: Install solvers
 description: >
-  Installs cvc5, CVC4 and z3 into .local/bin with stainless-ci.sh and puts them
-  on the PATH. The solvers only change with the versions set in stainless-ci.sh,
-  so they are cached under that script's hash rather than downloaded again by
-  every run.
+  Installs the solvers pinned in inox/solvers.json into .local/bin with
+  stainless-ci.sh and puts them on the PATH. The solvers only change with that
+  manifest and Inox's fetch script, so they are cached under their hashes rather
+  than downloaded again by every run.
 inputs:
   stainless-dir:
     description: The Stainless checkout, relative to the workspace.
@@ -16,7 +16,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: .local/bin
-        key: stainless-solvers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/stainless-ci.sh', inputs.stainless-dir)) }}
+        key: stainless-solvers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/inox/solvers.json', inputs.stainless-dir), format('{0}/inox/scripts/fetch-solvers.sh', inputs.stainless-dir)) }}
     - name: Install solvers
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
