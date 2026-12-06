@@ -1,7 +1,10 @@
 name: Stainless Bolts
 on:
   workflow_dispatch:
+  # A change to the proofs alone doesn't change what Stainless verifies
   pull_request:
+    paths-ignore:
+      - 'proofs/**'
   push:
     branches:
       - main

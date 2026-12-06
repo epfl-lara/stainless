@@ -116,6 +116,18 @@ abstract class RecursiveEvaluator(override val program: Program,
       case (le, re) => throw EvalError("Unexpected operation: (" + le.asString + ") % (" + re.asString + ")")
     }
 
+    // On bit-vectors, the JVM's division and remainder throw on a zero divisor, where SMT-LIB's are
+    // defined (and so Inox's evaluator's): Stainless checks that the divisor isn't zero
+    case Division(l, r) if expr.getType.isInstanceOf[BVType] => (e(l), e(r)) match {
+      case (_, bv: BVLiteral) if bv.toBigInt == 0 => throw RuntimeError("Division by 0.")
+      case (le, re) => super.e(Division(le, re))
+    }
+
+    case Remainder(l, r) if expr.getType.isInstanceOf[BVType] => (e(l), e(r)) match {
+      case (_, bv: BVLiteral) if bv.toBigInt == 0 => throw RuntimeError("Remainder of division by 0.")
+      case (le, re) => super.e(Remainder(le, re))
+    }
+
     // the bit-vector shifts of inox follow SMT-LIB: the amount has to be taken modulo the width first
     case shift: JVMShift =>
       e(shift.masked)
