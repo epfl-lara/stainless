@@ -1,4 +1,4 @@
-[ Error  ] MemberObjectFieldReadsOuterVar.scala:7:11: The initialiser of field snap cannot read the mutable state of O.
+[ Error  ] MemberObjectFieldReadsOuterVar.scala:7:11: The initialiser of field snap of O may read mutable state.
 [ Error  ] Fields of objects in mutable classes cannot read their mutable state.
 [ Error  ] Please make it a constructor parameter or a method instead.
                  val snap: BigInt = x
