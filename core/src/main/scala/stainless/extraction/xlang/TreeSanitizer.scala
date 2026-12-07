@@ -250,7 +250,12 @@ trait TreeSanitizer { self =>
     }
   }
 
-  /** Detects accesses to @ignored fields */
+  /** Detects accesses to @ignored fields
+    *
+    * The `@ignore @gencVisible` fields are removed for verification (see [[GencVisibleDefinitions]]), along with
+    * their arguments in the constructions of their class, which are thus allowed anywhere. Their accesses are allowed
+    * in the `@gencVisible` functions, which are removed or erased for verification, and in their own accessors.
+    */
   private class IgnoredFields(override val trees: self.trees.type, syms: Symbols, ctx: inox.Context)
     extends Sanitizer(syms, ctx) with OOSelfTreeTraverser {
     import symbols.given
@@ -261,9 +266,25 @@ trait TreeSanitizer { self =>
 
     override def sanitize(): Seq[MalformedStainlessCode] = {
       errors = ListBuffer.empty
-      symbols.functions.values.toSeq.foreach(traverse)
+      symbols.functions.values.toSeq.filterNot(isGencVisibleOnly).foreach(traverse)
       errors.toSeq
     }
+
+    private def isGencVisibleField(field: ValDef): Boolean = (field.flags contains Ignore) && (field.flags contains GencVisible)
+
+    /** Whether verification never sees the body of `fd`, which only GenC compiles. */
+    private def isGencVisibleOnly(fd: FunDef): Boolean =
+      (fd.flags contains GencVisible) || (fd.flags.collectFirst { case IsAccessor(Some(id)) => id } match {
+        case Some(id) => fd.flags.collectFirst { case IsMethodOf(cid) => cid }
+          .flatMap(symbols.lookupClass).exists(_.fields.exists(f => f.id == id && isGencVisibleField(f)))
+        case None => false
+      })
+
+    private def ignoredFieldError(e: Expr, field: ValDef): MalformedStainlessCode =
+      if (isGencVisibleField(field))
+        MalformedStainlessCode(e, s"Cannot access @ignore @gencVisible field `${field.id.asString}` outside of " +
+          "@extern @gencVisible and @ignore @gencVisible functions.")
+      else MalformedStainlessCode(e, s"Cannot access ignored field `${field.id.asString}` from non-extern context.")
 
     private def isFieldAccessor(id: Identifier): Boolean =
       symbols.getFunction(id).isAccessor
@@ -275,7 +296,7 @@ trait TreeSanitizer { self =>
           case None =>
             errors += MalformedStainlessCode(e, s"Cannot find field `${selector.asString}` of class ${ct.asString}.")
           case Some(field) if field.flags contains Ignore =>
-            errors += MalformedStainlessCode(e, s"Cannot access ignored field `${selector.asString}` from non-extern context.")
+            errors += ignoredFieldError(e, field)
           case _ =>
             super.traverse(e)
         }
@@ -286,7 +307,7 @@ trait TreeSanitizer { self =>
             val ct = rec.getType.asInstanceOf[ClassType]
             ct.getField(id) match {
               case Some(field) if field.flags contains Ignore =>
-                errors += MalformedStainlessCode(e, s"Cannot access ignored field `${id.asString}` from non-extern context.")
+                errors += ignoredFieldError(e, field)
               case None if symbols.lookupFunction(id).exists(_.flags contains Ignore) =>
                 errors += MalformedStainlessCode(e, s"Cannot access ignored field `${id.asString}` from non-extern context.")
               case _ =>
@@ -301,8 +322,8 @@ trait TreeSanitizer { self =>
           case None =>
             errors += MalformedStainlessCode(e, s"Cannot find class for type `${ct.asString}`.")
 
-          case Some(tcd) if tcd.fields.exists(_.flags contains Ignore) =>
-            val ignoredFields = tcd.fields.filter(_.flags contains Ignore).map(_.id.asString).mkString(", ")
+          case Some(tcd) if tcd.fields.exists(f => (f.flags contains Ignore) && !isGencVisibleField(f)) =>
+            val ignoredFields = tcd.fields.filter(f => (f.flags contains Ignore) && !isGencVisibleField(f)).map(_.id.asString).mkString(", ")
             errors += MalformedStainlessCode(e,
               s"Cannot build an instance of a class with ignored fields in non-extern context " +
               s"(${ct.asString} has ignored fields: $ignoredFields)."

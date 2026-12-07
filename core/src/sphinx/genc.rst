@@ -495,6 +495,53 @@ Here is a typical example:
     }
 
 
+.. _genc-visible:
+
+Definitions Only Visible to GenC
+********************************
+
+The ``@gencVisible`` annotation keeps for GenC a definition that verification ignores or treats as
+``@extern``, so that a data structure can be specified by ghost values and implemented with values
+that only GenC sees:
+
+  * ``@ignore @gencVisible`` functions and constructor fields are removed for verification, and
+    compiled by GenC. Verification removes a field along with its argument in every construction of
+    its class.
+
+  * ``@extern @gencVisible`` functions are trusted by verification, which only uses their contract,
+    and GenC compiles their body, instead of requiring a ``@cCode.function`` implementation. Their
+    bodies are extracted as any other body.
+
+The definitions removed for verification can only be used in other ``@ignore @gencVisible``
+definitions and in the bodies of ``@extern @gencVisible`` functions. ``@gencVisible`` alone is
+rejected.
+
+For example, verification sees a ``Counter`` holding a ghost ``BigInt``, while GenC compiles it into
+a 32-bit integer (see `GencVisibleDefinitions.scala
+<https://github.com/epfl-lara/stainless/blob/main/frontends/benchmarks/genc/valid/GencVisibleDefinitions.scala>`_):
+
+.. code-block:: scala
+
+    final case class Counter(@ignore @gencVisible private var ticks: Int, @ghost private var count: BigInt) {
+      require(0 <= count && count <= 1000)
+
+      @extern @gencVisible @pure
+      def read: Int = {
+        ticks
+      }.ensuring(res => BigInt(res) == count)
+
+      @extern @gencVisible
+      def tick(): Unit = {
+        require(count < 1000)
+        ticks = ticks + 1
+        ghost { count = count + 1 }
+      }.ensuring(_ => count == old(this).count + 1)
+    }
+
+The ``LArray`` of the library is implemented this way: verification only sees the ``List`` of its
+elements, and GenC compiles its array.
+
+
 Custom Type Translation
 ***********************
 

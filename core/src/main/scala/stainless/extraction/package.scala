@@ -28,6 +28,7 @@ import inox.collections.*
   val phases: Seq[(String, String)] = Seq(
     "UserFiltering"             -> "Remove all the library functions not used by the user",
     "Preprocessing"             -> "A preprocessing phase before the pipeline",
+    "GencVisibleDefinitions"    -> "Remove the @gencVisible definitions that only GenC sees",
     "ConcreteParents"           -> "Make extended concrete classes abstract",
     "Mixins"                    -> "Resolve mixin composition and super calls within traits",
     "SelfTypes"                 -> "Cast this to the self type of its class",
@@ -151,6 +152,8 @@ import inox.collections.*
     extends Exception(msg)
 
   def pipeline(using inox.Context): StainlessPipeline = {
+    // Verification ignores the definitions that are only visible to GenC
+    utils.NamedPipeline("GencVisibleDefinitions", xlang.GencVisibleDefinitions(xlang.trees, forGenC = false)) `andThen`
     xlang.extractor        `andThen`
     innerclasses.extractor `andThen`
     methods.extractor      `andThen`
