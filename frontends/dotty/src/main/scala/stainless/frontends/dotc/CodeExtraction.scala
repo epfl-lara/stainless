@@ -1720,6 +1720,11 @@ class CodeExtraction(inoxCtx: inox.Context,
           case other => xt.LetClass(Seq(lcd), other).setPos(cd.sourcePos)
         }
 
+      // Values of ignored types, such as the `ClassTag`s that Scala binds when it inlines an `inline` function, are
+      // dropped, as are the arguments of these types
+      case (v @ ValDef(_, tpt, _)) :: xs if isIgnoredParameterType(tpt.tpe) =>
+        recOrNoTree(xs)
+
       case (v @ ValDef(name, tpt, _)) :: xs =>
         // The value of an `@extern` variable is not analysed
         val vctx = cctx.withExtern(vds(v.symbol).flags contains xt.Extern)
