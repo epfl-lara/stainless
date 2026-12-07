@@ -323,6 +323,17 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           case _ => AnyType()
       case lub => lub
 
+    /** Why values of types `t1` and `t2`, compared at the type `lub`, cannot be compared, if they cannot. When
+     *  the types are unrelated, `Any` is not written in the program, so the error tells where it comes from.
+     */
+    private def unsafe(lub: Type, t1: Type, t2: Type): Option[String] =
+      if lub == AnyType() && t1 != AnyType() && t2 != AnyType() then
+        Some(
+          "the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless " +
+            "does not model how the JVM compares such values (convert one of the operands first)"
+        )
+      else unsafe(lub)
+
     private def equality(lhs: Expr, rhs: Expr, site: Expr): Unit =
       val (lt, rt) = (lhs.getType, rhs.getType)
       val lub = comparedType(lt, rt)
@@ -331,7 +342,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       if lub != Untyped && !lub.isInstanceOf[FPType] then
         val types = if lt == rt then s"values of type `${lt.asString}`"
         else s"values of type `${lt.asString}` and `${rt.asString}`"
-        unsafe(lub).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
+        unsafe(lub, lt, rt).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
         // The type at which the values are compared is not written in the program when it differs from both
         // operand types (`List[Any]` for `List[Int]` and `List[Byte]`): its type arguments must respect the
         // `@noeq` annotations, as those of the types written in the program do
@@ -415,7 +426,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           case LiteralPattern(_, lit) =>
             val lub = comparedType(lit.getType, in)
             if lub != Untyped then
-              unsafe(lub).foreach { why =>
+              unsafe(lub, lit.getType, in).foreach { why =>
                 report(
                   site,
                   s"Cannot match a value of type `${in.asString}` against the literal `${lit.asString}` of type `${lit.getType.asString}`: $why"
