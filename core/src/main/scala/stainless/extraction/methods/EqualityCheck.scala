@@ -43,9 +43,7 @@ import inox.utils.{NoPosition, Position}
  *      class type or in the parents of a class, cannot reach `Any` or a `@noeq`
  *      type parameter, member or class;
  *    - an abstract type member that is an equality type cannot be defined as
- *      such a type in a subclass. As the frontend dealiases the definitions of
- *      type members, these are found in the signatures of the methods
- *      overriding the ones that mention the member;
+ *      such a type in a subclass;
  *    - a method overriding a method with a `@noeq` type parameter must annotate
  *      the parameter `@noeq` as well, as it may be called at that type.
  *
@@ -97,8 +95,8 @@ import inox.utils.{NoPosition, Position}
  *  pattern (`comparedType`, the least upper bound with pairwise type
  *  arguments), to the element and key types of collections, and to the
  *  arguments passed for equality type parameters at each call (`instantiation`)
- *  and in each class type (`occurrence`). `checkMembers` finds the definitions
- *  of the abstract type members in the signatures of overriding methods, and
+ *  and in each class type (`occurrence`). `checkMembers` checks the definitions
+ *  of the abstract type members against the members that they define, and
  *  `checkOverrides` compares the annotations of overriding methods.
  *
  *  @see
@@ -475,53 +473,34 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         case _ => None
     }.toOrderedMap
 
-    /** The methods overriding each method, transitively. */
-    private val overriders: Map[Identifier, Seq[FunDef]] =
-      val pairs = functions.flatMap { fd =>
-        Iterator.unfold(overridden.get(fd.id))(_.map(sfd => (sfd, overridden.get(sfd.id)))).map(sfd => sfd.id -> fd).toSeq
-      }
-      pairs.orderedGroupMap(_._1)(_._2)
+    /** The type members of the ancestors that the type member `td` overrides or defines. */
+    private def superMembers(td: TypeDef): Seq[TypeDef] = td.id match
+      case sid: stainless.ast.SymbolIdentifier =>
+        for
+          cid <- td.flags.collectFirst { case IsTypeMemberOf(cid) => cid }.toSeq
+          cd <- lookupClass(cid).toSeq
+          ancestor <- cd.ancestors
+          mid <- ancestor.cd.typeMembers
+          if mid.symbol == sid.symbol
+          std <- lookupTypeDef(mid).toSeq
+        yield std
+      case _ => Seq.empty
 
     /** Checks the definitions of the abstract type members that are equality
-     *  types. The definition of a member `M` in a subclass is visible in the
-     *  signature of a method overriding a method of the declaring class that
-     *  mentions `this.M`.
+     *  types: a type member cannot be defined as a `@noeq` type if one of the
+     *  abstract members that it defines, in any ancestor, is an equality type,
+     *  as the methods of that ancestor may compare its values.
      */
-    private def checkMembers(): Unit = typeDefs.filter(td => td.isAbstract && !isNoEq(td.flags)).foreach { td =>
-      for
-        fd <- functions
-        overrider <- overriders.getOrElse(fd.id, Seq.empty)
-        if overrider.params.size == fd.params.size
-      do
-        at(overrider.getPos) {
-          ((fd.params.map(_.tpe) :+ fd.returnType) zip (overrider.params.map(_.tpe) :+ overrider.returnType)).foreach {
-            case (declared, overriding) => memberDefinition(td, declared, overriding, overrider)
-          }
+    private def checkMembers(): Unit = typeDefs.filterNot(_.isAbstract).foreach { td =>
+      superMembers(td).find(std => std.isAbstract && !isNoEq(std.flags)).foreach { std =>
+        unsafe(td.rhs).foreach { why =>
+          report(
+            td,
+            s"Cannot define the type member `${std.id.name}` as `${td.rhs.asString}`: $why, and `${std.id.name}` is not annotated `@noeq`"
+          )
         }
+      }
     }
-
-    /** Finds the definitions of the type member `td` by matching the type
-     *  `declared` of a method of its declaring class against the type
-     *  `overriding` of an overriding method.
-     */
-    private def memberDefinition(td: TypeDef, declared: Type, overriding: Type, site: Tree): Unit =
-      (declared, overriding) match
-        case (TypeApply(TypeSelect(_, selector), Seq()), _) if selector == td.id =>
-          overriding match
-            case TypeApply(TypeSelect(_, selector2), Seq()) if selector2 == td.id => ()
-            case _ => unsafe(overriding).foreach { why =>
-                // The definition is printed, rather than the name of the member in the subclass
-                val definition = overriding match
-                  case ta: TypeApply if typeDefOf(ta).exists(!_.isAbstract) => ta.resolve
-                  case _ => overriding
-                report(
-                  site,
-                  s"Cannot define the type member `${td.id.name}` as `${definition.asString}`: $why, and `${td.id.name}` is not annotated `@noeq`"
-                )
-              }
-        case (NAryType(dtps, _), NAryType(otps, _)) if dtps.size == otps.size =>
-          (dtps zip otps).foreach { case (d, o) => memberDefinition(td, d, o, site) }
-        case _ => ()
 
     /** Checks that a method overriding a method with a `@noeq` type parameter
      *  annotates it as well.
