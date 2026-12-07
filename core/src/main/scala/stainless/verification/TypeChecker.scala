@@ -1182,6 +1182,20 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       vcFromContext(l.tail, e)
   }
 
+  /** Whether `checkType` splits `e` itself, by its rules for blocks and conditionals. (Not an unchecked
+    * expression: its rule checks the subtyping of its inferred type, less precise than its components'.) */
+  private def isTupleSplitBy(e: Expr): Boolean = e match {
+    case UncheckedExpr(_) => false
+    case _: Let | _: Assert | _: MatchExpr | _: IfExpr | _: Annotated => true
+    case _ => false
+  }
+
+  /** Whether `tpe` has a refinement or a dependent type, whose check may depend on the value. */
+  private def hasDependentType(tpe: Type): Boolean = typeOps.exists {
+    case _: RefinementType | _: SigmaType | _: PiType => true
+    case _ => false
+  } (tpe)
+
   def isPathCondition(v: Variable): Boolean = {
     v.tpe match {
       case LetEquality(_, _) => true
@@ -1279,8 +1293,19 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
       case (Tuple(es), TupleType(tps)) =>
         checkTypes(tc, es, tps)
 
-      case (e, TupleType(tps)) =>
-        checkTypes(tc, (1 to tps.size).map(i => TupleSelect(e, i).copiedFrom(e)), tps)
+      // Checking each component as `TupleSelect(e, i)` checks `e`, and generates its VCs, once per
+      // component. So blocks and conditionals are left to their rules below, which reach their leaves,
+      // and the other expressions are checked whole when the components need no dependent check.
+      case (e, TupleType(tps)) if !isTupleSplitBy(e) =>
+        e match {
+          case _: Variable =>
+            checkTypes(tc, (1 to tps.size).map(i => TupleSelect(e, i).copiedFrom(e)), tps)
+          case _ if !tps.exists(hasDependentType) =>
+            val (inferredType, tr) = inferType(tc, e)
+            tr ++ isSubtype(tc, inferredType, tpe)
+          case _ =>
+            checkTypes(tc, (1 to tps.size).map(i => TupleSelect(e, i).copiedFrom(e)), tps)
+        }
 
       case (Tuple(es), SigmaType(from, to)) =>
         checkDependentTypes(tc, es.init, from) ++
