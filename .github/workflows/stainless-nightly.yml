@@ -14,6 +14,9 @@ jobs:
     with:
       vc-cache: produce
 
+  semantics:
+    uses: ./.github/workflows/stainless-semantics.yml
+
   # Merges the VC caches of the shards and saves them for the following runs. The VCs are saved
   # even when some tests fail: only the VCs proven valid are in the cache. This job lives here
   # rather than in stainless-tests.yml, where every other caller would show it as skipped.

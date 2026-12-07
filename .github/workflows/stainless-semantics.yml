@@ -1,0 +1,109 @@
+name: Stainless semantics tests
+
+# Stainless's semantics (proofs/semantics.md) extends Inox's: the evaluator generated from them,
+# the test that InoxEncoder preserves their meaning, and the Lean proofs about them. With another
+# Inox than the submodule's, it first regenerates the evaluator and the Lean definitions from that
+# Inox's semantics, so that an Inox change to its semantics is tested against Stainless's
+# extension and proofs. Called by Stainless CI, and by Inox's CI for a change to Inox's proofs.
+# Apart from stainless-tests.yml, so that a caller can run either without the other showing as
+# skipped.
+on:
+  workflow_call:
+    inputs:
+      stainless-repository:
+        description: The Stainless repository to test (default the calling one)
+        type: string
+        default: ''
+      stainless-ref:
+        description: The Stainless commit or branch to test (default that of the event)
+        type: string
+        default: ''
+      inox-artifact:
+        description: >
+          An artifact of this run holding `inox.tar`, an Inox source tree to use
+          instead of the inox submodule
+        type: string
+        default: ''
+      skip-lean-proofs:
+        description: >
+          Don't build the Lean proofs of the semantics, for a change to neither proofs/ nor Inox,
+          on which nothing else in them depends
+        type: boolean
+        default: false
+    outputs:
+      stainless-sha:
+        description: The Stainless commit that was tested
+        value: ${{ jobs.semantics.outputs.sha }}
+      stainless-tree:
+        description: The Git tree of the Stainless checkout
+        value: ${{ jobs.semantics.outputs.tree }}
+
+env:
+  JAVA_OPTS: >-
+    -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
+    -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+    -XX:+UseCompactObjectHeaders
+
+jobs:
+  semantics:
+    name: semantics
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      tree: ${{ steps.sha.outputs.tree }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.stainless-repository || github.repository }}
+        ref: ${{ inputs.stainless-ref }}
+        submodules: recursive
+    - id: sha
+      run: |
+        sha=$(git rev-parse HEAD)
+        tree=$(git rev-parse 'HEAD^{tree}')
+        printf 'sha=%s\ntree=%s\n' "$sha" "$tree" >> "$GITHUB_OUTPUT"
+    - name: Download the Inox to test
+      if: inputs.inox-artifact != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.inox-artifact }}
+        path: ${{ runner.temp }}/inox
+    - name: Use it instead of the inox submodule
+      if: inputs.inox-artifact != ''
+      run: rm -rf inox && mkdir inox && tar -xf "$RUNNER_TEMP/inox/inox.tar" -C inox
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+    - name: Install sbt
+      # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
+      run: |
+        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
+        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
+    - name: Fetch sbt dependencies
+      # The same dependencies as the build of stainless-tests.yml, under the same cache
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: tests
+    - name: Regenerate the semantics from the Inox under test
+      if: inputs.inox-artifact != ''
+      run: |
+        sbt -batch stainless-proofs/run
+        git status --short proofs
+    - name: Test the semantics
+      run: sbt -batch stainless-proofs/test
+    - name: Install Lean
+      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/lean/lean-toolchain') != '' }}
+      run: |
+        version=$(sed -n 's|^leanprover/lean4:v||p' proofs/lean/lean-toolchain)
+        wget -q "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst" -O - |
+          tar -I zstd -x -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
+    - name: Build the Lean proofs
+      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/lean/lean-toolchain') != '' }}
+      working-directory: proofs/lean
+      run: lake build

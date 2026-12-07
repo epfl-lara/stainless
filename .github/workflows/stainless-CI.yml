@@ -38,8 +38,8 @@ jobs:
       uses: ./.github/actions/vc-cache-mode
     - id: proofs
       name: Check whether the pull request changes the proofs, the code, or both
-      # A pull request that only changes proofs/ runs only the tests of the semantics, not the
-      # integration tests. One that changes neither proofs/ nor the inox submodule doesn't build
+      # A pull request that only changes proofs/ runs only the tests of the semantics: the test
+      # shards run without doing anything. One that changes neither proofs/ nor the inox submodule doesn't build
       # the Lean proofs, which depend on nothing else. A failed check only means that all run.
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       continue-on-error: true
@@ -109,43 +109,50 @@ jobs:
       # The benchmarks tagged slow run in Stainless Nightly instead (see Budgets.scala), except
       # those with Princess, which the VC cache makes fast
       java-opts: -Dskip-tags=slow,-princess
-      only-semantics: ${{ needs.prepare.outputs.proofs-only == 'true' }}
+      nothing-to-test: ${{ needs.prepare.outputs.proofs-only == 'true' }}
+
+  semantics:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.reused-run == '' }}
+    uses: ./.github/workflows/stainless-semantics.yml
+    with:
       skip-lean-proofs: ${{ needs.prepare.outputs.no-proofs == 'true' }}
 
   # Preserve the check required by branch protection. Require a fresh pass or
   # a passing PR run verified for the tree that reached main.
   status:
     name: tests (JDK 25)
-    needs: [prepare, tests]
+    needs: [prepare, tests, semantics]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
     - name: Report the test result
       env:
-        RESULT: ${{ needs.tests.result }}
+        TESTS: ${{ needs.tests.result }}
+        SEMANTICS: ${{ needs.semantics.result }}
         REUSED_RUN: ${{ needs.prepare.outputs.reused-run }}
       run: |
-        if [[ "$RESULT" == skipped && -n "$REUSED_RUN" ]]; then
+        if [[ "$TESTS" == skipped && "$SEMANTICS" == skipped && -n "$REUSED_RUN" ]]; then
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
           echo "Reused the successful PR run at $url for the same Git tree."
           printf 'Reused [PR CI run %s](%s) for the same Git tree.\n' "$REUSED_RUN" "$url" >> "$GITHUB_STEP_SUMMARY"
-        elif [[ "$RESULT" != success ]]; then
-          echo "The tests ended with: $RESULT"
+        elif [[ "$TESTS" != success || "$SEMANTICS" != success ]]; then
+          echo "The tests ended with: $TESTS, and the tests of the semantics with: $SEMANTICS"
           exit 1
         fi
     - name: Record the tree tested by the PR
       id: record
-      if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.tests.outputs.stainless-tree != ''
+      if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.semantics.outputs.stainless-tree != ''
       continue-on-error: true
       env:
-        TREE: ${{ needs.tests.outputs.stainless-tree }}
+        TREE: ${{ needs.semantics.outputs.stainless-tree }}
       run: printf '%s\n' "$TREE" > "$RUNNER_TEMP/stainless-ci-passed-tree"
     - name: Upload the passing PR record
       if: steps.record.outcome == 'success'
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
-        name: stainless-ci-passed-pr-${{ github.event.pull_request.number }}-${{ needs.tests.outputs.stainless-tree }}
+        name: stainless-ci-passed-pr-${{ github.event.pull_request.number }}-${{ needs.semantics.outputs.stainless-tree }}
         path: ${{ runner.temp }}/stainless-ci-passed-tree
         overwrite: true
         if-no-files-found: error
