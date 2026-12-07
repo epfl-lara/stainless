@@ -38,7 +38,8 @@ trait ExtractionCaches { self: ExtractionContext =>
       fd.flags
     )
 
-    override def hashCode: Int = key.hashCode
+    // Hashing the key walks the whole body, so it is done once.
+    override val hashCode: Int = key.hashCode
     override def equals(that: Any): Boolean = that match {
       case fk: FunctionKey => (fd eq fk.fd) || (key == fk.key)
       case _ => false
@@ -65,7 +66,7 @@ trait ExtractionCaches { self: ExtractionContext =>
       }
     )
 
-    override def hashCode: Int = key.hashCode
+    override val hashCode: Int = key.hashCode
     override def equals(that: Any): Boolean = that match {
       case sk: SortKey => (sort eq sk.sort) || (key == sk.key)
       case _ => false
@@ -93,14 +94,33 @@ trait ExtractionCaches { self: ExtractionContext =>
   /** Returns a [[CacheKey]] given some identifier and the symbols from which
     * it was taken (uses `symbols.dependencies` to compute the set of dependencies). */
   protected def getDependencyKey(id: Identifier)(using symbols: s.Symbols): CacheKey =
-    getSimpleKey(id) + SetKey(symbols.dependencies(id))
+    simpleKey(id) + SetKey(symbols.dependencies(id))
+
+  /** The simple keys of the definitions of the last symbols seen, shared by the keys
+    * of all the definitions that depend on them. */
+  private final class SimpleKeys(val symbols: s.Symbols) {
+    val keys = ConcurrentLookupMap.empty[Identifier, CacheKey]
+  }
+
+  @volatile private var simpleKeys: SimpleKeys | Null = null
+
+  /** The [[getSimpleKey]] of `id`, computed once for the given symbols. */
+  private def simpleKey(id: Identifier)(using symbols: s.Symbols): CacheKey = {
+    val current = simpleKeys
+    val keys = if (current != null && (current.symbols eq symbols)) current else {
+      val fresh = new SimpleKeys(symbols)
+      simpleKeys = fresh
+      fresh
+    }
+    keys.keys.computeIfAbsent(id)(getSimpleKey)
+  }
 
 
   /** A [[CacheKey]] that simply composes a sequence of sub-keys. */
   protected sealed class SeqKey(private val keys: Seq[CacheKey]) extends CacheKey {
     override val dependencies = keys.flatMap(_.dependencies).toOrderedSet
 
-    override def hashCode: Int = keys.hashCode
+    override val hashCode: Int = keys.hashCode
     override def equals(that: Any): Boolean = that match {
       case uk: SeqKey => keys == uk.keys
       case _ => false
@@ -117,7 +137,7 @@ trait ExtractionCaches { self: ExtractionContext =>
   protected sealed class SetKey(private val keys: Set[CacheKey]) extends CacheKey {
     override val dependencies = keys.flatMap(_.dependencies)
 
-    override def hashCode: Int = keys.hashCode
+    override val hashCode: Int = keys.hashCode
     override def equals(that: Any): Boolean = that match {
       case uk: SetKey => keys == uk.keys
       case _ => false
@@ -129,7 +149,7 @@ trait ExtractionCaches { self: ExtractionContext =>
   object SetKey {
     def apply(keys: Set[CacheKey]): SetKey = new SetKey(keys)
     def apply(ids: Set[Identifier])(using s.Symbols): SetKey =
-      SetKey(ids.map(getSimpleKey))
+      SetKey(ids.map(simpleKey))
     def apply[T: Keyable](elems: Set[T]): SetKey = {
       val gen = summon[Keyable[T]]
       SetKey(elems.map(gen.apply))

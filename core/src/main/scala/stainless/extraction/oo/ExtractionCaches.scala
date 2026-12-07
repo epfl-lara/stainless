@@ -22,7 +22,7 @@ trait ExtractionCaches extends extraction.ExtractionCaches { self: oo.Extraction
       cd.flags
     )
 
-    override def hashCode: Int = key.hashCode
+    override val hashCode: Int = key.hashCode
     override def equals(that: Any): Boolean = that match {
       case ck: ClassKey => (cd eq ck.cd) || (key == ck.key)
       case _ => false
@@ -52,7 +52,7 @@ trait ExtractionCaches extends extraction.ExtractionCaches { self: oo.Extraction
       td.flags
     )
 
-    override def hashCode: Int = key.hashCode
+    override val hashCode: Int = key.hashCode
     override def equals(that: Any): Boolean = that match {
       case tk: TypeDefKey => (td eq tk.td) || (key == tk.key)
       case _ => false
