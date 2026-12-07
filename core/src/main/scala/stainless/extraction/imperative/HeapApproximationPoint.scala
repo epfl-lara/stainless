@@ -802,6 +802,10 @@ trait HeapApproximationPoints extends HeapApproximations {
      * them: those that are trees, so that what they share can be told slot by slot, and that nothing but the object reaches into.
      * Each choice of a conditional reference is normalized on its own: the targets the other choices still point to keep what they
      * reach, and none of them is the one the intersection is built from, as building it rewrites that target.
+     *
+     * The intersection is built from the target created the fewest loop iterations back, which it keeps. Keeping an older one would
+     * move it one more iteration back at each pass over a loop that contains the choice, as when a call in the loop may or may not
+     * replace an object, until the loop head reaches it at two levels and collapses it (see `collapseIterations`).
      */
     @tailrec
     private def normalize(using symbols: Symbols): HeapPointApproximation = {
@@ -835,13 +839,19 @@ trait HeapApproximationPoints extends HeapApproximations {
         case _ => false
       }
 
+      /** The number of loop iterations back that `target` was created, as its site tells. */
+      def iterationsBack(target: HeapObject): Int = target match {
+        case HeapValueLocation(site) => site.contexts.count(_.isIteration)
+        case _ => 0
+      }
+
       def normalizeTargets(heap: HeapPointApproximation, targets: Set[HeapObject], kept: Set[HeapObject]): (HeapPointApproximation, HeapReference) = {
         val unchanged = (heap, HeapReference.union(targets.map(ExactHeapReference(_))))
         val alternatives = targets
           .map(heap.resolveObjectGraph)
           .filter(target => target.isTree && heap.isClosed(target))
           .toSeq
-          .sortBy(target => (kept(target.root), target.root.isInstanceOf[HeapOriginalLocation]))
+          .sortBy(target => (kept(target.root), target.root.isInstanceOf[HeapOriginalLocation], iterationsBack(target.root)))
 
         if (alternatives.isEmpty || kept(alternatives.head.root)) {
           return unchanged
