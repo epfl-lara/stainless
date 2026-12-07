@@ -25,7 +25,7 @@ must give the same result with the same fuel, an array being the same as the
 map and size that the encoder makes of it. A mutation test checks that reading
 Stainless's division as Inox's breaks the comparison.
 
-[`lean`](lean) is a Lake package (Lean 4.34.0, no dependencies) with the Lean
+[`lean`](lean) is a Lake package (Lean 4.36.0, no dependencies) with the Lean
 definitions of the semantics, `Stainless/Semantics.lean`, which Inox's Lean
 backend generates from `semantics.md`, and the proofs about the extraction:
 
