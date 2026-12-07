@@ -1,2 +1,2 @@
-21:19;nested;array index within bounds;invalid
-9:15;pair;array index within bounds;invalid
+8:12;pair;body assertion;invalid
+19:16;nested;body assertion;invalid
