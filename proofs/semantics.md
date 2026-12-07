@@ -55,7 +55,7 @@ checker: a value has them when it has the type they wrap, an ADT type for
 ```inox-sem
 (extend-datatype Expr
   (NoTree)
-  (Choose (res Id) (tps (List Type)) (tpe Type) (pred Expr))
+  (Choose (res Id) (tps (List Type)) (args (List Expr)) (tpe Type) (pred Expr))
   (Require (pred Expr) (body Expr))
   (Annotated (body Expr))
   (Ensuring (body Expr) (res Id) (post Expr))
@@ -136,38 +136,32 @@ termination, not by evaluation.
 
 A `choose` is a value that a model gives, as it gives the uninterpreted
 functions: the model has an interpretation named by the `choose`'s `res`, at
-the types `tps` that the value depends on, whose parameters name the
-variables that the value depends on. Its body is evaluated with them bound to
-their values, as the body of an uninterpreted function is, with a step of
-fuel. The value must have the `choose`'s type and satisfy its predicate,
-which the model is chosen to ensure wherever a value does; otherwise the run
-gets stuck.
+the types `tps` that the value depends on, and the `choose` applies it to its
+`args`, the variables that the value depends on. Its body is evaluated with
+its parameters bound to their values, as the body of an uninterpreted function
+is, with a step of fuel. The value must have the `choose`'s type and satisfy
+its predicate, which the model is chosen to ensure wherever a value does;
+otherwise the run gets stuck.
 
-The type arguments of a `choose` are those of its function when it is a
-function's body, and otherwise those that its type refers to, as
-`InoxEncoder` makes them.
+The type and value arguments of a `choose` are those of the uninterpreted
+function that `InoxEncoder` makes of it: those of its function when it is a
+function's body, and otherwise the type parameters and variables that its type
+refers to.
 
 ```inox-sem
-(define (lookup-vars (vars (List Binding)) (ids (List Id))) (Result (List Binding))
-  (match ids
-    ((Nil) (Ok (Nil)))
-    ((Cons x rest)
-      (let! ((v (lookup-var vars x))
-             (bs (lookup-vars vars rest)))
-        (Ok (Cons (Binding x v) bs))))))
-
-(case eval (Choose res tps tpe pred)
-  (if (<= fuel 0)
-    (OutOfFuel)
-    (match P
-      ((Program _ _ _ is _ _)
-        (let! ((i (lookup-interpretation is res (resolve-all (env-types env) tps))))
-          (match i
-            ((Interpretation _ _ params body)
-              (let! ((bs (lookup-vars (env-vars env) params))
-                     (v (eval P (- fuel 1) (Env (Nil) bs) body))
-                     (b (eval-bool P fuel (env-bind env res v) pred)))
-                (if (and b (has-type P env v tpe)) (Ok v) (Stuck))))))))))
+(case eval (Choose res tps args tpe pred)
+  (let! ((vs (eval-list P fuel env args)))
+    (if (<= fuel 0)
+      (OutOfFuel)
+      (match P
+        ((Program _ _ _ is _ _)
+          (let! ((i (lookup-interpretation is res (resolve-all (env-types env) tps))))
+            (match i
+              ((Interpretation _ _ params body)
+                (let! ((bs (bind-all params vs))
+                       (v (eval P (- fuel 1) (Env (Nil) bs) body))
+                       (b (eval-bool P fuel (env-bind env res v) pred)))
+                  (if (and b (has-type P env v tpe)) (Ok v) (Stuck)))))))))))
 ```
 
 ## Pattern matching
@@ -518,17 +512,25 @@ side in the order in which matching binds them: a pattern's own binder first,
 then those of its subpatterns, in order. The parameter of a refinement pattern
 is bound in its predicate only.
 
-A `choose` reads the parameters of its interpretation from the environment by
-their names, which aren't in the expression, so matching it would pair no
-variable for them: a `choose` matches no expression, and a closure whose body
-holds one is equivalent to no other closure.
+A `choose` matches a `choose` of the same interpretation whose arguments,
+type and predicate match, its `res` being bound in its predicate. Its value
+must have its type in its environment, so the oracle must answer alike on
+equivalent values at matching types in environments that give equivalent
+values to the variables that the types pair: those of two equivalent
+closures with a parameter of each type.
 
 ```inox-sem
 (case pair-expr (NoTree)
   (match f ((NoTree) (Some (Nil))) (_ (None))))
 
-(case pair-expr (Choose res1 tps1 tpe1 pred1)
-  (None))
+(case pair-expr (Choose res1 tps1 args1 tpe1 pred1)
+  (match f
+    ((Choose res2 tps2 args2 tpe2 pred2)
+      (join-pairs (pairs-if (and (= res1 res2) (= tps1 tps2)))
+        (join-pairs (pair-types rho tps1 tps2)
+          (join-pairs (pair-exprs rho args1 args2)
+            (join-pairs (pair-type rho tpe1 tpe2) (pair-expr (Cons (IdPair res1 res2) rho) pred1 pred2))))))
+    (_ (None))))
 
 (case pair-expr (Require pred1 body1)
   (match f ((Require pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
@@ -690,4 +692,11 @@ holds one is equivalent to no other closure.
               (join-pairs (pair-guard inner g h)
                 (join-pairs (pair-expr inner r s) (pair-cases rho cs2 ds2))))))
         (_ (None))))))
+
+(define (respects-has-type (P Program) (env Env) (x Id) (v Value) (tpe Type)
+    (env2 Env) (y Id) (w Value) (tpe2 Type)) Bool
+  (or (not (and (equiv-value v w)
+        (equiv-value (ClosureV (Cons (Param x tpe) (Nil)) (UnitLiteral) env)
+          (ClosureV (Cons (Param y tpe2) (Nil)) (UnitLiteral) env2))))
+    (= (has-type P env v tpe) (has-type P env2 w tpe2))))
 ```

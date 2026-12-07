@@ -181,7 +181,7 @@ object Semantics {
   final case class MapUpdated(map: Expr, key: Expr, value: Expr) extends Expr
   final case class MapMerge(mask: Expr, map1: Expr, map2: Expr) extends Expr
   final case class NoTree() extends Expr
-  final case class Choose(res: Id, tps: List[Type], tpe: Type, pred: Expr) extends Expr
+  final case class Choose(res: Id, tps: List[Type], args: List[Expr], tpe: Type, pred: Expr) extends Expr
   final case class Require(pred: Expr, body: Expr) extends Expr
   final case class Annotated(body: Expr) extends Expr
   final case class Ensuring(body: Expr, res: Id, post: Expr) extends Expr
@@ -1440,36 +1440,40 @@ object Semantics {
         }
       case NoTree() =>
         Stuck()
-      case Choose(res, tps, tpe, pred) =>
-        (if ((fuel <= BigInt(0))) {
-          OutOfFuel()
-        } else {
-          ((v_P) match {
-            case Program(_, _, _, is, _, _) => lookup_interpretation(is, res, resolve_all(env_types(env), tps)) match {
-                case Ok(i) => ((i) match {
-                  case Interpretation(_, _, params, body) => lookup_vars(env_vars(env), params) match {
-                      case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body) match {
-                        case Ok(v) => eval_bool(v_P, fuel, env_bind(env, res, v), pred) match {
-                          case Ok(b) => (if ((b && has_type(v_P, env, v, tpe))) {
-                            Ok(v)
-                          } else {
-                            Stuck()
-                          })
+      case Choose(res, tps, args, tpe, pred) =>
+        eval_list(v_P, fuel, env, args) match {
+          case Ok(vs) => (if ((fuel <= BigInt(0))) {
+            OutOfFuel()
+          } else {
+            ((v_P) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, res, resolve_all(env_types(env), tps)) match {
+                  case Ok(i) => ((i) match {
+                    case Interpretation(_, _, params, body) => bind_all(params, vs) match {
+                        case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body) match {
+                          case Ok(v) => eval_bool(v_P, fuel, env_bind(env, res, v), pred) match {
+                            case Ok(b) => (if ((b && has_type(v_P, env, v, tpe))) {
+                              Ok(v)
+                            } else {
+                              Stuck()
+                            })
+                            case Stuck() => Stuck()
+                            case OutOfFuel() => OutOfFuel()
+                          }
                           case Stuck() => Stuck()
                           case OutOfFuel() => OutOfFuel()
                         }
                         case Stuck() => Stuck()
                         case OutOfFuel() => OutOfFuel()
                       }
-                      case Stuck() => Stuck()
-                      case OutOfFuel() => OutOfFuel()
-                    }
-                })
-                case Stuck() => Stuck()
-                case OutOfFuel() => OutOfFuel()
-              }
+                  })
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
+            })
           })
-        })
+          case Stuck() => Stuck()
+          case OutOfFuel() => OutOfFuel()
+        }
       case Require(pred, body) =>
         eval_bool(v_P, fuel, env, pred) match {
           case Ok(b) => (if (b) {
@@ -4218,8 +4222,11 @@ object Semantics {
           case NoTree() => Some(Nil())
           case _ => None()
         })
-      case Choose(res1, tps1, tpe1, pred1) =>
-        None()
+      case Choose(res1, tps1, args1, tpe1, pred1) =>
+        ((f) match {
+          case Choose(res2, tps2, args2, tpe2, pred2) => join_pairs(pairs_if(((res1 == res2) && (tps1 == tps2))), join_pairs(pair_types(rho, tps1, tps2), join_pairs(pair_exprs(rho, args1, args2), join_pairs(pair_type(rho, tpe1, tpe2), pair_expr(Cons(IdPair(res1, res2), rho), pred1, pred2)))))
+          case _ => None()
+        })
       case Require(pred1, body1) =>
         ((f) match {
           case Require(pred2, body2) => join_pairs(pair_expr(rho, pred1, pred2), pair_expr(rho, body1, body2))
@@ -4606,20 +4613,6 @@ object Semantics {
 
     def respects_quantifier(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr, env2: Env, params2: List[Param], body2: Expr): Boolean =
       (!(equiv_value(ClosureV(params, body, env), ClosureV(params2, body2, env2))) || (forall_result(v_P, fuel, env, params, body) == forall_result(v_P, fuel, env2, params2, body2)))
-
-    def lookup_vars(vars: List[Binding], ids: List[Id]): Result[List[Binding]] =
-      ((ids) match {
-        case Nil() => Ok(Nil())
-        case Cons(x, rest) => lookup_var(vars, x) match {
-            case Ok(v) => lookup_vars(vars, rest) match {
-              case Ok(bs) => Ok(Cons(Binding(x, v), bs))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
-      })
 
     def eval_cases(v_P: Program, fuel: BigInt, env: Env, v: Value, cases: List[MatchCase], none: Result[Value]): Result[Value] =
       ((cases) match {
@@ -5074,5 +5067,8 @@ object Semantics {
             case _ => None()
           })
       })
+
+    def respects_has_type(v_P: Program, env: Env, x: Id, v: Value, tpe: Type, env2: Env, y: Id, w: Value, tpe2: Type): Boolean =
+      (!((equiv_value(v, w) && equiv_value(ClosureV(Cons(Param(x, tpe), Nil()), UnitLiteral(), env), ClosureV(Cons(Param(y, tpe2), Nil()), UnitLiteral(), env2)))) || (has_type(v_P, env, v, tpe) == has_type(v_P, env2, w, tpe2)))
   }
 }

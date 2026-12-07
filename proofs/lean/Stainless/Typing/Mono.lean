@@ -429,14 +429,15 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
   | succ s ih =>
     intro e hs env
     cases e
-    case Choose res tps tpe pred =>
+    case Choose res tps args tpe pred =>
       simp at hs
       rw [eval, eval]
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
       by_cases h0 : n ≤ 0
       · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
       rw [dite_eq_right_of_eq_false (eq_false h0),
         dite_eq_right_of_eq_false (eq_false (by omega : ¬ m ≤ 0))]
-      obtain ⟨fs, cs, ss, is, eq⟩ := P
+      obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
       dsimp only
       split
       · rename_i i hi

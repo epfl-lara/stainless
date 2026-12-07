@@ -230,12 +230,15 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       case JVMLShiftRight(a, b) => scala.Some(for (x <- expr(a); y <- expr(b)) yield S.JVMLShiftRight(x, y))
       case NoTree(_) => scala.Some(scala.Some(S.NoTree()))
       case c @ Choose(res, pred) =>
-        // The type arguments of the uninterpreted function that `InoxEncoder` makes of it
-        val tps = current match {
-          case scala.Some(fd) if fd.fullBody eq c => fd.tparams.map(_.tp)
-          case _ => exprOps.chooseCall(c).tps
+        // The type and value arguments of the uninterpreted function that `InoxEncoder` makes of it
+        val (tps, args) = current match {
+          case scala.Some(fd) if fd.fullBody eq c => (fd.tparams.map(_.tp), fd.params.map(_.toVariable))
+          case _ =>
+            val call = exprOps.chooseCall(c)
+            (call.tps, call.args)
         }
-        scala.Some(for (ts <- all(tps.map(tpe)); t <- tpe(res.tpe); p <- expr(pred)) yield S.Choose(res.id, ts, t, p))
+        scala.Some(for (ts <- all(tps.map(tpe)); as <- all(args.map(expr)); t <- tpe(res.tpe); p <- expr(pred))
+          yield S.Choose(res.id, ts, as, t, p))
       case Annotated(b, _) => scala.Some(expr(b).map(S.Annotated(_)))
       case Decreases(_, b) => scala.Some(expr(b).map(S.Decreases(_)))
       case FiniteArray(elems, _) => scala.Some(all(elems.map(expr)).map(S.FiniteArray(_)))
