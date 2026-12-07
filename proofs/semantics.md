@@ -519,7 +519,11 @@ equivalent values at matching types in environments that give equivalent
 values to the variables that the types pair: those of two equivalent
 closures with a parameter of each type.
 
+Two arrays are equivalent when their elements are.
+
 ```inox-sem
+(case equiv-value (ArrayV xs) (match w ((ArrayV ys) (equiv-values xs ys)) (_ false)))
+
 (case pair-expr (NoTree)
   (match f ((NoTree) (Some (Nil))) (_ (None))))
 

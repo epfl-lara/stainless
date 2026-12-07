@@ -4480,37 +4480,66 @@ object Semantics {
           })
       })
 
-    def equiv_value(v: Value, w: Value): Boolean =
-      ((v) match {
-        case TupleV(vs) => ((w) match {
-            case TupleV(ws) => equiv_values(vs, ws)
-            case _ => false
-          })
-        case ClosureV(ps, b, Env(tys, vars)) => ((w) match {
-            case ClosureV(qs, c, Env(tys2, vars2)) => ((tys == tys2) && ((join_pairs(pair_params(Nil(), ps, qs), pair_expr(bind_pairs(ps, qs, Nil()), b, c))) match {
-                case Some(pairs) => equiv_captures(pairs, vars, vars2)
-                case None() => false
-              }))
-            case _ => false
-          })
-        case SetV(t, xs) => ((w) match {
-            case SetV(u, ys) => ((t == u) && equiv_values(xs, ys))
-            case _ => false
-          })
-        case BagV(t, xs) => ((w) match {
-            case BagV(u, ys) => ((t == u) && equiv_bag(xs, ys))
-            case _ => false
-          })
-        case MapV(k, t, xs, d) => ((w) match {
-            case MapV(k2, t2, ys, e) => (((k == k2) && (t == t2)) && (equiv_map(xs, ys) && equiv_value(d, e)))
-            case _ => false
-          })
-        case ADTV(c, tps, vs) => ((w) match {
-            case ADTV(c2, tps2, ws) => (((c == c2) && (tps == tps2)) && equiv_values(vs, ws))
-            case _ => false
-          })
-        case _ => (v == w)
-      })
+    def equiv_value(v: Value, w: Value): Boolean = v match {
+      case IntV(_) =>
+        (v == w)
+      case BoolV(_) =>
+        (v == w)
+      case UnitV() =>
+        (v == w)
+      case CharV(_) =>
+        (v == w)
+      case RealV(_, _) =>
+        (v == w)
+      case StringV(_) =>
+        (v == w)
+      case BVV(_, _, _) =>
+        (v == w)
+      case FPV(_, _, _) =>
+        (v == w)
+      case RoundingModeV(_) =>
+        (v == w)
+      case TupleV(vs) =>
+        ((w) match {
+          case TupleV(ws) => equiv_values(vs, ws)
+          case _ => false
+        })
+      case ClosureV(ps, b, env) =>
+        ((env) match {
+          case Env(tys, vars) => ((w) match {
+              case ClosureV(qs, c, Env(tys2, vars2)) => ((tys == tys2) && ((join_pairs(pair_params(Nil(), ps, qs), pair_expr(bind_pairs(ps, qs, Nil()), b, c))) match {
+                  case Some(pairs) => equiv_captures(pairs, vars, vars2)
+                  case None() => false
+                }))
+              case _ => false
+            })
+        })
+      case SetV(t, xs) =>
+        ((w) match {
+          case SetV(u, ys) => ((t == u) && equiv_values(xs, ys))
+          case _ => false
+        })
+      case BagV(t, xs) =>
+        ((w) match {
+          case BagV(u, ys) => ((t == u) && equiv_bag(xs, ys))
+          case _ => false
+        })
+      case MapV(k, t, xs, d) =>
+        ((w) match {
+          case MapV(k2, t2, ys, e) => (((k == k2) && (t == t2)) && (equiv_map(xs, ys) && equiv_value(d, e)))
+          case _ => false
+        })
+      case ADTV(c, tps, vs) =>
+        ((w) match {
+          case ADTV(c2, tps2, ws) => (((c == c2) && (tps == tps2)) && equiv_values(vs, ws))
+          case _ => false
+        })
+      case ArrayV(xs) =>
+        ((w) match {
+          case ArrayV(ys) => equiv_values(xs, ys)
+          case _ => false
+        })
+    }
 
     def equiv_values(vs: List[Value], ws: List[Value]): Boolean =
       ((vs) match {

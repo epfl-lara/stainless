@@ -4771,23 +4771,43 @@ def unbound (y : Id) (vars : List Binding) : Bool :=
 
 mutual
 def equiv_value (v : Value) (w : Value) : Bool :=
-  (match v with
+  match v with
+  | (Value.IntV _) =>
+    (decide (v = w))
+  | (Value.BoolV _) =>
+    (decide (v = w))
+  | Value.UnitV =>
+    (decide (v = w))
+  | (Value.CharV _) =>
+    (decide (v = w))
+  | (Value.RealV _ _) =>
+    (decide (v = w))
+  | (Value.StringV _) =>
+    (decide (v = w))
+  | (Value.BVV _ _ _) =>
+    (decide (v = w))
+  | (Value.FPV _ _ _) =>
+    (decide (v = w))
+  | (Value.RoundingModeV _) =>
+    (decide (v = w))
   | (Value.TupleV vs) =>
     (match w with
     | (Value.TupleV ws) =>
       (equiv_values vs ws)
     | _ =>
       false)
-  | (Value.ClosureV ps b (Env.Env tys vars)) =>
-    (match w with
-    | (Value.ClosureV qs c (Env.Env tys2 vars2)) =>
-      ((decide (tys = tys2)) && (match (join_pairs (pair_params List.nil ps qs) (pair_expr (bind_pairs ps qs List.nil) b c)) with
-      | (Option.some pairs) =>
-        (equiv_captures pairs vars vars2)
-      | Option.none =>
+  | (Value.ClosureV ps b env) =>
+    (match env with
+    | (Env.Env tys vars) =>
+      (match w with
+      | (Value.ClosureV qs c (Env.Env tys2 vars2)) =>
+        ((decide (tys = tys2)) && (match (join_pairs (pair_params List.nil ps qs) (pair_expr (bind_pairs ps qs List.nil) b c)) with
+        | (Option.some pairs) =>
+          (equiv_captures pairs vars vars2)
+        | Option.none =>
+          false))
+      | _ =>
         false))
-    | _ =>
-      false)
   | (Value.SetV t xs) =>
     (match w with
     | (Value.SetV u ys) =>
@@ -4812,8 +4832,12 @@ def equiv_value (v : Value) (w : Value) : Bool :=
       (((decide (c = c2)) && (decide (tps = tps2))) && (equiv_values vs ws))
     | _ =>
       false)
-  | _ =>
-    (decide (v = w)))
+  | (Value.ArrayV xs) =>
+    (match w with
+    | (Value.ArrayV ys) =>
+      (equiv_values xs ys)
+    | _ =>
+      false)
 termination_by (sizeOf v + sizeOf w, 0, 0)
 
 def equiv_values (vs : List Value) (ws : List Value) : Bool :=
