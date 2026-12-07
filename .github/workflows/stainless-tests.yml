@@ -1,9 +1,9 @@
 name: Stainless tests
 
 # Builds Stainless once and runs its unit, integration and sbt plugin tests in
-# two shards on GitHub-hosted runners (4 cores, 16 GB), and the tests and Lean
-# proofs of its semantics in a third job. Called by Stainless CI,
-# and by Inox's CI to test Stainless against an Inox change.
+# two shards on GitHub-hosted runners (4 cores, 16 GB). The tests and Lean
+# proofs of its semantics are in stainless-semantics.yml. Called by Stainless
+# CI, and by Inox's CI to test Stainless against an Inox change.
 on:
   workflow_call:
     inputs:
@@ -25,22 +25,11 @@ on:
         description: Globs of the benchmarks to remove, relative to frontends/benchmarks, one per line
         type: string
         default: ''
-      skip-semantics:
+      nothing-to-test:
         description: >
-          Skip the tests of Stainless's semantics (proofs/), for an Inox change to Inox's semantics
-          that Stainless's extension of it must follow
-        type: boolean
-        default: false
-      skip-lean-proofs:
-        description: >
-          Don't build the Lean proofs of the semantics, for a change to neither proofs/ nor Inox,
-          on which nothing else in them depends
-        type: boolean
-        default: false
-      only-semantics:
-        description: >
-          Run only the tests of Stainless's semantics, not the unit, integration and sbt plugin
-          tests, for a change to proofs/ alone
+          Run every job without doing anything, for a caller that has nothing to test (such as
+          Inox's downstream CI for a push to main that reuses a pull request build), so that it
+          shows no skipped checks
         type: boolean
         default: false
       java-opts:
@@ -92,29 +81,38 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       tree: ${{ steps.sha.outputs.tree }}
+    # Runs, doing nothing, when there is nothing to run, rather than being
+    # skipped, so that callers show no skipped checks.
+    env:
+      RUN: ${{ !inputs.nothing-to-test }}
     steps:
+    - name: Nothing to run
+      if: env.RUN != 'true'
+      run: echo "::notice::Nothing to build, as this run tests nothing (nothing-to-test)."
     - name: Checkout
+      if: env.RUN == 'true'
       uses: actions/checkout@v7
       with:
         repository: ${{ inputs.stainless-repository || github.repository }}
         ref: ${{ inputs.stainless-ref }}
         submodules: recursive
     - id: sha
+      if: env.RUN == 'true'
       run: |
         sha=$(git rev-parse HEAD)
         tree=$(git rev-parse 'HEAD^{tree}')
         printf 'sha=%s\ntree=%s\n' "$sha" "$tree" >> "$GITHUB_OUTPUT"
     - name: Download the Inox to test
-      if: inputs.inox-artifact != ''
+      if: ${{ env.RUN == 'true' && inputs.inox-artifact != '' }}
       uses: actions/download-artifact@v8
       with:
         name: ${{ inputs.inox-artifact }}
         path: ${{ runner.temp }}/inox
     - name: Use it instead of the inox submodule
-      if: inputs.inox-artifact != ''
+      if: ${{ env.RUN == 'true' && inputs.inox-artifact != '' }}
       run: rm -rf inox && mkdir inox && tar -xf "$RUNNER_TEMP/inox/inox.tar" -C inox
     - name: Remove the skipped benchmarks
-      if: inputs.skip-benchmarks != ''
+      if: ${{ env.RUN == 'true' && inputs.skip-benchmarks != '' }}
       working-directory: frontends/benchmarks
       env:
         BENCHMARKS: ${{ inputs.skip-benchmarks }}
@@ -130,86 +128,39 @@ jobs:
           fi
         done <<< "$BENCHMARKS"
     - name: Setup JDK
+      if: env.RUN == 'true'
       uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: 25
     - name: Install sbt
+      if: env.RUN == 'true'
       # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
         version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
         wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Fetch sbt dependencies
+      if: env.RUN == 'true'
       uses: ./.github/actions/sbt-dependencies
       with:
         key: tests
     - name: Build and Package
+      if: env.RUN == 'true'
       # The package, as stainless-ci.sh --build-only makes it, and the classes of the tests
       run: sbt -batch sbtVersion Universal/stage Test/compile IntegrationTest/compile
     - name: Archive the build
+      if: env.RUN == 'true'
       # tar keeps the modification times, so sbt finds nothing to recompile.
       run: tar -I 'zstd -T0' -cf "$RUNNER_TEMP/stainless-build.tar.zst" .
     - name: Upload the build
+      if: env.RUN == 'true'
       uses: actions/upload-artifact@v7
       with:
         name: stainless-build
         path: ${{ runner.temp }}/stainless-build.tar.zst
         compression-level: 0
         retention-days: 1
-
-  # Stainless's semantics (proofs/semantics.md) extends Inox's: the evaluator generated from them,
-  # the test that InoxEncoder preserves their meaning, and the Lean proofs about them. With
-  # another Inox than the submodule's, it first regenerates the evaluator and the Lean
-  # definitions from that Inox's semantics, so that an Inox change to its semantics is tested
-  # against Stainless's extension and proofs.
-  semantics:
-    needs: build
-    if: ${{ !inputs.skip-semantics }}
-    name: semantics
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-    - name: Download the build
-      uses: actions/download-artifact@v8
-      with:
-        name: stainless-build
-        path: ${{ runner.temp }}
-    - name: Unpack the build
-      run: tar -I zstd -xf "$RUNNER_TEMP/stainless-build.tar.zst" && rm "$RUNNER_TEMP/stainless-build.tar.zst"
-    - name: Setup JDK
-      uses: actions/setup-java@v6
-      with:
-        distribution: temurin
-        java-version: 25
-    - name: Install sbt
-      run: |
-        version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
-        wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
-        echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
-    - name: Fetch sbt dependencies
-      uses: ./.github/actions/sbt-dependencies
-      with:
-        key: tests
-        save: 'false'
-    - name: Regenerate the semantics from the Inox under test
-      if: inputs.inox-artifact != ''
-      run: |
-        sbt -batch stainless-proofs/run
-        git status --short proofs
-    - name: Test the semantics
-      run: sbt -batch stainless-proofs/test
-    - name: Install Lean
-      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/lean/lean-toolchain') != '' }}
-      run: |
-        version=$(sed -n 's|^leanprover/lean4:v||p' proofs/lean/lean-toolchain)
-        wget -q "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst" -O - |
-          tar -I zstd -x -C "$RUNNER_TEMP"
-        echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
-    - name: Build the Lean proofs
-      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/lean/lean-toolchain') != '' }}
-      working-directory: proofs/lean
-      run: lake build
 
   # The tests take about 30 minutes on a 4-core runner when run one suite at a
   # time, and 19 when run two at a time, so two shards make a run about 15
@@ -220,7 +171,6 @@ jobs:
   # run in the last shard.
   tests:
     needs: build
-    if: ${{ !inputs.only-semantics }}
     name: shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     # A shard takes about 12 minutes. Without this limit, a test that hangs
@@ -233,37 +183,51 @@ jobs:
           - shard: 1
           - shard: 2
             then: test scripted
+    # Runs, doing nothing, when there is nothing to run, rather than being
+    # skipped, so that callers show no skipped checks.
+    env:
+      RUN: ${{ !inputs.nothing-to-test }}
     steps:
+    - name: Nothing to run
+      if: env.RUN != 'true'
+      run: echo "::notice::Nothing to test (nothing-to-test)."
     - name: Download the build
+      if: env.RUN == 'true'
       uses: actions/download-artifact@v8
       with:
         name: stainless-build
         path: ${{ runner.temp }}
     - name: Unpack the build
+      if: env.RUN == 'true'
       run: tar -I zstd -xf "$RUNNER_TEMP/stainless-build.tar.zst" && rm "$RUNNER_TEMP/stainless-build.tar.zst"
     - name: Setup JDK
+      if: env.RUN == 'true'
       uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: 25
     - name: Install solvers
+      if: env.RUN == 'true'
       uses: ./.github/actions/install-solvers
     - name: Install sbt
+      if: env.RUN == 'true'
       # The launcher of the build's sbt version, which runs sbt with the options that JDK 25 needs
       run: |
         version=$(sed -n 's/^sbt\.version=//p' project/build.properties)
         wget -q "https://github.com/sbt/sbt/releases/download/v$version/sbt-$version.tgz" -O - | tar xz -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/sbt/bin" >> "$GITHUB_PATH"
     - name: Fetch sbt dependencies
+      if: env.RUN == 'true'
       # The build job saved them under the same build files, so this finds them and runs nothing
       uses: ./.github/actions/sbt-dependencies
       with:
         key: tests
         save: 'false'
     - name: Put Stainless on the PATH
+      if: env.RUN == 'true'
       run: echo "$PWD/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
     - name: Restore the VC cache of the last nightly run
-      if: inputs.vc-cache == 'use'
+      if: ${{ env.RUN == 'true' && inputs.vc-cache == 'use' }}
       id: vc-cache
       continue-on-error: true
       uses: actions/cache/restore@v6
@@ -274,7 +238,7 @@ jobs:
         restore-keys: vccache-tests-
     - name: Prepare the VC cache
       id: vc-cache-opt
-      if: inputs.vc-cache != 'off'
+      if: ${{ env.RUN == 'true' && inputs.vc-cache != 'off' }}
       env:
         MODE: ${{ inputs.vc-cache }}
         RESTORED: ${{ steps.vc-cache.outputs.cache-matched-key }}
@@ -290,7 +254,7 @@ jobs:
           echo "VC cache: $before VCs from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - name: Restore the SMT-LIB answer cache of the last run that produced it
-      if: inputs.smt-cache == 'use'
+      if: ${{ env.RUN == 'true' && inputs.smt-cache == 'use' }}
       id: smt-cache
       continue-on-error: true
       uses: actions/cache/restore@v6
@@ -302,7 +266,7 @@ jobs:
         restore-keys: smtcache-tests-${{ matrix.shard }}-
     - name: Prepare the SMT-LIB answer cache
       id: smt-cache-opt
-      if: inputs.smt-cache != 'off'
+      if: ${{ env.RUN == 'true' && inputs.smt-cache != 'off' }}
       env:
         MODE: ${{ inputs.smt-cache }}
         RESTORED: ${{ steps.smt-cache.outputs.cache-matched-key }}
@@ -316,9 +280,10 @@ jobs:
           echo "SMT-LIB answer cache: $(du -sh "$SMT_CACHE_DIR" | cut -f1) from ${RESTORED:-no cache found}" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - name: Run tests
+      if: env.RUN == 'true'
       run: sbt -batch -Dtest-shard=${{ matrix.shard }}/2 -Dtest-parallelism=2 -Dtestcase-parallelism=5 ${{ steps.vc-cache-opt.outputs.opt }} ${{ steps.smt-cache-opt.outputs.opt }} IntegrationTest/test ${{ matrix.then }}
     - name: SMT-LIB answer cache statistics
-      if: ${{ !cancelled() && inputs.smt-cache != 'off' }}
+      if: ${{ env.RUN == 'true' && !cancelled() && inputs.smt-cache != 'off' }}
       run: |
         # Each JVM that used the cache adds a line of hits, misses and answers stored
         if [ -f "$SMT_CACHE_DIR/stats.log" ]; then
@@ -327,13 +292,13 @@ jobs:
         fi
     - name: Save the SMT-LIB answer cache of the shard
       # Even when some tests fail: the answers don't depend on the tests' outcomes
-      if: ${{ !cancelled() && inputs.smt-cache == 'produce' }}
+      if: ${{ env.RUN == 'true' && !cancelled() && inputs.smt-cache == 'produce' }}
       uses: actions/cache/save@v6
       with:
         path: ${{ env.SMT_CACHE_DIR }}
         key: smtcache-tests-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: VC cache statistics
-      if: ${{ !cancelled() && inputs.vc-cache != 'off' }}
+      if: ${{ env.RUN == 'true' && !cancelled() && inputs.vc-cache != 'off' }}
       env:
         BEFORE: ${{ steps.vc-cache-opt.outputs.before }}
       run: |
@@ -341,7 +306,7 @@ jobs:
         after=$(( $( [ -f "$file" ] && stat -c %s "$file" || echo 0) / 32 ))
         echo "VC cache: $after VCs after the tests, $(( after - BEFORE )) added by this run" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Upload the VC cache of the shard
-      if: ${{ !cancelled() && inputs.vc-cache == 'produce' }}
+      if: ${{ env.RUN == 'true' && !cancelled() && inputs.vc-cache == 'produce' }}
       uses: actions/upload-artifact@v7
       with:
         name: vc-cache-tests-shard-${{ matrix.shard }}
@@ -350,7 +315,7 @@ jobs:
         if-no-files-found: warn
     - name: Slowest tests
       # In the log and the job summary, to see which tests hold up the shard
-      if: ${{ !cancelled() }}
+      if: ${{ env.RUN == 'true' && !cancelled() }}
       run: |
         python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
         import glob, os, xml.etree.ElementTree as ET
@@ -365,7 +330,7 @@ jobs:
             print(f"| {time:.1f} s | {status} | {name} |")
         EOF
     - name: Upload the test reports
-      if: ${{ !cancelled() }}
+      if: ${{ env.RUN == 'true' && !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: stainless-test-reports-${{ strategy.job-index }}
