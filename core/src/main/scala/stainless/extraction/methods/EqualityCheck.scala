@@ -507,7 +507,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         unsafe(td.rhs).foreach { why =>
           report(
             td,
-            s"Cannot define the type member `${std.id.name}` as `${td.rhs.asString}`: $why, and `${std.id.name}` is not annotated `@noeq`"
+            s"Cannot define the type member `${std.id.name}` as `${typeName(td.rhs)}`: $why, and `${std.id.name}` is not annotated `@noeq`"
           )
         }
       }
