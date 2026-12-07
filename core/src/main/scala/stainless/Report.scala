@@ -188,7 +188,6 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
     val skipped = ctx.options.findOptionOrDefault(verification.optSkipVerification)
     val termOff = ctx.options.findOptionOrDefault(stainless.termination.optCheckMeasures).isNo
     val explicitChoose = sd.constructsUsage.hasExplicitChoose
-    val missingImpl = sd.constructsUsage.hasMissingImpl
     val externs = sd.constructsUsage.hasExtern
     val cache = ctx.options.findOptionOrDefault(verification.optVCCache)
     val solvers = ctx.options.findOptionOrDefault(inox.optSelectedSolvers).toSeq.sorted.mkString(", ")
@@ -225,7 +224,6 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
       val skipStr = if (skipped) Some(yellowBold("VCs skipped")) else None
       val termOffStr = if (termOff) Some(redBold("termination off")) else None
       val explicitChooseStr = if (explicitChoose) Some(redBold("explicit choose")) else None
-      val missingImplsStr = if (missingImpl) Some(redBold("missing implementations")) else None
       val externsStr = if (externs) Some(yellowBold("@extern")) else None
       val cacheStr = if (cache) Some("cache") else None
       val aaStr = if (sd.antiAliasing.hasRun) Some("anti-aliasing") else None
@@ -235,7 +233,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
       val teStr = if (sd.typeEncoding.hasRun) Some("type encoding") else None
       val ceStr = if (sd.chooseInjection.hasRun) Some(yellowBold("choose injection")) else None
       val batchedStr = if (batched) Some("batched") else Some("non-batched")
-      val items = Seq(admitStr, skipStr, termOffStr, explicitChooseStr, missingImplsStr, externsStr, cacheStr,
+      val items = Seq(admitStr, skipStr, termOffStr, explicitChooseStr, externsStr, cacheStr,
         aaStr, reStr, weStr, ieStr, teStr, ceStr, Some(solvers), batchedStr).flatten
       s"""Verification pipeline summary:
          |${join(items, prefix = indent.spaces)}""".stripMargin
@@ -278,7 +276,7 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
         val res =
           s"""${(indent + 2).spaces}-${if (isLib) "Library" else "User"}:
              |${Seq(freeFns(cu.freeFns, indent + 4), classes(cu.classes, indent + 4)).flatten.mkString("\n")}""".stripMargin
-        if (isLib || c == UsedConstruct.NotImplemented) withMultilineColor(res, Console.YELLOW, Console.BOLD)
+        if (isLib) withMultilineColor(res, Console.YELLOW, Console.BOLD)
         else withMultilineColor(res, Console.RED, Console.BOLD)
       }
 
@@ -290,13 +288,9 @@ trait AbstractReport[SelfType <: AbstractReport[SelfType]] { self: SelfType =>
           val msg = c match {
             case UsedConstruct.Extern => "The following definitions are @extern"
             case UsedConstruct.Choose => "The following definitions contain explicit choose"
-            case UsedConstruct.NotImplemented => "The following definitions contain missing implementation"
           }
           val msg2 = s"${indent.spaces}-$msg:"
-          val headerColor = {
-            if (user.isEmpty || c == UsedConstruct.NotImplemented) Console.YELLOW
-            else Console.RED
-          }
+          val headerColor = if (user.isEmpty) Console.YELLOW else Console.RED
           withColor(msg2, headerColor, Console.BOLD)
         }
         Some(Seq(Some(header), user, lib).flatten.mkString("\n"))

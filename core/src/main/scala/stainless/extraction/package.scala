@@ -33,7 +33,7 @@ import inox.collections.*
     "SelfTypes"                 -> "Cast this to the self type of its class",
     "MemberClasses"             -> "Encode the path-dependent types of member classes as refinements",
     "OuterIdentities"           -> "Assign identities to instances of classes with member classes",
-    "ConstructsUsage"           -> "Collect uses of `choose`, `@extern` and `???` for the summary report",
+    "ConstructsUsage"           -> "Collect uses of `choose` and `@extern` for the summary report",
     "PartialFunctions"          -> "Lift partial function preconditions",
     "XlangLowering"             -> "Lowering phase at the end of xlang phases",
     "InnerClasses"              -> "Lift inner classes",

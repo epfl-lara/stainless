@@ -92,15 +92,6 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
         case InnerClass(id) => Env.Field(vd.id, id)
         case _ => sys.error(s"Expected to be in OuterClass or InnerClass env (but is in $this)")
       }
-
-      def flags: Seq[Flag] = this match {
-        case OuterFreeFun => syms.functions(outermostId).flags
-        case InnerFreeFun(lfd) => lfd.flags
-        case Method(m, _) => m.flags
-        case InnerOfMethod(lmd, _, _) => lmd.flags
-        case _ => Seq.empty
-      }
-      def isExternOrAbstractFunction: Boolean = flags.exists(f => f == IsAbstract || f == Extern)
     }
 
     def buildSummary: SummaryData = {
@@ -141,13 +132,6 @@ class ConstructsUsage(override val s: Trees)(override val t: s.type)(using overr
     override def traverse(e: Expr, env: Env): Unit = e match {
       case Choose(_, _) =>
         addUsedConstruct(UsedConstruct.Choose, env)
-        super.traverse(e, env)
-      case NoTree(_) =>
-        // Note that @extern and abstract function have their bodies replaced with "???" by the frontend.
-        // We do not report @extern functions because they are already reported for being @extern.
-        if (!env.isExternOrAbstractFunction) {
-          addUsedConstruct(UsedConstruct.NotImplemented, env)
-        }
         super.traverse(e, env)
       case LetClass(classes, body) =>
         classes.foreach(traverse(_, env))
@@ -244,12 +228,10 @@ object ConstructsUsage extends ExtractionPipelineCreator {
   enum UsedConstruct {
     case Choose
     case Extern
-    case NotImplemented
   }
 
   case class FunctionUsedConstructs(fn: Identifier, constructs: Set[UsedConstruct], innerFns: Map[Identifier, Set[UsedConstruct]]) {
     def hasExplicitChoose: Boolean = hasConstruct(UsedConstruct.Choose)
-    def hasMissingImpl: Boolean = hasConstruct(UsedConstruct.NotImplemented)
     def hasExtern: Boolean = hasConstruct(UsedConstruct.Extern)
 
     def hasConstruct(c: UsedConstruct): Boolean = constructs.contains(c) || innerFns.values.exists(_.contains(c))
@@ -300,7 +282,6 @@ object ConstructsUsage extends ExtractionPipelineCreator {
     def ++(other: SummaryData): SummaryData =
       SummaryData(merge(userUsage, other.userUsage)(_ ++ _), merge(libUsage, other.libUsage)(_ ++ _))
     def hasExplicitChoose: Boolean = userUsage.contains(UsedConstruct.Choose)
-    def hasMissingImpl: Boolean = userUsage.contains(UsedConstruct.NotImplemented)
     def hasExtern: Boolean = userUsage.contains(UsedConstruct.Extern)
   }
 
