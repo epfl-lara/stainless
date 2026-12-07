@@ -291,16 +291,21 @@ trait SymbolOps extends inox.ast.SymbolOps with TypeOps { self =>
     else "-------------" + header + "-------------\n" + s + "\n\n"
   }
 
-  def paramInits(id: Identifier): Seq[FunDef] = {
-    symbols.functions.values.toSeq.filter {
-      case fd => fd.flags.exists {
-        case ClassParamInit(cid) => id == cid
-        case _ => false
-      }
-    }.sortBy(_.id.name
-      .stripPrefix("apply$default$") // Scalac
-      .stripPrefix("<init>$default$") // Dotty
-      .toInt)
-  }
+  /** The functions initializing the default values of the parameters of the class `id`, in the order of the parameters. */
+  def paramInits(id: Identifier): Seq[FunDef] = paramInitsByClass.getOrElse(id, Seq.empty)
+
+  /** The [[paramInits]] of every class, found in one pass over the functions rather than one per class. */
+  private lazy val paramInitsByClass: LookupMap[Identifier, Seq[FunDef]] =
+    LookupMap.from(
+      symbols.functions.values.toSeq
+        .flatMap(fd => fd.flags.collect { case ClassParamInit(cid) => cid -> fd })
+        .orderedGroupMap(_._1)(_._2)
+        .map { case (cid, fds) =>
+          cid -> fds.sortBy(_.id.name
+            .stripPrefix("apply$default$") // Scalac
+            .stripPrefix("<init>$default$") // Dotty
+            .toInt)
+        }
+    )
 
 }
