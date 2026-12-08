@@ -2388,13 +2388,23 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     val constructors: Set[Identifier] = {
       import independentSymbols.{given, _}
 
+      // Only the constructors of `ref` and their fields can match, so the traverser checks those before
+      // computing the type of an expression, which would type the whole program in this new symbol table.
+      val refConstructors: Set[Identifier] = context.refSort.constructors.map(_.id).toOrderedSet
+      val fieldConstructors: LookupMap[Identifier, Identifier] =
+        LookupMap.from(context.refSort.constructors.flatMap(cons => cons.fields.map(_.id -> cons.id)).reverse)
+      def isRef(e: t.Expr): Boolean = e.getType match {
+        case t.ADTType(`refID`, _) => true
+        case _ => false
+      }
+
       var constructors: Set[Identifier] = OrderedSet.empty
       val traverser = new t.ConcreteStainlessSelfTreeTraverser {
         override def traverse(expr: t.Expr): Unit = expr match {
-          case t.IsTyped(t.ADT(id, tps, es), t.ADTType(`refID`, _)) => constructors += id; super.traverse(expr)
-          case t.IsConstructor(t.IsTyped(e, t.ADTType(`refID`, _)), id) => constructors += id; super.traverse(expr)
-          case t.ADTSelector(t.IsTyped(e, t.ADTType(`refID`, _)), id) =>
-            constructors ++= context.refSort.constructors.find(_.fields.exists(_. id == id)).map(_.id)
+          case t.ADT(id, _, _) if refConstructors(id) && isRef(expr) => constructors += id; super.traverse(expr)
+          case t.IsConstructor(e, id) if refConstructors(id) && isRef(e) => constructors += id; super.traverse(expr)
+          case t.ADTSelector(e, id) if fieldConstructors.contains(id) && isRef(e) =>
+            constructors += fieldConstructors(id)
             super.traverse(expr)
           case _ => super.traverse(expr)
         }
