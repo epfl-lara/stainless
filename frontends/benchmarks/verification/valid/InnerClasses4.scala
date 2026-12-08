@@ -5,7 +5,7 @@ import stainless.annotation._
 
 object InnerClasses4 {
 
-  abstract class Semigroup[A] {
+  @noeq abstract class Semigroup[A] {
     def append(l: A, r: A): A
 
     @law
@@ -14,7 +14,7 @@ object InnerClasses4 {
     }
   }
 
-  abstract class Monoid[A] extends Semigroup[A] {
+  @noeq abstract class Monoid[A] extends Semigroup[A] {
     def empty: A
 
     @law

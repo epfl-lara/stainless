@@ -1,8 +1,9 @@
+import stainless.annotation.noeq
 import stainless.lang._
 
 // Anonymous and local classes implementing the abstract method are fine too.
 object AbstractMethodBodyAnonymousImpl {
-  abstract class Shape {
+  @noeq abstract class Shape {
     def area(k: BigInt): BigInt = {
       require(k >= 0)
       AbstractMethodBody[BigInt]()

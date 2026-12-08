@@ -1,21 +1,24 @@
 [ Error  ] NoEqPropagationTest.scala:11:38: Cannot compare values of type `A` with `==`: the field `b` of `A` is of type `B`, and the field `c` of `B` is of type `C`, and the field `x` of `C` may be of type `Any`, and equality on `Any` is not supported
              def chain(a1: A, a2: A): Boolean = a1 == a2
                                                 ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:19:50: Cannot compare values of type `Holder` with `==`: the field `s` of `Holder` is of type `Shape`, and a value of type `Shape` may be of type `Tagged`, and the field `tag` of `Tagged` may be of type `Any`, and equality on `Any` is not supported
+[ Error  ] NoEqPropagationTest.scala:19:50: Cannot compare values of type `Holder` with `==`: the field `s` of `Holder` is of type `Shape`, and the class `Shape` is annotated `@noeq`
              def holders(h1: Holder, h2: Holder): Boolean = h1 == h2
                                                             ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:26:51: Cannot compare values of type `Branch` with `==`: the field `l` of `Branch` is of type `Tree`, and a value of type `Tree` may be of type `Leaf`, and the field `v` of `Leaf` may be of type `Any`, and equality on `Any` is not supported
+[ Error  ] NoEqPropagationTest.scala:21:50: Cannot compare values of type `Circle` with `==`: `Circle` extends `Shape`, and the class `Shape` is annotated `@noeq`
+             def circles(c1: Circle, c2: Circle): Boolean = c1 == c2
+                                                            ^^^^^^^^
+[ Error  ] NoEqPropagationTest.scala:28:51: Cannot compare values of type `Branch` with `==`: the field `l` of `Branch` is of type `Tree`, and the class `Tree` is annotated `@noeq`
              def branches(b1: Branch, b2: Branch): Boolean = b1 == b2
                                                              ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:32:59: Cannot compare values of type `PlainHolder` with `==`: the field `p` of `PlainHolder` is of type `Plain`, and `Plain` is not a case class, so its values are compared by reference on the JVM
+[ Error  ] NoEqPropagationTest.scala:34:59: Cannot compare values of type `PlainHolder` with `==`: the field `p` of `PlainHolder` is of type `Plain`, and `Plain` is not a case class, so its values are compared by reference on the JVM
              def plains(p1: PlainHolder, p2: PlainHolder): Boolean = p1 == p2
                                                                      ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:37:47: Cannot compare values of type `Point` with `==`: the field `coords` of `Point` is of type `(BigInt, Double)`, and the component 2 of `(BigInt, Double)` is of type `Double`, and `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`
+[ Error  ] NoEqPropagationTest.scala:39:47: Cannot compare values of type `Point` with `==`: the field `coords` of `Point` is of type `(BigInt, Double)`, and the component 2 of `(BigInt, Double)` is of type `Double`, and `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`
              def points(p1: Point, p2: Point): Boolean = p1 == p2
                                                          ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:42:69: Cannot compare values of type `Wrapper[BigInt]` with `==`: the field `t` of `Wrapper` is of type `T`, and the type parameter `T` is annotated `@noeq`
+[ Error  ] NoEqPropagationTest.scala:44:69: Cannot compare values of type `Wrapper[BigInt]` with `==`: the field `t` of `Wrapper` is of type `T`, and the type parameter `T` is annotated `@noeq`
              def wrappers(w1: Wrapper[BigInt], w2: Wrapper[BigInt]): Boolean = w1 == w2
                                                                                ^^^^^^^^
-[ Error  ] NoEqPropagationTest.scala:47:30: Cannot call `same` with the type argument `A`: the field `b` of `A` is of type `B`, and the field `c` of `B` is of type `C`, and the field `x` of `C` may be of type `Any`, and equality on `Any` is not supported, and the type parameter `T` of `same` is not annotated `@noeq`
+[ Error  ] NoEqPropagationTest.scala:49:30: Cannot call `same` with the type argument `A`: the field `b` of `A` is of type `B`, and the field `c` of `B` is of type `C`, and the field `x` of `C` may be of type `Any`, and equality on `Any` is not supported, and the type parameter `T` of `same` is not annotated `@noeq`
              def sameA(a: A): Boolean = same(a, a)
                                         ^^^^^^^^^^

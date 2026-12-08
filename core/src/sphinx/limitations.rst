@@ -93,22 +93,33 @@ A class can be annotated ``@noeq`` as well, when its values are never
 compared: it is then treated like ``Any`` in the rules above. The
 annotation spreads to the classes that would compare it: a class with a
 field of a ``@noeq`` type (``Any``, a float, an array, a ``@noeq`` type
-parameter or a ``@noeq`` class) or with a ``@noeq`` descendant, whose
-values may be instances of that descendant, is ``@noeq`` too. So
+parameter or a ``@noeq`` class) is ``@noeq`` too. So
 ``Cell[@mutable @noeq T](var v: T)`` is ``@noeq``: comparing two cells
 would compare their contents. The fields of a ``@noeq`` class can still
-be compared, and a descendant that is not annotated is an equality type:
+be compared.
+
+``@noeq`` is inherited: all the descendants of a ``@noeq`` class or
+trait are ``@noeq``. It does not travel up the hierarchy: as a value of
+a class may be an instance of one of its descendants, a ``@noeq`` class
+cannot extend a class or trait that is not ``@noeq``, and the parent
+must be annotated. Whether the values of a hierarchy can be compared is
+thus decided where the hierarchy is declared:
 
 .. code-block:: scala
 
   @noeq sealed abstract class Resource
   case class File(fd: BigInt) extends Resource
 
-  def test(r: Resource, f: File) =
+  sealed abstract class Shape
+  case class Circle(r: BigInt) extends Shape
+  case class Tagged(tag: Any) extends Shape // rejected: Shape is not @noeq
+
+  def test(r: Resource, f: File, c: Circle) =
     r == r                 // rejected: Resource is @noeq
-    f == f                 // ok: File is not @noeq
+    f == f                 // rejected: File inherits @noeq
+    f.fd == f.fd           // ok: compares the fields
     Set(r)                 // rejected: the elements of a Set are compared
-    List(f)                // ok
+    c == c                 // ok
 
 For the same reason, a disagreement with the JVM, ``==`` is rejected on
 the values that the JVM compares by reference while Stainless compares

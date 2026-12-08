@@ -20,7 +20,7 @@ object FloatTypeParams {
     def f(t: T): Box[T] = Box(t)
   }
 
-  abstract class Test[@noeq A] {
+  @noeq abstract class Test[@noeq A] {
     def something: A
   }
 

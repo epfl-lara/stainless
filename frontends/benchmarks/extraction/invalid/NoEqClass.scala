@@ -21,12 +21,14 @@ object NoEqClass:
 
   def inSet(h: Handle): Set[Handle] = Set(h)
 
-  // A value of a class with a `@noeq` descendant may be an instance of that descendant
-  sealed abstract class Shape
+  // The descendants of a `@noeq` class are `@noeq`
+  @noeq sealed abstract class Shape
   case class Circle(r: BigInt) extends Shape
   @noeq case class Opaque(id: BigInt) extends Shape
 
   def shapes(s1: Shape, s2: Shape): Boolean = s1 == s2
+
+  def circles(c1: Circle, c2: Circle): Boolean = c1 == c2
 
   @noeq case class Box[T](t: T)
 

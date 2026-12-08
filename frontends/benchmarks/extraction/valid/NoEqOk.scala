@@ -15,7 +15,7 @@ object NoEqOk:
   def viaCall[@noeq @mutable T](x: T, y: T): T = first(x, y)
 
   // A `@noeq` type member can be defined as `Any`
-  sealed abstract class Container:
+  @noeq sealed abstract class Container:
     @noeq type Elem
     def elem: Elem
 

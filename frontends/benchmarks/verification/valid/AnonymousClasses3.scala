@@ -1,9 +1,10 @@
 
+import stainless.annotation.noeq
 import stainless.lang._
 
 object AnonymousClasses3 {
 
-  abstract class MyClass {
+  @noeq abstract class MyClass {
     def foo: BigInt
     def bar(x: Option[BigInt]): BigInt
     def baz(y: Boolean): Boolean = !y

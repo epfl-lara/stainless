@@ -33,8 +33,8 @@ import inox.utils.{NoPosition, Position}
  *  collection elements or the type arguments of a class type. A class is a
  *  `@noeq` type if it has the `NoEq` flag: the user sets it with `@noeq`, and
  *  [[NoEqPropagation]], which runs just before this phase, sets it on the
- *  classes whose fields or descendants are `@noeq`, so this phase does not
- *  look into the fields and descendants of classes. The rules are:
+ *  classes whose fields or parents are `@noeq`, so this phase does not
+ *  look into the fields and parents of classes. The rules are:
  *
  *    - `==`, literal patterns, the elements of `Set` and `Bag` and the keys of
  *      `Map` cannot involve a type that reaches `Any` or a `@noeq` type
@@ -46,6 +46,9 @@ import inox.utils.{NoPosition, Position}
  *      such a type in a subclass;
  *    - a method overriding a method with a `@noeq` type parameter must annotate
  *      the parameter `@noeq` as well, as it may be called at that type.
+ *    - a `@noeq` class cannot extend a class that is not `@noeq`: the values of
+ *      the parent may be instances of the class, and they can be compared. The
+ *      parent must be annotated `@noeq`, which all its descendants inherit.
  *
  *  Two more equalities are rejected for the same reason, a disagreement with
  *  the JVM (https://github.com/epfl-lara/stainless/issues/1483): the values of
@@ -190,7 +193,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
     /** Why each `@noeq` class is one, for the errors. [[NoEqPropagation]] only sets the flag, so the reasons are
      *  found again in the same order: first the classes that are not case classes and the ones with a field that
-     *  reaches another `@noeq` type, then the classes whose fields or descendants are explained, until no more
+     *  reaches another `@noeq` type, then the classes whose fields or parents are explained, until no more
      *  class is. A class left unexplained is `@noeq` because the user annotated it.
      */
     private lazy val classReasons: Map[Identifier, String] =
@@ -209,10 +212,10 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           Some(s"$overrides, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)")
         else
           val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
-          val byDescendant = cd.descendants.view.flatMap { d =>
-            reasons.get(d.id).map(why => s"a value of type $name may be of type `${d.id.name}`, and $why")
+          val byParent = cd.parents.view.flatMap { ct =>
+            reasons.get(ct.id).map(why => s"$name extends `${ct.id.name}`, and $why")
           }
-          (byField ++ byDescendant).headOption
+          (byField ++ byParent).headOption
 
       // The classes that are `@noeq` for a reason that does not involve other classes, then the ones explained by
       // them, until no more class is
@@ -227,7 +230,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
             }
           }
 
-      // A class left unexplained that has no `@noeq` field or descendant was annotated by the user, and so may
+      // A class left unexplained that has no `@noeq` field or parent was annotated by the user, and so may
       // explain others. If each one has some, they form a cycle, of which at least the first one was annotated.
       val flagged: ClassType => Option[String] = ct => Option.when(noEqClasses.exists(_.id == ct.id))("")
       explain()
@@ -235,7 +238,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         val left = noEqClasses.filterNot(cd => reasons.contains(cd.id))
         val annotated = left.filterNot { cd =>
           cd.fields.exists(vd => fieldReason(cd, vd, flagged).isDefined) ||
-            cd.descendants.exists(d => noEqClasses.exists(_.id == d.id))
+            cd.parents.exists(ct => noEqClasses.exists(_.id == ct.id))
         }
         (if annotated.nonEmpty then annotated else left.take(1)).foreach { cd =>
           reasons(cd.id) = s"the class `${cd.id.name}` is annotated `@noeq`"
@@ -517,6 +520,21 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       }
     }
 
+    /** Checks that the parents of the `@noeq` classes are `@noeq` as well: `@noeq` is inherited, and does not
+     *  travel up the hierarchy, as the values of a class that is not `@noeq` can be compared, and may be
+     *  instances of its descendants.
+     */
+    private def checkParents(): Unit = classes.filter(cd => isNoEq(cd.flags) && !isHeapRef(cd.typed)).foreach { cd =>
+      cd.parents.foreach { ct =>
+        if !ct.lookupClass.exists(tcd => isNoEq(tcd.cd.flags)) then
+          val why = classReasons.getOrElse(cd.id, s"the class `${cd.id.name}` is annotated `@noeq`")
+          report(
+            cd,
+            s"`${cd.id.name}` cannot extend `${ct.id.name}`: $why, and `${ct.id.name}` is not annotated `@noeq`"
+          )
+      }
+    }
+
     /** Checks that a method overriding a method with a `@noeq` type parameter
      *  annotates it as well.
      */
@@ -537,6 +555,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       classes.foreach(cd => at(cd.getPos)(traverser.traverse(cd)))
       typeDefs.foreach(td => at(td.getPos)(traverser.traverse(td)))
       checkMembers()
+      checkParents()
       checkOverrides()
       if errors.nonEmpty then
         errors.toSeq.sortBy(_._1).foreach { case (pos, msg) => context.reporter.error(pos, msg) }

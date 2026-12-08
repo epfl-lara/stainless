@@ -5,7 +5,7 @@ object i1474 {
 
   // `Node` holds a `Cell`, so it is a `@noeq` type
   @mutable
-  sealed abstract class Opt[@mutable @noeq T]
+  @noeq sealed abstract class Opt[@mutable @noeq T]
   case class NONE[@mutable @noeq T]() extends Opt[T]
   case class SOME[@mutable @noeq T](value: T) extends Opt[T]
 

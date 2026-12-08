@@ -6,7 +6,7 @@ object MutableArrayFieldInTrait {
   case class Buffer(arr: Array[Byte])
 
   @mutable
-  trait MyTrait {
+  @noeq trait MyTrait {
     val buf: Buffer
 
     final def modify: Unit = {

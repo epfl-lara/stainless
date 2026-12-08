@@ -1,7 +1,7 @@
 import stainless.lang.*
 import stainless.annotation.*
 
-// `@noeq` spreads to the classes holding a `@noeq` type in a field, and to the ancestors of a `@noeq` class
+// `@noeq` spreads to the classes holding a `@noeq` type in a field, and to the descendants of a `@noeq` class
 object NoEqPropagationTest:
   // A chain of fields, with the classes declared before the ones they hold
   case class A(b: B)
@@ -10,17 +10,19 @@ object NoEqPropagationTest:
 
   def chain(a1: A, a2: A): Boolean = a1 == a2
 
-  // A field whose type has a `@noeq` descendant
-  sealed abstract class Shape
+  // A field whose type is `@noeq`, and compared at the type of a descendant
+  @noeq sealed abstract class Shape
   case class Circle(r: BigInt) extends Shape
   case class Tagged(tag: Any) extends Shape
   case class Holder(s: Shape)
 
   def holders(h1: Holder, h2: Holder): Boolean = h1 == h2
 
-  // A recursive class: the cycle `Tree`, `Branch` is `@noeq` because of `Leaf`
-  sealed abstract class Tree
-  case class Leaf(v: Any) extends Tree
+  def circles(c1: Circle, c2: Circle): Boolean = c1 == c2
+
+  // A recursive class: `Branch` is `@noeq` because of `Tree`, and because of its fields
+  @noeq sealed abstract class Tree
+  case class Leaf(v: BigInt) extends Tree
   case class Branch(l: Tree, r: Tree) extends Tree
 
   def branches(b1: Branch, b2: Branch): Boolean = b1 == b2

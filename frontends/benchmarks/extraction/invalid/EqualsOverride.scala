@@ -23,7 +23,7 @@ object EqualsOverride:
 
   def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
 
-  // The values of a class may be instances of a descendant that overrides `equals`
+  // A class that overrides `equals` cannot extend a class that is not `@noeq`
   sealed trait Animal
   case class Dog(name: BigInt) extends Animal:
     override def equals(that: Any): Boolean = that.isInstanceOf[Dog]

@@ -22,13 +22,12 @@ object NoEqClassOk:
 
   def wrap(h: Handle): Wrapper[Handle] = Wrapper(h)
 
-  // A descendant of a `@noeq` class that is not annotated can be compared: an equality type is a subtype of a
-  // `@noeq` type
+  // The descendants of a `@noeq` class are `@noeq` as well, and their fields can be compared
   @noeq sealed abstract class Resource
   case class File(fd: BigInt) extends Resource
   case class Socket(port: BigInt) extends Resource
 
-  def files(f1: File, f2: File): Boolean = f1 == f2
+  def files(f1: File, f2: File): Boolean = f1.fd == f2.fd
 
   def asResource(f: File): Resource = f
 

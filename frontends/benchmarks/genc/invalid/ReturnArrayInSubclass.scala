@@ -5,7 +5,7 @@ import stainless.annotation.*
  */
 object ReturnArrayInSubclass:
 
-  sealed trait OptionArray
+  @noeq sealed trait OptionArray
 
   case class SomeArray(arr: Array[Int]) extends OptionArray
 
