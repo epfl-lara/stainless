@@ -130,7 +130,7 @@ class CASTTraverser(using ctx: inox.Context) {
     case Goto(_) =>
       Seq()
 
-    case Break =>
+    case Break | Continue =>
       Seq()
 
     case Return(value) =>

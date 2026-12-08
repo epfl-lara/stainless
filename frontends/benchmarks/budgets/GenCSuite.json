@@ -26,6 +26,11 @@
       "smt-z3": {
         "rlimit": 2
       }
+    },
+    "genc/valid/TailRecInLoop": {
+      "smt-z3": {
+        "rlimit": 2
+      }
     }
   }
 }

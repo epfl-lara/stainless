@@ -44,14 +44,15 @@ static void println_1(void);
 
 static STAINLESS_FUNC_PURE int32_t countDown(int32_t n) {
     int32_t n_0 = n;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return 0;
         } else {
             int32_t n_0_0 = n_0 - 1;
             n_0 = n_0_0;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 void main(void) {

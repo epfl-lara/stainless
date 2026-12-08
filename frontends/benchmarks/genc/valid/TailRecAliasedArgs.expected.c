@@ -46,7 +46,7 @@ static STAINLESS_FUNC_PURE int32_t aliased(int32_t n, int32_t a, int32_t b) {
     int32_t n_0 = n;
     int32_t a_0 = a;
     int32_t b_0 = b;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return a_0;
         } else {
@@ -56,8 +56,9 @@ static STAINLESS_FUNC_PURE int32_t aliased(int32_t n, int32_t a, int32_t b) {
             n_0 = n_0_0;
             a_0 = a_0_0;
             b_0 = b_0_0;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 void main(void) {
