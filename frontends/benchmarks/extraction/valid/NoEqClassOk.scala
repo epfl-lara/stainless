@@ -4,6 +4,12 @@ import stainless.lang.*
 object NoEqClassOk:
   @noeq case class Handle(id: BigInt)
 
+  // A `@noeq` class can have an invariant
+  @noeq case class Positive(x: BigInt):
+    require(x > 0)
+
+  def positive(p: Positive): BigInt = p.x
+
   // The fields of a `@noeq` class can be compared
   def sameId(h1: Handle, h2: Handle): Boolean = h1.id == h2.id
 

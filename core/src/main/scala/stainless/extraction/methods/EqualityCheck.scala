@@ -137,7 +137,11 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           .copiedFrom(cd)
 
     t.NoSymbols
-      .withFunctions(symbols.functions.values.toSeq.map(stripper.transform))
+      // The invariant of a class carries the annotations of the class
+      .withFunctions(symbols.functions.values.toSeq.map { fd =>
+        val nfd = stripper.transform(fd)
+        if nfd.flags contains NoEq then nfd.copy(flags = nfd.flags.filterNot(_ == NoEq)).copiedFrom(fd) else nfd
+      })
       .withSorts(symbols.sorts.values.toSeq.map(stripper.transform))
       .withClasses(symbols.classes.values.toSeq.map(stripper.transform))
       .withTypeDefs(symbols.typeDefs.values.toSeq.map(stripper.transform))
