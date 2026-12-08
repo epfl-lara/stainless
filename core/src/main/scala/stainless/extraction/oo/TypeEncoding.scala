@@ -2372,7 +2372,11 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
     // newSymbols.ensureWellFormed
 
     val dependencies: Set[Identifier] = {
-      val deps = (symbols.functions.keySet ++ symbols.sorts.keySet).flatMap(id => newSymbols.dependencies(id) + id)
+      // The dependencies of a definition that is already a dependency are already included
+      var deps: Set[Identifier] = OrderedSet.empty
+      for (id <- symbols.functions.keySet ++ symbols.sorts.keySet if !deps(id)) {
+        deps = deps ++ newSymbols.dependencies(id) + id
+      }
       // The invariants of the sorts of hierarchies (see `TransformerContext.hierarchyInvariants`)
       deps ++ newSymbols.sorts.values.filter(sort => deps(sort.id))
         .flatMap(_.flags.collect { case t.HasADTInvariant(id) if !deps(id) => id })
