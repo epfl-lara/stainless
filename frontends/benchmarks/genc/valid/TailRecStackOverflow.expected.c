@@ -44,7 +44,7 @@ static void println_1(void);
 
 static STAINLESS_FUNC_PURE int32_t even(int32_t n) {
     int32_t n_0 = n;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return 1;
         } else if (n_0 == 1) {
@@ -52,8 +52,9 @@ static STAINLESS_FUNC_PURE int32_t even(int32_t n) {
         } else {
             int32_t n_0_0 = n_0 - 2;
             n_0 = n_0_0;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 void main(void) {

@@ -50,7 +50,7 @@ void main(void) {
 static STAINLESS_FUNC_PURE int32_t multipleCalls(int32_t n, int32_t acc) {
     int32_t n_0 = n;
     int32_t acc_0 = acc;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return acc_0;
         } else if (n_0 == 1) {
@@ -60,14 +60,15 @@ static STAINLESS_FUNC_PURE int32_t multipleCalls(int32_t n, int32_t acc) {
             int32_t acc_0_0 = acc_0 + 1;
             n_0 = n_0_0;
             acc_0 = acc_0_0;
-            goto label_0;
+            continue;
         } else {
             int32_t n_0_1 = n_0 - 2;
             int32_t acc_0_1 = acc_0 + 2;
             n_0 = n_0_1;
             acc_0 = acc_0_1;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 void* newState(void) {

@@ -102,7 +102,8 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
     test(s"Checking that ${file.split("/").last} has tail recursive function rewritten as loop") {
       val cFile = file.replace(".scala", ".c")
       val cCode = Files.readAllLines(Paths.get(cFile)).toArray.mkString
-      assert(cCode.contains("goto"), "Should contain a goto statement")
+      // Each recursive call becomes a `continue`, or a `goto` when it is inside a nested loop
+      assert(cCode.contains("continue;") || cCode.contains("goto "), "Should contain a continue or goto statement")
     }
   }
 

@@ -59,15 +59,17 @@ void main(void) {
 }
 
 static void move(void) {
-    label_0: ;
+    while (true) {
         stable = false;
         x = x + 1;
         y = y - 1;
         data[y] = 1;
         stable = true;
         if (y > 0) {
-            goto label_0;
-        };
+            continue;
+        }
+        return;
+    }
 }
 
 

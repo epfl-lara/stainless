@@ -45,7 +45,7 @@ static void println_1(void);
 static STAINLESS_FUNC_PURE int32_t earlyReturn(int32_t n, int32_t acc) {
     int32_t n_0 = n;
     int32_t acc_0 = acc;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return acc_0;
         } else if (n_0 == 3) {
@@ -55,8 +55,9 @@ static STAINLESS_FUNC_PURE int32_t earlyReturn(int32_t n, int32_t acc) {
             int32_t acc_0_0 = acc_0 + 1;
             n_0 = n_0_0;
             acc_0 = acc_0_0;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 void main(void) {

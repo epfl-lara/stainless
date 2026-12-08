@@ -48,7 +48,7 @@ static STAINLESS_FUNC_PURE int32_t fib(int32_t n, int32_t i, int32_t j) {
     int32_t n_0 = n;
     int32_t i_0 = i;
     int32_t j_0 = j;
-    label_0: ;
+    while (true) {
         if (n_0 == 0) {
             return i_0;
         } else {
@@ -58,8 +58,9 @@ static STAINLESS_FUNC_PURE int32_t fib(int32_t n, int32_t i, int32_t j) {
             n_0 = n_0_0;
             i_0 = i_0_0;
             j_0 = j_0_0;
-            goto label_0;
-        };
+            continue;
+        }
+    }
 }
 
 static STAINLESS_FUNC_PURE int32_t fib_default_2(void) {
