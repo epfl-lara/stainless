@@ -3,11 +3,11 @@
 Imperative and Other Effects
 ============================
 
-To complement the core :doc:`Pure Scala <purescala>` language, Stainless
+To complement the core :doc:`Verifiable Scala <verifiablescala>` language, Stainless
 proposes a few extensions to that core language.
 
 On the technical side, these extensions do not have specific treatment in the
-back-end of Stainless. Instead, they are desugared into :doc:`Pure Scala <purescala>`
+back-end of Stainless. Instead, they are desugared into :doc:`Verifiable Scala <verifiablescala>`
 constructs during a preprocessing phase in the Stainless front-end.
 
 These transformations are partly documented in the `EPFL PhD thesis of Régis Blanc <https://doi.org/10.5075/epfl-thesis-7636>`_.
@@ -40,7 +40,7 @@ You can use Scala variables with a few restrictions. The variables can only be
 declared and used locally, no variable declaration outside of a function body.
 There is also support for variables in case classes constructors. Imperative support
 introduces the possibility to use sequences of expressions (blocks) -- a
-feature not available in :doc:`Pure Scala <purescala>`, where your only
+feature not available in :doc:`Verifiable Scala <verifiablescala>`, where your only
 option is a sequence of ``val`` which essentially introduce nested ``let``
 declarations.
 
@@ -104,7 +104,7 @@ loop.
 Arrays
 ------
 
-PureScala supports functional arrays, that is, the operations ``apply`` and
+Verifiable Scala supports functional arrays, that is, the operations ``apply`` and
 ``updated`` which do not modify an array but only returns some result. In
 particular, ``updated`` returns a new copy of the array.
 

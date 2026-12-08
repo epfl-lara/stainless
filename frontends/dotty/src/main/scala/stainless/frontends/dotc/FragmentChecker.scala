@@ -23,7 +23,7 @@ import scala.collection.mutable
 
 /**
  * This class contains a traverser that rejects Scala programs that don't fit in the
- * PureScala or ImperativeScala fragments.
+ * Verifiable Scala or ImperativeScala fragments.
  *
  * Some interesting cases:
  *

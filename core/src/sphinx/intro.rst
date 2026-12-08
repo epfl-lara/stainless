@@ -22,10 +22,10 @@ Stainless attempts to strike a delicate balance between the
 convenience of use on the one hand and the simplicity of
 reasoning on the other hand. Stainless supports verification
 of Scala programs by applying a succession of semantic-preserving
-transformations to the :doc:`Pure Scala <purescala>` fragment until
+transformations to the :doc:`Verifiable Scala <verifiablescala>` fragment until
 it fits into the fragment supported by
 `Inox <https://github.com/epfl-lara/inox>`_.
-The Pure Scala fragment is at the core of
+The Verifiable Scala fragment is at the core of
 the functional programming paradigm and should sound familiar to
 users of Scala, Haskell, ML, and fragments
 present in interactive theorem provers such as Isabelle and Coq. Thus,
@@ -40,7 +40,7 @@ language fragment.
 In addition to this pure fragment, Stainless supports certain
 :doc:`imperative <imperative>` features.
 Features thus introduced are handled by
-a translation into Pure Scala concepts. They are often more
+a translation into Verifiable Scala concepts. They are often more
 than just syntactic sugar, because some of them require
 significant modification of the original program, such as
 introducing additional parameters to a set of functions.  As
@@ -92,7 +92,7 @@ Stainless will also verify for each call site that the precondition of the invok
 function cannot be violated.
 
 Stainless supports verification of a significant part of the Scala language, described in
-:doc:`purescala` and :doc:`imperative`.
+:doc:`verifiablescala` and :doc:`imperative`.
 
 Program Termination
 -------------------

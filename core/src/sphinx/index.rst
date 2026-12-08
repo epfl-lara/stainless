@@ -24,7 +24,7 @@ Contents:
    ghost
    refinementtypes
    wrap
-   purescala
+   verifiablescala
    library
    genc
    neon

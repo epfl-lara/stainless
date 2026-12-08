@@ -3,7 +3,7 @@
 Working With Existing Code
 ==========================
 
-While the subset of Scala (namely, PureScala) that is currently supported by Stainless
+While the subset of Scala (namely, Verifiable Scala) that is currently supported by Stainless
 is already expressive enough to implement a lot of different data structures and algorithms,
 it is often the case that one would like to avoid re-implementing a piece of code from scratch
 in this fragment, but rather re-use some existing code, whether it is part of the codebase or
