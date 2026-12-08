@@ -53,10 +53,10 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
   override def extract(symbols: s.Symbols): (t.Symbols, ExtractionSummary) = {
     given s.Symbols = symbols
 
-    val removedFields: Map[Identifier, Seq[Boolean]] = symbols.classes.values.collect {
+    val removedFields: OrderedMap[Identifier, Seq[Boolean]] = symbols.classes.values.collect {
       case cd if cd.fields.exists(vd => isRemoved(vd.flags)) => cd.id -> cd.fields.map(vd => isRemoved(vd.flags))
-    }.toMap
-    val removedFieldIds: Set[Identifier] = symbols.classes.values.flatMap(_.fields.filter(vd => isRemoved(vd.flags)).map(_.id)).toSet
+    }.toOrderedMap
+    val removedFieldIds: OrderedSet[Identifier] = symbols.classes.values.flatMap(_.fields.filter(vd => isRemoved(vd.flags)).map(_.id)).toOrderedSet
 
     // The accessors of a removed field are removed with it, whatever their annotations
     def isAccessorOfRemoved(fd: FunDef): Boolean = fieldOf(fd).exists(removedFieldIds)
@@ -74,9 +74,9 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
       return (symbols.withFunctions(functions.toSeq), ExtractionSummary.NoSummary)
     }
 
-    val removedFunIds: Set[Identifier] = symbols.functions.values.collect {
+    val removedFunIds: OrderedSet[Identifier] = symbols.functions.values.collect {
       case fd if isRemoved(fd.flags) || isAccessorOfRemoved(fd) => fd.id
-    }.toSet
+    }.toOrderedSet
 
     def keep[A](removed: Seq[Boolean], as: Seq[A]): Seq[A] = as.zip(removed).collect { case (a, false) => a }
 
