@@ -236,10 +236,11 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case HeapVariable(identifier) if graph.locals(identifier) && !graph.unmutatedParameters(identifier) && !graph.variablesLiveAt(point)(identifier) && !point.assignedVariables(identifier) => identifier
       }
 
+      val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements))
+
       @tailrec
       def resolveDead(dead: Set[Identifier]): Set[Identifier] = {
         val held = (heap.variables.map(_.identifier) -- dead).flatMap(identifier => heap.resolveVariable(identifier).toSet) ++ heap.results.values
-        val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements))
         val collections: Set[HeapValue] = pending.toOrderedSet ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
         val needed = dead.filter(identifier => heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(collections))
 

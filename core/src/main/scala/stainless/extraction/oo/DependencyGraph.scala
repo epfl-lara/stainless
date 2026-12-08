@@ -58,6 +58,11 @@ trait DependencyGraph extends ast.DependencyGraph { self =>
 
   protected def getClassCollector: ClassCollector = new ClassCollector
 
+  /** Collects the classes along with the calls and sorts, so that functions and sorts are walked once. */
+  protected class OODependencyCollector extends ClassCollector(trees) with OOSelfTreeTraverser with StainlessDependencyCollector
+
+  override protected def getDependencyCollector: Option[Collector] = Some(new OODependencyCollector)
+
   private def collectAll(defn: Definition): Set[Identifier] = {
     val collector = getClassCollector
     collector.traverseDef(defn)
@@ -65,15 +70,8 @@ trait DependencyGraph extends ast.DependencyGraph { self =>
   }
 
   override protected def computeDependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = {
+    // The classes that functions and sorts use are collected with their other dependencies.
     var g = super.computeDependencyGraph
-
-    for (fd <- symbols.functions.values; id <- collectAll(fd)) {
-      g += SimpleEdge(fd.id, id)
-    }
-
-    for (sort <- symbols.sorts.values; id <- collectAll(sort)) {
-      g += SimpleEdge(sort.id, id)
-    }
 
     for (cd <- symbols.classes.values; id <- collectAll(cd)) {
       g += SimpleEdge(cd.id, id)

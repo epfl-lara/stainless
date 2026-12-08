@@ -81,4 +81,10 @@ trait DependencyGraph extends inox.ast.DependencyGraph with CallGraph {
   protected class ConcreteStainlessSortCollector extends ConcreteStainlessSelfTreeTraverser with StainlessSortCollector
 
   override def getSortCollector = new ConcreteStainlessSortCollector
+
+  protected trait StainlessDependencyCollector extends StainlessFunctionCollector with StainlessSortCollector
+  // Used as a default implementation for the trait StainlessDependencyCollector
+  protected class ConcreteStainlessDependencyCollector extends ConcreteStainlessSelfTreeTraverser with StainlessDependencyCollector
+
+  override protected def getDependencyCollector: Option[Collector] = Some(new ConcreteStainlessDependencyCollector)
 }
