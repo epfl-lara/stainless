@@ -1748,9 +1748,12 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
       import context.symbols
       import symbols.{given, _}
 
-      def computeInfo(fun: s.FunAbstraction)(infos: Map[Identifier, FunInfo]): FunInfo = {
+      // The info of `fun`, and the functions whose infos it read
+      def computeInfo(fun: s.FunAbstraction)(infos: Map[Identifier, FunInfo]): (FunInfo, Set[Identifier]) = {
         val tparams: Seq[s.TypeParameter] = fun.tparams.map(_.tp)
         var simple: Set[s.TypeParameter] = tparams.toOrderedSet
+        var read: Set[Identifier] = OrderedSet.empty
+        def infoOf(id: Identifier): FunInfo = { read += id; infos(id) }
 
         class Traverser(override val s: self.s.type, override val t: self.s.type)
                        (using override val symbols: context.symbols.type)
@@ -1801,7 +1804,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
               super.transform(pat, in)
 
             case up @ s.UnapplyPattern(ob, recs, id, tps, subs) =>
-              val tparams = infos(id).tparams
+              val tparams = infoOf(id).tparams
               simple --= tps.zipWithIndex.flatMap { case (tp, i) =>
                 if (tparams(i)) s.typeOps.typeParamsOf(tp.getType)
                 else OrderedSet.empty[s.TypeParameter]
@@ -1837,7 +1840,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
               transform(e, e.getType)
 
             case s.FunInvocation(id, tps, args, _) =>
-              val tparams = infos(id).tparams
+              val tparams = infoOf(id).tparams
               simple --= tps.zipWithIndex.flatMap { case (tp, i) =>
                 if (tparams(i)) s.typeOps.typeParamsOf(tp.getType)
                 else OrderedSet.empty[s.TypeParameter]
@@ -1888,7 +1891,7 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
           case (tp, i) if !simple(tp) => i
         }.toOrderedSet
 
-        FunInfo(fun, nonSimpleParamsIndices)
+        (FunInfo(fun, nonSimpleParamsIndices), read)
       }
 
       val functions = context.symbols.functions.values.toSeq.flatMap { fd =>
@@ -1900,9 +1903,20 @@ class TypeEncoding(override val s: Trees, override val t: Trees)
         Seq(s.Outer(fd)) ++ inners.map(s.Inner(_))
       }
 
-      val infos = inox.utils.fixpoint { (infos: Map[Identifier, FunInfo]) =>
-        infos.map { case (id, info) => id -> computeInfo(info.fun)(infos) }
-      } (functions.map(fun => fun.id -> FunInfo(fun, OrderedSet.empty)).toOrderedMap)
+      // The infos are computed to a fixpoint. Only the type parameters of a function can be non-simple, so
+      // functions without any keep their initial info. After the first round, a function is computed again
+      // only if the info of a function it read changed in the previous round.
+      var infos: Map[Identifier, FunInfo] = functions.map(fun => fun.id -> FunInfo(fun, OrderedSet.empty)).toOrderedMap
+      val generic = functions.filter(_.tparams.nonEmpty)
+      var reads: Map[Identifier, Set[Identifier]] = OrderedMap.empty
+      var pending = generic
+      while (pending.nonEmpty) {
+        val computed = pending.map(fun => fun.id -> computeInfo(fun)(infos))
+        val changed = computed.collect { case (id, (info, _)) if info != infos(id) => id }.toOrderedSet
+        reads ++= computed.map { case (id, (_, read)) => id -> read }
+        infos ++= computed.map { case (id, (info, _)) => id -> info }
+        pending = if (changed.isEmpty) Seq() else generic.filter(fun => reads(fun.id).exists(changed))
+      }
 
       new Scope(infos, OrderedSet.empty, ExprMapping.empty, ExprMapping.empty, OrderedSet.empty)
     }
