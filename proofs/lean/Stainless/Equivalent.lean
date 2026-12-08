@@ -118,6 +118,7 @@ macro "eqv_auto" : tactic => `(tactic| repeat' (first
      case map => intros; repeat' (first | exact trivial | split)
      case adt => intros; repeat' (first | exact trivial | split)
      case array => intros; repeat' (first | exact trivial | split)
+     case prop => intros; repeat' (first | exact trivial | split)
      intro _ _)
   | split))
 
@@ -133,6 +134,15 @@ macro "eqv_pre" : tactic => `(tactic| (
   try subst_vars
   rw [eval, eval]
   try simp only [env_bind, env_vars, env_types]))
+
+set_option hygiene false in
+/-- A proposition evaluates to itself, with its environment. -/
+macro "prop_case" : tactic => `(tactic| (
+  split at h
+  rotate_left
+  · exact (G.not_none h).elim
+  rw [eval, eval]
+  exact prop_ev _ (by unfold pair_expr; exact h)))
 
 /-- A scalar on which both sides are stuck. -/
 macro "scalar_stuck" : tactic =>
@@ -215,7 +225,15 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       · exact (G.not_none h).elim
       rw [eval, eval]
       exact closure_ev _ h
-    case Forall ps b =>
+    case Forall ps b => prop_case
+    case PropAnd es => prop_case
+    case PropOr es => prop_case
+    case PropImplies a b => prop_case
+    case PropNot a => prop_case
+    case PropEquals a b => prop_case
+    case PropIf a b c => prop_case
+    case ExtEquals a b => prop_case
+    case BoolForall ps b =>
       split at h
       rotate_left
       · exact (G.not_none h).elim

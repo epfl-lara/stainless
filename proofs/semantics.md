@@ -384,7 +384,8 @@ An array is a value that holds its elements, indexed from `0` by `Int`s. At
 this layer, arrays are values: updating one gives a new array. Reading or
 updating out of bounds gets stuck, as does a negative size. Two arrays are
 equal when their elements are, and a value of `(ArrayType base)` is an array
-of fewer than `2^31` values of `base`.
+of fewer than `2^31` values of `base`. With some fuel (`typed-at`), it is
+when its elements are with that fuel.
 
 ```inox-sem
 (case eval (FiniteArray elems)
@@ -474,6 +475,11 @@ of fewer than `2^31` values of `base`.
   (match v
     ((ArrayV vs) (and (all-have-type P env vs base) (< (values-length vs) (pow2 31))))
     (_ false)))
+
+(case typed-at (ArrayType base)
+  (match v
+    ((ArrayV vs) (and-then (all-typed-at P fuel env vs base) (Ok (< (values-length vs) (pow2 31)))))
+    (_ (Ok false))))
 ```
 
 ## Other expressions

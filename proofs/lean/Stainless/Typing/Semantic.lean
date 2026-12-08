@@ -53,8 +53,9 @@ def EvalsList (env : Env) (es : List Expr) (vs : List Value) : Prop :=
 def Reduces (env : Env) (e : Expr) (T : Ty) : Prop :=
   ∃ v, Evals O P env e v ∧ HasType O P env v T
 
-/-- The proposition `p` evaluates to `true`. -/
-def Holds (env : Env) (p : Expr) : Prop := Evals O P env p (.BoolV true)
+/-- The predicate `p` holds: it evaluates to `true`, or to a proposition that holds (Inox's
+`holds`). -/
+def Holds (env : Env) (p : Expr) : Prop := ∃ v, Evals O P env p v ∧ value_holds O P v = true
 
 /-- Every value of `T` is a value of `U`, in `env`. -/
 def Subtype (env : Env) (T U : Ty) : Prop := ∀ v, HasType O P env v T → HasType O P env v U
@@ -133,7 +134,10 @@ theorem hasType_refinement (hO : O.Sound) {env : Env} {v : Value} {x : Id} {u : 
   simp only [HasType, Holds, Evals]
   rw [hO.has_type]
   dsimp only
-  simp [hO.holds]
+  simp only [hO.holds, Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨h1, fuel, v', h2, h3⟩; exact ⟨h1, v', ⟨fuel, h2⟩, h3⟩
+  · rintro ⟨h1, v', ⟨fuel, h2⟩, h3⟩; exact ⟨h1, fuel, v', h2, h3⟩
 
 theorem piPartial_iff (hO : O.Sound) {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     O.pi_has_type P env f ps to = true ↔ PiPartial O P env f ps to := by
@@ -239,7 +243,7 @@ theorem evals_if (hO : O.Sound) {env : Env} {c t e : Expr} {b : Bool} {r : Value
 /-- `if`: each branch is typed where the condition has the value that selects it. -/
 theorem reduces_if (hO : O.Sound) {env : Env} {c t e : Expr} {T : Ty}
     (hc : ∃ b, Evals O P env c (.BoolV b))
-    (ht : Holds O P env c → Reduces O P env t T)
+    (ht : Evals O P env c (.BoolV true) → Reduces O P env t T)
     (he : Evals O P env c (.BoolV false) → Reduces O P env e T) :
     Reduces O P env (.IfExpr c t e) T := by
   obtain ⟨b, hb⟩ := hc
@@ -250,7 +254,7 @@ theorem reduces_if (hO : O.Sound) {env : Env} {c t e : Expr} {T : Ty}
     exact ⟨r, evals_if hO hb (by simpa using hr), hT⟩
 
 theorem evals_assume (hO : O.Sound) {env : Env} {p body : Expr} {r : Value}
-    (hp : Holds O P env p) (hr : Evals O P env body r) :
+    (hp : Evals O P env p (.BoolV true)) (hr : Evals O P env body r) :
     Evals O P env (.Assume p body) r := by
   obtain ⟨n, hn⟩ := hp
   obtain ⟨m, hm⟩ := hr
@@ -258,10 +262,12 @@ theorem evals_assume (hO : O.Sound) {env : Env} {p body : Expr} {r : Value}
   rw [eval, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
   simpa using eval_mono hO (Int.le_max_right n m) hm
 
-/-- `assume`: the body is typed where the assumption holds, and the whole is typed only where it
-does (a violated assumption gets stuck). -/
+/-- `assume`: the body is typed where the assumption is true, and the whole is typed only where
+it is (a violated assumption gets stuck). A Boolean `assume` gets stuck on a proposition, which
+`PropAssume` assumes instead. -/
 theorem reduces_assume (hO : O.Sound) {env : Env} {p body : Expr} {T : Ty}
-    (hp : Holds O P env p) (hb : Holds O P env p → Reduces O P env body T) :
+    (hp : Evals O P env p (.BoolV true))
+    (hb : Evals O P env p (.BoolV true) → Reduces O P env body T) :
     Reduces O P env (.Assume p body) T := by
   obtain ⟨r, hr, hT⟩ := hb hp
   exact ⟨r, evals_assume hO hp hr, hT⟩
