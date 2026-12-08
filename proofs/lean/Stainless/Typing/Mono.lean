@@ -7,7 +7,8 @@ import Stainless.Semantics
 With more fuel, `eval` (`Stainless/Semantics.lean`, generated from `proofs/semantics.md`) gives
 the same result unless it ran out of fuel (`eval_mono_all`), in every program, for a sound
 oracle. This follows Inox's proof (`inox/proofs/lean/Inox/MonoAll.lean`), with the cases of
-Stainless's own expressions: pattern matching, arrays and `choose`.
+Stainless's own expressions: pattern matching, arrays and `choose`, and the typing of arrays
+with fuel, which a Boolean quantifier uses.
 -/
 
 namespace Stainless.Typing
@@ -148,86 +149,263 @@ theorem le_instance {env : Env} {ps : List Param} {body : Expr}
   · exact Le.refl _
   · exact Le.refl _
 
-theorem le_forall (hO : O.Sound) {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ env', Le (eval O P n env' body) (eval O P m env' body)) :
-    Le (O.forall_result P n env ps body) (O.forall_result P m env ps body) := by
-  have hi := le_instance (env := env) (ps := ps) h
-  rw [hO.forall_result, hO.forall_result]
-  split
-  · next hA =>
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hA
-    obtain ⟨vs, h1, h2⟩ := hA
+theorem le_and_then {a a' b b' : Result Bool} (ha : Le a a') (hb : Le b b') :
+    Le (and_then a b) (and_then a' b') := by
+  cases ha with
+  | inl h => subst h; exact Or.inl rfl
+  | inr h =>
+    rw [h]
+    cases a with
+    | Ok x => cases x <;> simp only [and_then] <;> first | exact hb | exact Le.refl _
+    | _ => exact Le.refl _
+
+theorem lookup_type_sizes : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding}, lookup_type tenv x = some (.TypeBinding y u uenv) →
+      sizeOf u + sizeOf uenv < sizeOf tenv
+  | [], _, _, _, _, h => by simp [lookup_type] at h
+  | .TypeBinding z w wenv :: rest, x, y, u, uenv, h => by
+    simp only [lookup_type] at h
+    split at h
+    · cases h
+      simp +arith
+    · have := lookup_type_sizes h
+      simp +arith only [List.cons.sizeOf_spec] at *
+      omega
+
+section TypedAt
+variable (hO : O.Sound)
+include hO
+
+/-- The types of values whose typing with fuel is monotone in the fuel. -/
+abbrev TMono (O : Oracle) (P : Program) (n m : Int) (w : Value) : Prop :=
+  ∀ env t, Le (O.typed_at P n env w t) (O.typed_at P m env w t)
+
+theorem le_have_types_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
+    ∀ env ts, Le (O.have_types_at P n env vs ts) (O.have_types_at P m env vs ts)
+  | [], _, env, ts => by rw [hO.have_types_at, hO.have_types_at]; exact Le.refl _
+  | w :: ws, h, env, ts => by
+    rw [hO.have_types_at, hO.have_types_at]
+    cases ts with
+    | nil => exact Le.refl _
+    | cons t ts =>
+      exact le_and_then (h w List.mem_cons_self _ _)
+        (le_have_types_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) env ts)
+
+theorem le_params_typed_at_of : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
+    ∀ env ps, Le (O.params_typed_at P n env vs ps) (O.params_typed_at P m env vs ps)
+  | [], _, env, ps => by
+    rw [hO.params_typed_at, hO.params_typed_at]; cases ps <;> exact Le.refl _
+  | w :: ws, h, env, ps => by
+    rw [hO.params_typed_at, hO.params_typed_at]
+    cases ps with
+    | nil => exact Le.refl _
+    | cons p ps =>
+      cases p with
+      | Param x t =>
+      exact le_and_then (h w List.mem_cons_self _ _)
+        (le_params_typed_at_of (fun w hw => h w (List.mem_cons_of_mem _ hw)) _ ps)
+
+theorem le_sigma_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
+    ∀ env ps to, Le (O.sigma_typed_at P n env vs ps to) (O.sigma_typed_at P m env vs ps to)
+  | [], _, env, ps, to => by
+    rw [hO.sigma_typed_at, hO.sigma_typed_at]
+    cases ps with
+    | nil => exact Le.refl _
+    | cons p ps => cases p; exact Le.refl _
+  | w :: ws, h, env, ps, to => by
+    rw [hO.sigma_typed_at, hO.sigma_typed_at]
+    cases ps with
+    | nil =>
+      cases ws with
+      | nil => exact h w List.mem_cons_self _ _
+      | cons _ _ => exact Le.refl _
+    | cons p ps =>
+      cases p with
+      | Param x t =>
+      exact le_and_then (h w List.mem_cons_self _ _)
+        (le_sigma_typed_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) _ ps to)
+
+theorem le_all_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
+    ∀ env t, Le (O.all_typed_at P n env vs t) (O.all_typed_at P m env vs t)
+  | [], _, env, t => by rw [hO.all_typed_at, hO.all_typed_at]; exact Le.refl _
+  | w :: ws, h, env, t => by
+    rw [hO.all_typed_at, hO.all_typed_at]
+    exact le_and_then (h w List.mem_cons_self _ _)
+      (le_all_typed_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) env t)
+
+theorem le_bag_typed_at : ∀ {xs : List BagEntry}, (∀ x c, BagEntry.BagEntry x c ∈ xs → TMono O P n m x) →
+    ∀ env t, Le (O.bag_typed_at P n env xs t) (O.bag_typed_at P m env xs t)
+  | [], _, env, t => by rw [hO.bag_typed_at, hO.bag_typed_at]; exact Le.refl _
+  | .BagEntry x c :: es, h, env, t => by
+    rw [hO.bag_typed_at, hO.bag_typed_at]
+    exact le_and_then (Le.refl _) (le_and_then (h x c List.mem_cons_self _ _)
+      (le_bag_typed_at (fun x c hx => h x c (List.mem_cons_of_mem _ hx)) env t))
+
+theorem le_map_typed_at : ∀ {xs : List MapEntry},
+    (∀ x y, MapEntry.MapEntry x y ∈ xs → TMono O P n m x ∧ TMono O P n m y) →
+    ∀ env t u, Le (O.map_typed_at P n env xs t u) (O.map_typed_at P m env xs t u)
+  | [], _, env, t, u => by rw [hO.map_typed_at, hO.map_typed_at]; exact Le.refl _
+  | .MapEntry x y :: es, h, env, t, u => by
+    rw [hO.map_typed_at, hO.map_typed_at]
+    exact le_and_then ((h x y List.mem_cons_self).1 _ _)
+      (le_and_then ((h x y List.mem_cons_self).2 _ _)
+        (le_map_typed_at (fun x y hx => h x y (List.mem_cons_of_mem _ hx)) env t u))
+
+/-- Typing with fuel is monotone in the fuel, where evaluation and calls are. -/
+theorem le_typed_at_k
+    (he : ∀ e env, Le (eval O P n env e) (eval O P m env e))
+    (hc : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
+    ∀ (s : Nat) (v : Value), sizeOf v < s → ∀ (k : Nat) (env : Env) (t : Ty),
+      sizeOf (env_types env) + sizeOf t < k →
+        Le (O.typed_at P n env v t) (O.typed_at P m env v t) := by
+  intro s
+  induction s with
+  | zero => intro v hv; omega
+  | succ s ihs =>
+  intro v hv k
+  have hT : ∀ w, sizeOf w < s → TMono O P n m w :=
+    fun w hw env t => ihs w hw _ env t (Nat.lt_succ_self _)
+  have hlist : ∀ (ws : List Value), sizeOf ws < s → ∀ w ∈ ws, TMono O P n m w :=
+    fun ws hws w hw => hT w (by have := List.sizeOf_lt_of_mem hw; omega)
+  induction k with
+  | zero => intro env t hk; omega
+  | succ k ihk =>
+  intro env t hk
+  rw [hO.typed_at, hO.typed_at]
+  cases t with
+  | TypeParameter x =>
+    simp only
     split
+    · next y u uenv hl =>
+      have := lookup_type_sizes hl
+      exact ihk (.Env uenv []) u (by simp only [env_types]; simp at hk; omega)
     · exact Le.refl _
-    · next hA' =>
-      simp only [decide_eq_true_eq, Bool.and_eq_true] at hA'
-      exact absurd ⟨vs, h1, (hi vs).ok h2⟩ hA'
-  · next hA =>
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hA
+  | TupleType ts =>
+    simp only
     split
-    · exact Or.inl rfl
-    · next hB =>
-      simp only [decide_eq_true_eq, Bool.and_eq_true] at hB
-      -- no instance is false or out of fuel with more fuel either
-      have hA' : ¬ ∃ vs, O.params_have_types P env vs ps = true ∧
-          instance_ O P m env ps vs body = .Ok (.BoolV false) := by
-        intro ⟨vs, h1, h2⟩
-        rcases hi vs with h3 | h3
-        · exact hB ⟨vs, h1, h3⟩
-        · exact hA ⟨vs, h1, h3 ▸ h2⟩
-      have hB' : ¬ ∃ vs, O.params_have_types P env vs ps = true ∧
-          instance_ O P m env ps vs body = .OutOfFuel := by
-        intro ⟨vs, h1, h2⟩
-        rcases hi vs with h3 | h3
-        · exact hB ⟨vs, h1, h3⟩
-        · exact hB ⟨vs, h1, h3 ▸ h2⟩
-      have hiff : ∀ vs, O.params_have_types P env vs ps = true →
-          instance_ O P m env ps vs body = instance_ O P n env ps vs body := by
-        intro vs hp
-        rcases hi vs with h3 | h3
-        · exact absurd ⟨vs, hp, h3⟩ hB
-        · exact h3
+    · exact le_have_types_at hO (hlist _ (by simp at hv; omega)) _ _
+    · exact Le.refl _
+  | SetType u =>
+    simp only
+    split
+    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _) (Le.refl _)
+    · exact Le.refl _
+  | BagType u =>
+    simp only
+    split
+    · next xs =>
+      refine le_and_then (le_bag_typed_at hO (fun x c hx => hT x ?_) _ _) (Le.refl _)
+      have := List.sizeOf_lt_of_mem hx
+      simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this hv
+      omega
+    · exact Le.refl _
+  | MapType u w =>
+    simp only
+    split
+    · next xs d =>
+      simp only [Value.MapV.sizeOf_spec] at hv
+      refine le_and_then (hT d (by omega) _ _)
+        (le_and_then (le_map_typed_at hO (fun x y hx => ?_) _ _ _) (Le.refl _))
+      have := List.sizeOf_lt_of_mem hx
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact ⟨hT x (by omega), hT y (by omega)⟩
+    · exact Le.refl _
+  | SigmaType ps to =>
+    simp only
+    split
+    · exact le_sigma_typed_at hO (hlist _ (by simp at hv; omega)) _ _ _
+    · exact Le.refl _
+  | ADTType s args =>
+    simp only
+    split
+    · next c tps vs =>
+      have hvs := hlist vs (by simp at hv; omega)
+      cases P with
+      | Program fs cs ss is eq ft =>
+      simp only
       split
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
-        split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
-          · split
-            · exact Le.refl _
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC'
-              rcases hC vs with h1 | h1
-              · exact .inl h1
-              · cases hp : O.params_have_types P env vs ps
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).trans h1)
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
-        split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
-          · split
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC
-              rcases hC' vs with h1 | h1
-              · exact .inl h1
-              · cases hp : O.params_have_types P env vs ps
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).symm.trans h1)
-            · exact Le.refl _
+      · split
+        · refine le_and_then (Le.refl _) (le_and_then (le_params_typed_at_of hO hvs _ _) ?_)
+          split
+          · exact Le.refl _
+          · simp only [invariant_at]
+            rcases hc _ _ _ _ with h | h
+            · rw [h]; exact Or.inl rfl
+            · rw [h]; exact Le.refl _
+        · exact Le.refl _
+      · exact Le.refl _
+    · exact Le.refl _
+  | ArrayType u =>
+    simp only
+    split
+    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _) (Le.refl _)
+    · exact Le.refl _
+  | RefinementType x u p =>
+    refine le_and_then (ihk env u (by simp at hk; omega)) ?_
+    simp only [holds_at]
+    rcases he p (env_bind env x v) with h | h
+    · rw [h]; exact Or.inl rfl
+    · rw [h]; exact Le.refl _
+  | _ => exact Le.refl _
+
+theorem le_params_typed_at
+    (he : ∀ e env, Le (eval O P n env e) (eval O P m env e))
+    (hc : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
+    (vs : List Value) (env : Env) (ps : List Param) :
+    Le (O.params_typed_at P n env vs ps) (O.params_typed_at P m env vs ps) :=
+  le_params_typed_at_of hO (fun w _ env t => le_typed_at_k hO he hc _ w (Nat.lt_succ_self _) _
+    env t (Nat.lt_succ_self (sizeOf (env_types env) + sizeOf t))) env ps
+
+end TypedAt
+
+theorem le_typed_instance {n' m' : Int} {env : Env} {ps : List Param} {body : Expr}
+    {vs : List Value}
+    (hT : Le (O.params_typed_at P n' env vs ps) (O.params_typed_at P m' env vs ps))
+    (hI : Le (instance_ O P n env ps vs body) (instance_ O P m env ps vs body))
+    (hn : n' = n - 1) (hm : m' = m - 1) :
+    Le (typed_instance O P n env ps vs body) (typed_instance O P m env ps vs body) := by
+  subst hn hm
+  simp only [typed_instance]
+  rcases hT with h | h
+  · rw [h]; exact Or.inl rfl
+  · rw [h]
+    split
+    · exact hI
+    · exact Le.refl _
+    · exact Le.refl _
+    · exact Le.refl _
+
+open Classical in
+theorem le_bool_forall (hO : O.Sound) (hnm : n ≤ m) {env : Env} {ps : List Param} {body : Expr}
+    (hi' : 0 < n → ∀ vs,
+      Le (typed_instance O P n env ps vs body) (typed_instance O P m env ps vs body)) :
+    Le (O.bool_forall_result P n env ps body) (O.bool_forall_result P m env ps body) := by
+  rw [hO.bool_forall_result P n, hO.bool_forall_result P m]
+  by_cases h0 : n ≤ 0
+  · rw [dif_pos h0]; exact Or.inl rfl
+  rw [dif_neg h0, dif_neg (show ¬ m ≤ 0 by omega)]
+  have hi := hi' (by omega)
+  by_cases hA : ∃ vs, typed_instance O P n env ps vs body = .Ok (.BoolV false)
+  · have hA' : ∃ vs, typed_instance O P m env ps vs body = .Ok (.BoolV false) :=
+      let ⟨vs, h⟩ := hA; ⟨vs, (hi vs).ok h⟩
+    rw [dif_pos (show decide (∃ vs, decide (typed_instance O P n env ps vs body =
+        .Ok (.BoolV false)) = true) = true by simpa using hA),
+      dif_pos (show decide (∃ vs, decide (typed_instance O P m env ps vs body =
+        .Ok (.BoolV false)) = true) = true by simpa using hA')]
+    exact Le.refl _
+  by_cases hB : ∃ vs, typed_instance O P n env ps vs body = .OutOfFuel
+  · rw [dif_neg (show ¬ decide (∃ vs, decide (typed_instance O P n env ps vs body =
+        .Ok (.BoolV false)) = true) = true by simpa using hA),
+      dif_pos (show decide (∃ vs, decide (typed_instance O P n env ps vs body =
+        .OutOfFuel) = true) = true by simpa using hB)]
+    exact Or.inl rfl
+  have heq : ∀ vs, typed_instance O P m env ps vs body = typed_instance O P n env ps vs body :=
+    fun vs => by
+      rcases hi vs with h | h
+      · exact absurd ⟨vs, h⟩ hB
+      · exact h
+  simp only [heq]
+  exact Le.refl _
 
 theorem le_call_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))
@@ -407,7 +585,8 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact happ _ _
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
-  | exact le_forall hO fun env' => ih _ (by omega) env'
+  | exact le_bool_forall hO hnm fun hn vs => le_typed_instance (htyped hn _ _ _)
+      (le_instance (fun env' => ih _ (by omega) env') vs) rfl rfl
   | rw [construct, construct]
   | (split <;> rename_i hc <;> first
       | (rw [hc]; dsimp only) | (rw [hc]) | (rw [dif_pos hc]) | (rw [dif_neg hc])
@@ -417,7 +596,9 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 1000000 in
 /-- Monotonicity of `eval` at fuels `n ≤ m`, given it at `n - 1` and `m - 1`. -/
 theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
-    (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e)) :
+    (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))
+    (htyped : 0 < n → ∀ vs env ps,
+      Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps)) :
     ∀ e env, Le (eval O P n env e) (eval O P m env e) := by
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
@@ -429,14 +610,15 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
   | succ s ih =>
     intro e hs env
     cases e
-    case Choose res tps tpe pred =>
+    case Choose res tps args tpe pred =>
       simp at hs
       rw [eval, eval]
+      le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
       by_cases h0 : n ≤ 0
       · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
       rw [dite_eq_right_of_eq_false (eq_false h0),
         dite_eq_right_of_eq_false (eq_false (by omega : ¬ m ≤ 0))]
-      obtain ⟨fs, cs, ss, is, eq⟩ := P
+      obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
       dsimp only
       split
       · rename_i i hi
@@ -455,9 +637,12 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
 theorem eval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e env,
       Le (eval O P n env e) (eval O P m env e)
-  | 0 => fun _ _ hn hnm => eval_step hO hnm fun h => absurd h (by omega)
+  | 0 => fun _ _ hn hnm => eval_step hO hnm (fun h => absurd h (by omega))
+      (fun h => absurd h (by omega))
   | k + 1 => fun _ _ hn hnm =>
-    eval_step hO hnm fun _ => eval_mono_all_k hO k _ _ (by omega) (by omega)
+    eval_step hO hnm (fun _ => eval_mono_all_k hO k _ _ (by omega) (by omega))
+      (fun _ => le_params_typed_at hO (eval_mono_all_k hO k _ _ (by omega) (by omega))
+        (le_call_of (by omega) fun _ => eval_mono_all_k hO k _ _ (by omega) (by omega)))
 
 /-- Fuel monotonicity of `eval`: with more fuel, the result is the same unless it was
 `OutOfFuel`. -/

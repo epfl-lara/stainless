@@ -230,12 +230,15 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       case JVMLShiftRight(a, b) => scala.Some(for (x <- expr(a); y <- expr(b)) yield S.JVMLShiftRight(x, y))
       case NoTree(_) => scala.Some(scala.Some(S.NoTree()))
       case c @ Choose(res, pred) =>
-        // The type arguments of the uninterpreted function that `InoxEncoder` makes of it
-        val tps = current match {
-          case scala.Some(fd) if fd.fullBody eq c => fd.tparams.map(_.tp)
-          case _ => exprOps.chooseCall(c).tps
+        // The type and value arguments of the uninterpreted function that `InoxEncoder` makes of it
+        val (tps, args) = current match {
+          case scala.Some(fd) if fd.fullBody eq c => (fd.tparams.map(_.tp), fd.params.map(_.toVariable))
+          case _ =>
+            val call = exprOps.chooseCall(c)
+            (call.tps, call.args)
         }
-        scala.Some(for (ts <- all(tps.map(tpe)); t <- tpe(res.tpe); p <- expr(pred)) yield S.Choose(res.id, ts, t, p))
+        scala.Some(for (ts <- all(tps.map(tpe)); as <- all(args.map(expr)); t <- tpe(res.tpe); p <- expr(pred))
+          yield S.Choose(res.id, ts, as, t, p))
       case Annotated(b, _) => scala.Some(expr(b).map(S.Annotated(_)))
       case Decreases(_, b) => scala.Some(expr(b).map(S.Decreases(_)))
       case FiniteArray(elems, _) => scala.Some(all(elems.map(expr)).map(S.FiniteArray(_)))
@@ -259,16 +262,23 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
   val fuel = BigInt(40)
 
   object Sem extends S.Evaluator {
-    def forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] =
+    def bool_forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] =
       throw Unsupported()
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, EncoderSemanticsSuite.this.fuel, env, prop) == S.Ok(S.BoolV(true))
+    def prop_holds(P: S.Program, env: S.Env, t: S.Expr): Boolean = throw Unsupported()
+    def ext_equal(P: S.Program, a: S.Value, b: S.Value): Boolean = throw Unsupported()
+    // whether a predicate holds, with the fuel of the evaluation
+    private def truth(r: S.Result[S.Value]): Boolean = r match {
+      case S.Ok(S.BoolV(b)) => b
+      case S.Ok(_: S.PropV) => throw Unsupported()
+      case _ => false
+    }
+    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = truth(eval(P, EncoderSemanticsSuite.this.fuel, env, prop))
     def invariant_holds(P: S.Program, f: inox.Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
-      call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
+      truth(call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
     // the equality of a sort, with the fuel of the evaluation
     def adt_equal(P: S.Program, f: inox.Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
       call(P, EncoderSemanticsSuite.this.fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
