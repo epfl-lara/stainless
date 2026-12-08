@@ -146,13 +146,16 @@
           </a>
 
           {%- if theme_display_version %}
-            {%- set nav_version = version %}
+            {#- Stainless: show the full release, and the commit the
+                documentation is built from (see conf.py). #}
+            {%- set nav_version = release %}
             {%- if READTHEDOCS and current_version %}
               {%- set nav_version = current_version %}
             {%- endif %}
             {%- if nav_version %}
               <div class="version">
                 {{ nav_version }}
+                {%- if commit %} • <a href="{{ commit_url }}">{{ commit_short }}</a>{% endif %}
               </div>
             {%- endif %}
           {%- endif %}

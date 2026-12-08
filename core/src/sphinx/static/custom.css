@@ -1,0 +1,8 @@
+/* The commit link after the release in the sidebar (see layout.html). */
+.wy-side-nav-search > div.version a {
+  color: inherit;
+}
+
+.wy-side-nav-search > div.version a:hover {
+  text-decoration: underline;
+}
