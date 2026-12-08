@@ -500,21 +500,20 @@ Here is a typical example:
 Definitions Only Visible to GenC
 ********************************
 
-The ``@gencVisible`` annotation keeps for GenC a definition that verification ignores or treats as
-``@extern``, so that a data structure can be specified by ghost values and implemented with values
-that only GenC sees:
+GenC compiles the definitions that verification ignores or trusts, so that a data structure can be
+specified by ghost values and implemented with values that only GenC sees:
 
-  * ``@ignore @gencVisible`` functions and constructor fields are removed for verification, and
-    compiled by GenC. Verification removes a field along with its argument in every construction of
-    its class.
+  * ``@ignore`` functions and constructor fields are removed for verification, and compiled by GenC.
+    Verification removes a field along with its argument in every construction of its class.
 
-  * ``@extern @gencVisible`` functions are trusted by verification, which only uses their contract,
-    and GenC compiles their body, instead of requiring a ``@cCode.function`` implementation. Their
-    bodies are extracted as any other body.
+  * ``@extern`` functions are trusted by verification, which only uses their contract, and GenC
+    compiles their body, unless they are implemented in C with ``@cCode.function``.
 
-The definitions removed for verification can only be used in other ``@ignore @gencVisible``
-definitions and in the bodies of ``@extern @gencVisible`` functions. ``@gencVisible`` alone is
-rejected.
+GenC only compiles the functions that the exported ones use, and only the bodies that Stainless
+supports entirely: using any other ``@extern`` or ``@ignore`` function in compiled code is an error.
+
+The definitions removed for verification can only be used in other ``@ignore`` definitions and in
+the bodies of ``@extern`` functions.
 
 For example, verification sees a ``Counter`` holding a ghost ``BigInt``, while GenC compiles it into
 a 32-bit integer (see `GencVisibleDefinitions.scala
@@ -522,15 +521,15 @@ a 32-bit integer (see `GencVisibleDefinitions.scala
 
 .. code-block:: scala
 
-    final case class Counter(@ignore @gencVisible private var ticks: Int, @ghost private var count: BigInt) {
+    final case class Counter(@ignore private var ticks: Int, @ghost private var count: BigInt) {
       require(0 <= count && count <= 1000)
 
-      @extern @gencVisible @pure
+      @extern @pure
       def read: Int = {
         ticks
       }.ensuring(res => BigInt(res) == count)
 
-      @extern @gencVisible
+      @extern
       def tick(): Unit = {
         require(count < 1000)
         ticks = ticks + 1

@@ -64,12 +64,16 @@ class CodeExtraction(inoxCtx: inox.Context,
     }
   }
 
-  /** Whether the definition is not extracted at all: it is `@ignore`, and not kept for GenC with `@gencVisible`
-    * (see [[xt.GencVisible]]), in which case it is extracted and removed for verification only. */
-  private def isIgnoredDefinition(sym: Symbol): Boolean = {
-    val flags = annotationsOf(sym)
-    flags.contains(xt.Ignore) && !flags.contains(xt.GencVisible)
-  }
+  /** Whether GenC runs: it compiles the `@ignore` functions and the bodies of the `@extern` functions, which are
+    * then extracted, for verification to remove them (see [[extraction.xlang.GencVisibleDefinitions]]). */
+  private val forGenC: Boolean = frontend.runsGenC(using inoxCtx)
+
+  private def isIgnoredDefinition(sym: Symbol): Boolean = annotationsOf(sym).contains(xt.Ignore)
+
+  /** Extracts an `@ignore` function for GenC, unless its signature is not supported, in which case it stays ignored. */
+  private def extractIgnoredFunction(extract: => xt.FunDef): Option[xt.FunDef] =
+    try Some(extract)
+    catch { case _: frontend.UnsupportedCodeException => None }
 
   def outOfSubsetError(pos: inox.utils.Position, msg: String): Nothing =
     throw frontend.UnsupportedCodeException(pos, msg)
@@ -289,6 +293,14 @@ class CodeExtraction(inoxCtx: inox.Context,
     for (d <- orderedStats) d match {
       case tpd.EmptyTree =>
         // ignore
+
+      // GenC compiles the @ignore functions
+      case dd @ ExFunctionDef(fsym, tparams, vparams, _, rhs) if forGenC && isIgnoredDefinition(fsym) && !(fsym `is` Exported) =>
+        for (fd0 <- extractIgnoredFunction(extractFunction(fsym, dd, tparams, vparams, rhs))) {
+          val fd = fd0.copy(flags = fd0.flags ++ extraFlags(fsym.name.toTermName))
+          functions :+= fd.id
+          allFunctions :+= fd
+        }
 
       case t if isIgnoredDefinition(t.symbol) =>
         // ignore
@@ -683,10 +695,10 @@ class CodeExtraction(inoxCtx: inox.Context,
       val vdSym = vd.symbol
       val id = getIdentifier(vdSym)
       val ownFlags0 = annotationsOf(vdSym, ignoreOwner = true)
-      // Scala keeps the `@ignore` of a constructor parameter on the parameter only, as `ignore` has no meta-annotation,
-      // while `@gencVisible` is also on the field: an `@ignore @gencVisible` field is removed for verification only
+      // Scala keeps the `@ignore` of a constructor parameter on the parameter only, as `ignore` has no meta-annotation.
+      // An `@ignore` field is removed for verification, and compiled by GenC.
       val ownFlags =
-        if (ownFlags0.contains(xt.GencVisible) && !ownFlags0.contains(xt.Ignore) &&
+        if (!ownFlags0.contains(xt.Ignore) &&
             sym.primaryConstructor.paramSymss.flatten.exists(p => p.name == vdSym.name && annotationsOf(p, ignoreOwner = true).contains(xt.Ignore)))
           ownFlags0 :+ xt.Ignore
         else ownFlags0
@@ -705,7 +717,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     }.toOrderedMap
 
     val hasExternFields = fields.exists(_.flags.contains(xt.Extern))
-    val hasGencVisibleFields = fields.exists(f => f.flags.contains(xt.Ignore) && f.flags.contains(xt.GencVisible))
+    val hasIgnoredFields = fields.exists(_.flags.contains(xt.Ignore))
 
     val classType = extractType(td.tpe)(using tpCtx, td.sourcePos).stripToplevelRefinement match {
       case ct: (xt.ClassType | xt.LocalClassType) => ct
@@ -767,6 +779,11 @@ class CodeExtraction(inoxCtx: inox.Context,
       case t if t.symbol.is(Synthetic) && !canExtractSynthetic(t.symbol) =>
         // ignore
 
+      // GenC compiles the @ignore methods
+      case dd @ ExFunctionDef(fsym, tparams, vparams, _, rhs)
+        if forGenC && isIgnoredDefinition(fsym) && !(fsym `is` Exported) && !isCopyMethod(fsym) && !isDefaultGetter(fsym) =>
+          methods ++= extractIgnoredFunction(extractFunction(fsym, dd, tparams, vparams, rhs)(using tpCtx))
+
       case t if isIgnoredDefinition(t.symbol) && !(t.symbol `is` CaseAccessor) =>
         // ignore
 
@@ -783,10 +800,10 @@ class CodeExtraction(inoxCtx: inox.Context,
 
       // We cannot extract copy method if the class has extern fields as
       // the type of copy and the getters mention what might be a type we
-      // cannot extract. Nor if it has @ignore @gencVisible fields, which
+      // cannot extract. Nor if it has @ignore fields, which
       // verification removes, as the getters access them.
       case ExFunctionDef(fsym, _, _, _, _)
-        if (hasExternFields || hasGencVisibleFields) && (isCopyMethod(fsym) || isDefaultGetter(fsym)) =>
+        if (hasExternFields || hasIgnoredFields) && (isCopyMethod(fsym) || isDefaultGetter(fsym)) =>
           () // ignore
 
       // We also need to ignore copy methods for ignored parameter types
@@ -972,9 +989,6 @@ class CodeExtraction(inoxCtx: inox.Context,
         ).setPos(vdSym.sourcePos)
         Seq(accessorFnDef)
 
-      case _ if annotationsOf(vdSym).contains(xt.GencVisible) && !(vdSym `is` ParamAccessor) =>
-        outOfSubsetError(vd, "@gencVisible fields must be constructor parameters")
-
       case ExNonCtorMutableFieldDef(_, _, _) if annotationsOf(vdSym).contains(xt.Ignore) =>
         Seq.empty // ignore such field. This helps build wrappers
 
@@ -1137,8 +1151,8 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fctx = nctx
       .withNewVars(paramsMap)
       .copy(tparams = dctx.tparams ++ (tparams.map(_.symbol) zip ntparams))
-      // The body of an @extern @gencVisible function is compiled by GenC, and is thus extracted as any other body
-      .copy(isExtern = dctx.isExtern || ((flags contains xt.Extern) && !(flags contains xt.GencVisible)))
+      // The unsupported parts of an @ignore function, which is only extracted for GenC, are dropped as in @extern ones
+      .copy(isExtern = dctx.isExtern || (flags contains xt.Extern) || (forGenC && (flags contains xt.Ignore)))
 
     lazy val retType = extractType(tree.tpt)(using nctx)
     val (finalBody, returnType) = if (isAbstract) {
@@ -1201,7 +1215,10 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fullBody = if (fctx.isExtern) {
       val specced = xt.exprOps.BodyWithSpecs(finalBody)
       specced.bodyOpt foreach { KeywordChecker.traverse }
-      specced.withBody(xt.NoTree(returnType)).reconstructed.setPos(rhs.sourcePos)
+      // GenC compiles the body of an @extern or @ignore function, when it is entirely supported. Verification erases it.
+      val isCompiled = forGenC && specced.bodyOpt.exists(body => !xt.exprOps.exists { case xt.NoTree(_) => true; case _ => false }(body))
+      if (isCompiled) finalBody
+      else specced.withBody(xt.NoTree(returnType)).reconstructed.setPos(rhs.sourcePos)
     } else {
       finalBody
     }

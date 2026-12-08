@@ -3,8 +3,8 @@ import stainless.annotation.*
 import stainless.collection.*
 import stainless.io.*
 
-/** `LArray`s in C: GenC compiles the array that verification does not see (it is `@ignore @gencVisible`), and the
- *  bodies of the methods on `Int` indices (they are `@extern @gencVisible`), while verification only uses their
+/** `LArray`s in C: GenC compiles the array that verification does not see (it is `@ignore`d), and the
+ *  bodies of the methods on `Int` indices (they are `@extern`), while verification only uses their
  *  contracts, on the `List` of the elements of the array.
  *
  *  `LArray(size, default)` is `inline` for Scala, so that the array is created in the function that uses it, as GenC

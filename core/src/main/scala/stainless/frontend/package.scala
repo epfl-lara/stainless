@@ -73,6 +73,11 @@ import inox.collections.*
     }
   }
 
+  /** Whether GenC runs: the frontend then also extracts the `@ignore` functions and the bodies of the `@extern`
+    * functions, which GenC compiles and verification ignores (see [[extraction.xlang.GencVisibleDefinitions]]). */
+  def runsGenC(using ctx: inox.Context): Boolean =
+    getActiveComponents(ctx).exists(c => c == genc.GenCComponent || c == testgen.GenCTestGenComponent)
+
   /** Get one callback for all active components. */
   def getCallBack(using ctx: inox.Context): CallBack = {
     val activeComponents = getActiveComponents(ctx)

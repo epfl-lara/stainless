@@ -220,7 +220,8 @@ object RecoverExternTypes extends RecoveryStrategy {
   }
 
   override protected def recoverFunction(fd: xt.FunDef, missing: Set[Identifier]): Recovered[xt.FunDef] = {
-    if (!fd.flags.contains(xt.Extern))
+    // The `@ignore` functions, which are only extracted for GenC, are removed for verification
+    if (!fd.flags.contains(xt.Extern) && !fd.flags.contains(xt.Ignore))
       return Left(fd -> missing)
 
     val externTypes = fd.params.map(ExternType(_)) ++ Seq(ExternType(fd.returnType, fd.flags contains xt.IsPure))

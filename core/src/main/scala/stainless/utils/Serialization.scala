@@ -225,7 +225,6 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
 
       // XLang trees
       stainlessClassSerializer[Ignore.type]     (218),
-      stainlessClassSerializer[GencVisible.type](281),
       stainlessClassSerializer[FieldDefPosition](245),
       stainlessClassSerializer[Import]          (219),
       stainlessClassSerializer[UnitDef]         (220),

@@ -6,19 +6,22 @@ package xlang
 
 import inox.collections.*
 
-/** Handles the definitions annotated with `@gencVisible`, which GenC compiles while verification ignores them or
- *  only uses their contract:
+/** Handles the definitions that only GenC sees: the `@ignore` definitions, which verification ignores, and the
+ *  bodies of the `@extern` functions, of which verification only uses the contract.
  *
- *  - `@ignore @gencVisible` functions and constructor fields are removed for verification, and kept for GenC.
- *    Removing a field removes its argument in every construction of its class, and its accessors.
- *  - `@extern @gencVisible` functions have their body erased for verification, as other `@extern` functions,
- *    while GenC compiles their body, which the frontend extracts as any other body.
+ *  When GenC runs, the frontend extracts the `@ignore` functions and the bodies of the `@extern` functions, for GenC
+ *  to compile them. In any case, it extracts the `@ignore` constructor fields. Then:
+ *
+ *  - For verification, the `@ignore` functions and constructor fields are removed. Removing a field removes its
+ *    argument in every construction of its class, and its accessors. The bodies of the `@extern` functions are erased.
+ *  - For GenC, the `@extern` functions whose body is extracted are no longer `@extern`, unless they are implemented
+ *    in C with `@cCode.function` or dropped with `@cCode.drop`.
  *
  *  For example, the array that holds the elements of
  *
  * {{{
- * case class LArray[T](@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
- *   @extern @gencVisible
+ * case class LArray[T](@ignore private var data: Array[T], @ghost private var _toList: List[T]) {
+ *   @extern
  *   def apply(i: Int): T = {
  *     require(0 <= i && i < size)
  *     data(i)
@@ -30,7 +33,7 @@ import inox.collections.*
  *  compiles `LArray` into a structure holding the array, whose ghost list it drops, and `apply` into an access to it.
  *
  *  The definitions removed for verification can only be used in other removed definitions and in the bodies of
- *  `@extern @gencVisible` functions, which verification erases.
+ *  `@extern` functions, which verification erases.
  *
  *  @param forGenC whether the symbols are prepared for GenC rather than for verification
  */
@@ -40,13 +43,16 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
 
   override def invalidate(id: Identifier): Unit = ()
 
-  private def isGencVisible(flags: Seq[Flag]): Boolean = flags.contains(GencVisible)
-
   /** Whether the definition is removed for verification. */
-  private def isRemoved(flags: Seq[Flag]): Boolean = isGencVisible(flags) && flags.contains(Ignore)
+  private def isRemoved(flags: Seq[Flag]): Boolean = flags.contains(Ignore)
 
-  /** Whether the body of the function is erased for verification. */
-  private def isErased(fd: FunDef): Boolean = isGencVisible(fd.flags) && fd.flags.contains(Extern)
+  private def hasBody(fd: FunDef): Boolean = exprOps.BodyWithSpecs(fd.fullBody).hasBody
+
+  /** Whether the body of the function, which the frontend extracted for GenC, is erased for verification. */
+  private def isErased(fd: FunDef): Boolean = fd.flags.contains(Extern) && hasBody(fd)
+
+  /** Whether the function is implemented on the C side, or not compiled at all, whatever its body. */
+  private def isManual(fd: FunDef): Boolean = fd.flags.exists(f => f.name == "cCode.function" || f.name == "cCode.drop")
 
   private def fieldOf(fd: FunDef): Option[Identifier] = fd.flags.collectFirst { case IsAccessor(Some(id)) => id }
 
@@ -61,30 +67,28 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
     // The accessors of a removed field are removed with it, whatever their annotations
     def isAccessorOfRemoved(fd: FunDef): Boolean = fieldOf(fd).exists(removedFieldIds)
 
-    check(symbols, isAccessorOfRemoved)
-
-    if (!symbols.functions.values.exists(fd => isGencVisible(fd.flags)) && removedFields.isEmpty)
-      return (symbols, ExtractionSummary.NoSummary)
-
-    if (forGenC) {
-      // GenC compiles the body of the `@extern @gencVisible` functions, which are thus no longer `@extern`
-      val functions = symbols.functions.values.map { fd =>
-        if (isErased(fd)) fd.copy(flags = fd.flags.filterNot(_ == Extern)).copiedFrom(fd) else fd
-      }
-      return (symbols.withFunctions(functions.toSeq), ExtractionSummary.NoSummary)
-    }
-
     val removedFunIds: OrderedSet[Identifier] = symbols.functions.values.collect {
       case fd if isRemoved(fd.flags) || isAccessorOfRemoved(fd) => fd.id
     }.toOrderedSet
+
+    if (removedFunIds.isEmpty && removedFields.isEmpty && !symbols.functions.values.exists(isErased))
+      return (symbols, ExtractionSummary.NoSummary)
+
+    if (forGenC) {
+      // GenC compiles the extracted bodies of the `@extern` functions, which are thus no longer `@extern`
+      val functions = symbols.functions.values.map { fd =>
+        if (isErased(fd) && !isManual(fd)) fd.copy(flags = fd.flags.filterNot(_ == Extern)).copiedFrom(fd) else fd
+      }
+      return (symbols.withFunctions(functions.toSeq), ExtractionSummary.NoSummary)
+    }
 
     def keep[A](removed: Seq[Boolean], as: Seq[A]): Seq[A] = as.zip(removed).collect { case (a, false) => a }
 
     class Remover(owner: FunDef) extends ConcreteOOSelfTreeTransformer(self.s, self.s) {
       private def illegal(tree: inox.ast.Trees#Tree, what: String): Nothing =
         throw MalformedStainlessCode(tree,
-          s"$what is @ignore @gencVisible and can only be used in such definitions and in the bodies of " +
-          s"@extern @gencVisible functions, not in ${owner.id.asString}")
+          s"$what is @ignore and can only be used in @ignore definitions and in the bodies of " +
+          s"@extern functions, not in ${owner.id.asString}")
 
       override def transform(e: Expr): Expr = e match {
         case ClassConstructor(ct, args) if removedFields.contains(ct.id) =>
@@ -128,22 +132,6 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
       .withTypeDefs(symbols.typeDefs.values.toSeq)
 
     (newSymbols, ExtractionSummary.NoSummary)
-  }
-
-  /** Checks that `@gencVisible` annotates `@ignore` or `@extern` functions, and `@ignore` constructor fields. */
-  private def check(symbols: s.Symbols, isAccessorOfRemoved: FunDef => Boolean): Unit = {
-    for (fd <- symbols.functions.values if isGencVisible(fd.flags) && !isAccessorOfRemoved(fd)) {
-      if (!fd.flags.contains(Ignore) && !fd.flags.contains(Extern))
-        throw MalformedStainlessCode(fd, s"@gencVisible function ${fd.id.asString} must also be @ignore or @extern")
-      if (fd.flags.contains(Ignore) && fd.flags.contains(Extern))
-        throw MalformedStainlessCode(fd, s"@gencVisible function ${fd.id.asString} cannot be both @ignore and @extern")
-    }
-    for (cd <- symbols.classes.values) {
-      if (isGencVisible(cd.flags))
-        throw MalformedStainlessCode(cd, s"@gencVisible cannot annotate class ${cd.id.asString}, only its functions and constructor fields")
-      for (vd <- cd.fields if isGencVisible(vd.flags) && !vd.flags.contains(Ignore))
-        throw MalformedStainlessCode(vd, s"@gencVisible field ${vd.id.asString} must also be @ignore")
-    }
   }
 }
 
