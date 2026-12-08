@@ -183,6 +183,13 @@ Stainless supports type parameters for classes and functions.
 Equality
 --------
 
+Stainless compares values structurally with ``==``. This section
+describes the values that can be compared, which are the ones for which
+this agrees with the result of ``==`` on the JVM.
+
+Equality Types and ``@noeq``
+****************************
+
 On the JVM, ``==`` between two values of static type ``Any`` compares
 boxed numbers by value across numeric types, and compares boxed
 floating-point numbers with IEEE semantics:
@@ -209,7 +216,7 @@ compared, in the same way as ``@mutable`` allows mutable type arguments:
 
 * ``==``, literal patterns, the elements of ``Set`` and ``Bag`` and the
   keys of ``Map`` cannot involve a type that contains ``Any`` or a
-  ``@noeq`` type parameter, type member or class (see below);
+  ``@noeq`` type parameter, type member or class (see the next sections);
 * a type parameter that is not ``@noeq`` (as ``T`` in
   ``def same[T](x: T, y: T) = x == y`` or in ``List[T]``) cannot be
   instantiated with such a type, and an abstract type member that is not
@@ -229,6 +236,9 @@ both ``@noeq`` and ``@mutable`` to be instantiated with ``Any``:
 Values of type ``Any`` remain supported as long as they are not
 compared, for instance with ``isInstanceOf`` and pattern matching on
 types. To compare such values, narrow them to a concrete type first.
+
+``@noeq`` Classes
+*****************
 
 A class can be annotated ``@noeq`` as well, when its values are never
 compared: it is then treated like ``Any`` in the rules above. The
@@ -262,6 +272,9 @@ thus decided where the hierarchy is declared:
     Set(r)                 // rejected: the elements of a Set are compared
     c == c                 // ok
 
+Arrays and Classes Compared by Reference
+****************************************
+
 For the same reason, a disagreement with the JVM, ``==`` is rejected on
 the values that the JVM compares by reference while Stainless compares
 their contents: arrays, and the instances of a class that is not a case
@@ -280,6 +293,9 @@ instances an identity, which ``==`` compares too.
     a == a.clone()         // rejected: false on the JVM
     b == Buffer(b.data.clone(), b.size) // rejected: compares the field data
     Cell(a)                // ok: the type parameter of Cell is @noeq
+
+Floating-Point Numbers
+**********************
 
 ``Float`` and ``Double`` are treated like ``Any`` in the rules above as
 well. A ``==`` between two floats is the IEEE comparison, on the JVM and
