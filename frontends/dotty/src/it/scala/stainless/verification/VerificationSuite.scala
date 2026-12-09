@@ -159,6 +159,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/StableSorter",
       "verification/valid/TransitiveQuantification",
       "verification/valid/Trees1",
+      "verification/valid/TupleInCovOption", // Princess times out
       "verification/valid/ValueClasses",
       "verification/valid/FloatProperties",
       "verification/valid/FloatEquiv",
