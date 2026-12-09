@@ -33,6 +33,27 @@ case class IArray[T: ClassTag](@ghost private val innerList: List[T]):
   @ghost
   def list: List[T] = this.innerList
 
+  @extern @pure
+  override def equals(other: Any): Boolean = {
+    other match
+      case that: IArray[T] @unchecked =>
+        if this._size != that._size then false
+        else
+          var i = this._offset
+          val iBound = this._offset + this._size.toInt
+          var j = that._offset
+          while i < iBound do
+            if this._arr(i) != that._arr(j) then return false
+            i += 1
+            j += 1
+          true
+      case _ => false
+  }.ensuring(res =>
+    other match
+      case that: IArray[T] @unchecked => res == (this.toList() == that.toList())
+      case _ => res == false
+  )
+
   @pure @extern 
   def size: BigInt = {
     _size
