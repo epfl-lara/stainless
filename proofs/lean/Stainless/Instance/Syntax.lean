@@ -18,6 +18,9 @@ every variable in scope, and where only one side unfolds a type parameter (`TR.u
 `TR.unfoldR`) the types are related with none in scope. There the type that it stands for
 has no refinement, as the semantics types the arguments of a function at the erased types of its
 parameters, where a type parameter isn't erased.
+
+The types of the elements of two arrays are the same type, as resolving a type doesn't resolve
+the type parameters of the elements of an array.
 -/
 
 namespace Stainless.Instance
@@ -130,9 +133,9 @@ inductive TR :
       PRs S tys₁ params₁ tys₂ params₂ →
       TR (S.binds (param_ids params₁)) tys₁ to₁ tys₂ to₂ →
       TR S tys₁ (.SigmaType params₁ to₁) tys₂ (.SigmaType params₂ to₂)
-  | arrayType_ {S tys₁ tys₂} {base₁ base₂} :
-      TR S tys₁ base₁ tys₂ base₂ →
-      TR S tys₁ (.ArrayType base₁) tys₂ (.ArrayType base₂)
+  | arrayType_ {S tys₁ tys₂} {base} :
+      TR S tys₁ base tys₂ base →
+      TR S tys₁ (.ArrayType base) tys₂ (.ArrayType base)
 inductive TRs :
     Scope → List TypeBinding → List Ty → List TypeBinding → List Ty → Prop
   | nil {S tys₁ tys₂} : TRs S tys₁ [] tys₂ []
