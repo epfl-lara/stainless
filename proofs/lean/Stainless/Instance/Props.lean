@@ -1,0 +1,305 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Stainless.Instance.Types
+
+/-!
+# The same up to type instantiation: the questions of truth
+
+The definitions of the questions of the truth and the failure of a proposition simulate those of
+the questions that are the same up to type instantiation.
+-/
+
+namespace Stainless.Instance
+open Stainless.Semantics Stainless.Equivalent
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem eval_rr (hO : O.Sound) (hR : RespectsInstances O) (hP : NoModel P) (n : Int) {e f : Expr}
+    {S : Scope} {t1 t2 : List TypeBinding} {v1 v2 : List Binding} (h : ER S t1 e t2 f)
+    (hr : VRT S v1 v2) : RR EV (eval O P n (.Env t1 v1) e) (eval O P n (.Env t2 v2) f) :=
+  eval_instance_k hO hR hP _ n (Nat.le_refl _) e f S t1 t2 v1 v2 h hr
+
+theorem apply_rr' (hO : O.Sound) (hR : RespectsInstances O) (hP : NoModel P) (n : Int)
+    {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
+    RR EV (apply O P n f vs) (apply O P n g ws) :=
+  apply_rr (fun _ => eval_instance_k hO hR hP _ (n - 1) (Nat.le_refl _)) hf hv
+
+theorem call_rr' (hO : O.Sound) (hR : RespectsInstances O) (hP : NoModel P) (n : Int) (f : Id)
+    {tps₁ tps₂ : List Ty} {tenv₁ tenv₂ : List TypeBinding}
+    (ht : TRs Scope.all tenv₁ tps₁ tenv₂ tps₂) {vs ws : List Value} (hv : EVs vs ws) :
+    RR EV (call O P n f tps₁ tenv₁ vs) (call O P n f tps₂ tenv₂ ws) :=
+  call_rr (fun _ => eval_instance_k hO hR hP _ (n - 1) (Nat.le_refl _)) f ht hv
+
+end
+
+section
+variable {O : Oracle} {d : Bool} {qa qa' : Question → Bool} {pol : Question → Bool}
+
+theorem vhw_imp {P : Program} (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hpol : ∀ P env t, pol (.prop_holds P env t) = true) (hP : NoModel P) {v w : Value}
+    (h : EV v w) : Imp d (value_holds_with O qa P v) (value_holds_with O qa' P w) := by
+  apply eqv_elim _ _ h
+  case scalar =>
+    intro v hs
+    cases v <;> simp [scalar] at hs <;> simp only [value_holds_with] <;> exact Imp.refl _ _
+  case prop =>
+    intro S t u tys₁ tys₂ vars₁ vars₂ ht hc
+    simp only [value_holds_with]
+    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, S, ht, hc⟩
+  all_goals intros; simp only [value_holds_with]; exact Imp.refl _ _
+
+theorem vfw_imp {P : Program} (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hpol : ∀ P env t, pol (.prop_fails P env t) = true) (hP : NoModel P) {v w : Value}
+    (h : EV v w) : Imp d (value_fails_with O qa P v) (value_fails_with O qa' P w) := by
+  apply eqv_elim _ _ h
+  case scalar =>
+    intro v hs
+    cases v <;> simp [scalar] at hs <;> simp only [value_fails_with] <;> exact Imp.refl _ _
+  case prop =>
+    intro S t u tys₁ tys₂ vars₁ vars₂ ht hc
+    simp only [value_fails_with]
+    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, S, ht, hc⟩
+  all_goals intros; simp only [value_fails_with]; exact Imp.refl _ _
+
+theorem sim_holds (hO : O.Sound) (hR : RespectsInstances O) {P : Program} {env : Env} {e : Expr}
+    {q' : Question} (h : QS (.holds P env e) q') : SimS O pos (.holds P env e) q' := by
+  obtain ⟨t1, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨t2, v2⟩ := env'
+  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  intro d qa qa' H
+  simp only [Oracle.rhsWith]
+  refine Imp.dec ?_ ?_
+  · rintro rfl ⟨fuel, v, hh⟩
+    obtain ⟨hv, hh⟩ := band_dec.mp hh
+    obtain ⟨w, hw, hvw⟩ := (eval_rr hO hR hP fuel hg hr).ok hv
+    exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hP hvw).fw hh⟩⟩
+  · rintro rfl ⟨fuel, w, hh⟩
+    obtain ⟨hw, hh⟩ := band_dec.mp hh
+    obtain ⟨v, hv, hvw⟩ := (eval_rr hO hR hP fuel hg hr).ok' hw
+    exact ⟨fuel, v, band_dec.mpr ⟨hv, (vhw_imp H (fun _ _ _ => rfl) hP hvw).bw hh⟩⟩
+
+theorem sim_fails (hO : O.Sound) (hR : RespectsInstances O) {P : Program} {env : Env} {e : Expr}
+    {q' : Question} (h : QS (.fails P env e) q') : SimS O pos (.fails P env e) q' := by
+  obtain ⟨t1, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨t2, v2⟩ := env'
+  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  intro d qa qa' H
+  simp only [Oracle.rhsWith]
+  refine Imp.dec ?_ ?_
+  · rintro rfl ⟨fuel, v, hh⟩
+    obtain ⟨hv, hh⟩ := band_dec.mp hh
+    obtain ⟨w, hw, hvw⟩ := (eval_rr hO hR hP fuel hg hr).ok hv
+    exact ⟨fuel, w, band_dec.mpr ⟨hw, (vfw_imp H (fun _ _ _ => rfl) hP hvw).fw hh⟩⟩
+  · rintro rfl ⟨fuel, w, hh⟩
+    obtain ⟨hw, hh⟩ := band_dec.mp hh
+    obtain ⟨v, hv, hvw⟩ := (eval_rr hO hR hP fuel hg hr).ok' hw
+    exact ⟨fuel, v, band_dec.mpr ⟨hv, (vfw_imp H (fun _ _ _ => rfl) hP hvw).bw hh⟩⟩
+
+theorem sim_invariant (hO : O.Sound) (hR : RespectsInstances O) {P : Program} {f : Id}
+    {args : List Ty} {tenv : List TypeBinding} {v : Value} {q' : Question}
+    (h : QS (.invariant_holds P f args tenv v) q') :
+    SimS O pos (.invariant_holds P f args tenv v) q' := by
+  cases q' <;> try exact h.elim
+  obtain ⟨⟨rfl, hP⟩, rfl, ht, hv⟩ := h
+  intro d qa qa' H
+  simp only [Oracle.rhsWith]
+  rename_i w0
+  have hvs : EVs [v] [w0] := by simpa [EVs] using hv
+  refine Imp.dec ?_ ?_
+  · rintro rfl ⟨fuel, r, hh⟩
+    obtain ⟨hr, hh⟩ := band_dec.mp hh
+    obtain ⟨w, hw, hvw⟩ := (call_rr' hO hR hP fuel f ht hvs).ok hr
+    exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hP hvw).fw hh⟩⟩
+  · rintro rfl ⟨fuel, w, hh⟩
+    obtain ⟨hw, hh⟩ := band_dec.mp hh
+    obtain ⟨r, hr, hvw⟩ := (call_rr' hO hR hP fuel f ht hvs).ok' hw
+    exact ⟨fuel, r, band_dec.mpr ⟨hr, (vhw_imp H (fun _ _ _ => rfl) hP hvw).bw hh⟩⟩
+
+/-! ## Propositional terms -/
+
+variable {P : Program} {S : Scope} {t1 t2 : List TypeBinding} {v1 v2 : List Binding}
+
+theorem all_hold_imp (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true) (hP : NoModel P) (hr : VRT S v1 v2) :
+    ∀ {es fs : List Expr}, ERs S t1 es t2 fs →
+    Imp d (all_hold_with O qa P (.Env t1 v1) es) (all_hold_with O qa' P (.Env t2 v2) fs)
+  | _, _, .nil => by simp only [all_hold_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [all_hold_with]
+    exact Imp.and (Hp H (hh _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩) (all_hold_imp H hh hP hr h2)
+
+theorem all_fail_imp (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hf : ∀ P env t, pol (.fails P env t) = true) (hP : NoModel P) (hr : VRT S v1 v2) :
+    ∀ {es fs : List Expr}, ERs S t1 es t2 fs →
+    Imp d (all_fail_with O qa P (.Env t1 v1) es) (all_fail_with O qa' P (.Env t2 v2) fs)
+  | _, _, .nil => by simp only [all_fail_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [all_fail_with]
+    exact Imp.and (Hp H (hf _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩) (all_fail_imp H hf hP hr h2)
+
+theorem some_holds_imp (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true)
+    (hf : ∀ P env t, pol (.fails P env t) = true) (hP : NoModel P) (hr : VRT S v1 v2) :
+    ∀ {es fs : List Expr}, ERs S t1 es t2 fs →
+    Imp d (some_holds_with O qa P (.Env t1 v1) es) (some_holds_with O qa' P (.Env t2 v2) fs)
+  | _, _, .nil => by simp only [some_holds_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [some_holds_with]
+    exact Imp.or (Hp H (hh _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩)
+      (Imp.and (Hp H (hf _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩) (some_holds_imp H hh hf hP hr h2))
+
+theorem some_fails_imp (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true)
+    (hf : ∀ P env t, pol (.fails P env t) = true) (hP : NoModel P) (hr : VRT S v1 v2) :
+    ∀ {es fs : List Expr}, ERs S t1 es t2 fs →
+    Imp d (some_fails_with O qa P (.Env t1 v1) es) (some_fails_with O qa' P (.Env t2 v2) fs)
+  | _, _, .nil => by simp only [some_fails_with]; exact Imp.refl _ _
+  | _, _, .cons h1 h2 => by
+    simp only [some_fails_with]
+    exact Imp.or (Hp H (hf _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩)
+      (Imp.and (Hp H (hh _ _ _) ⟨⟨rfl, hP⟩, S, h1, hr⟩) (some_fails_imp H hh hf hP hr h2))
+
+/-- The bodies of two quantifiers, on the same values of their parameters. -/
+theorem body_imp {ps qs : List Param} {b c : Expr} {vs : List Value} {k : Env → Expr → Question}
+    (hp : PRs S t1 ps t2 qs) (hr : VRT S v1 v2)
+    (hk : ∀ w1 w2, VRT (S.binds (param_ids ps)) w1 w2 →
+      Imp d (qa (k (.Env t1 w1) b)) (qa' (k (.Env t2 w2) c))) :
+    Imp d
+      (match bind_all (param_ids ps) vs with
+        | .Ok bs => qa (k (.Env t1 (append_env bs v1)) b)
+        | _ => false)
+      (match bind_all (param_ids qs) vs with
+        | .Ok bs => qa' (k (.Env t2 (append_env bs v2)) c)
+        | _ => false) := by
+  rw [← hp.ids]
+  cases hb : bind_all (param_ids ps) vs <;> simp only []
+  · exact hk _ _ (hr.binds _ (EVTs.refl vs) hb hb)
+  · exact Imp.refl _ _
+  · exact Imp.refl _ _
+
+theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e : Expr}
+    {q' : Question} (h : QS (.prop_holds P env e) q') : SimS O polH (.prop_holds P env e) q' := by
+  obtain ⟨t1, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨t2, v2⟩ := env'
+  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  intro d qa qa' H
+  cases hg
+  case forall_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
+      exact Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩))
+        (body_imp (k := fun env b => .holds P env b) h1 hr
+          fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
+  case propAnd_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact all_hold_imp H (fun _ _ _ => rfl) hP hr h1
+  case propOr_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact some_holds_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) hP hr h1
+  case propImplies_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.or (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩)
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+  case propNot_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩
+  case propEquals_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.or
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+  case propIf_ h1 h2 h3 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.or
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h3, hr⟩))
+  case extEquals_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, a, b, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a', ha', haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨b', hb', hbb⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      exact ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩,
+        (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
+          ⟨⟨rfl, hP⟩, haa, hbb⟩).fw hh⟩⟩
+    · rintro rfl ⟨fuel, a', b', hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a, ha, haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨b, hb, hbb⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      exact ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩,
+        (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
+          ⟨⟨rfl, hP⟩, haa, hbb⟩).bw hh⟩⟩
+  all_goals exact Imp.of_eq rfl
+
+theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e : Expr}
+    {q' : Question} (h : QS (.prop_fails P env e) q') : SimS O polF (.prop_fails P env e) q' := by
+  obtain ⟨t1, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨t2, v2⟩ := env'
+  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  intro d qa qa' H
+  cases hg
+  case forall_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.ex (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
+      exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)
+        (body_imp (k := fun env b => .fails P env b) h1 hr
+          fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
+  case propAnd_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact some_fails_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) hP hr h1
+  case propOr_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact all_fail_imp H (fun _ _ _ => rfl) hP hr h1
+  case propImplies_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩)
+  case propNot_ h1 =>
+    simp only [Oracle.rhsWith]
+    exact Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩
+  case propEquals_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.or
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+  case propIf_ h1 h2 h3 =>
+    simp only [Oracle.rhsWith]
+    exact Imp.or
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h3, hr⟩))
+  case extEquals_ h1 h2 =>
+    simp only [Oracle.rhsWith]
+    refine Imp.dec ?_ ?_
+    · rintro rfl ⟨fuel, a, b, hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a', ha', haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok hab.1
+      obtain ⟨b', hb', hbb⟩ := (eval_rr hO hR hP fuel h2 hr).ok hab.2
+      have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
+        ⟨⟨rfl, hP⟩, haa, hbb⟩).bw
+      refine ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩, ?_⟩⟩
+      cases hq : qa' (.ext_equal P a' b')
+      · rfl
+      · rw [hn hq] at hh; cases hh
+    · rintro rfl ⟨fuel, a', b', hh⟩
+      obtain ⟨hab, hh⟩ := band_dec'.mp hh
+      obtain ⟨a, ha, haa⟩ := (eval_rr hO hR hP fuel h1 hr).ok' hab.1
+      obtain ⟨b, hb, hbb⟩ := (eval_rr hO hR hP fuel h2 hr).ok' hab.2
+      have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
+        ⟨⟨rfl, hP⟩, haa, hbb⟩).fw
+      refine ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩, ?_⟩⟩
+      cases hq : qa (.ext_equal P a b)
+      · rfl
+      · rw [hn hq] at hh; cases hh
+  all_goals exact Imp.of_eq rfl
+
+end
+
+end Stainless.Instance
