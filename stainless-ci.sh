@@ -6,8 +6,14 @@ Usage: stainless-ci.sh [options]
 
   -h | -help               Print this message
   --bolts-dir       <DIR>  Directory where bolts is located (default: clones from GitHub).
-  --bolts-project   <DIR>  Only verify this bolts project, such as qoi (default: all of them).
-  --fast-bolts             Verify all the bolts projects but the heavy ones, QOI and ZipLex.
+  --bolts           <SETS> The sets of bolts projects to verify, separated by commas (default: all):
+                             fast    all the projects but the heavy ones, QOI and ZipLex
+                             ziplex  the ZipLex project
+                             qoi     the QOI project
+                             all     all the projects
+                           For instance, --bolts fast,ziplex verifies everything but QOI.
+  --bolts-project   <DIR>  Only verify this bolts project, such as qoi (overrides --bolts).
+  --fast-bolts             Same as --bolts fast.
   --build-only             Only build the project, do not run tests.
   --skip-build             Do not build the project (saves time if the build is already up-to-date).
   --skip-bolts             Do not run the Bolts benchmarks.
@@ -45,7 +51,8 @@ mkdir -p $JAVA_OPTS_TMP_DIR
 chmod 777 $JAVA_OPTS_TMP_DIR
 SBT_DIR=$ROOT_DIR/temp  # make better later
 SBT=${SBT_DIR}/sbt/bin/sbt 
-FAST_BOLTS=false
+# The sets of bolts projects to verify: see --bolts
+BOLTS_SETS=all
 
 # First parse the options
 while [[ $# -gt 0 ]]; do
@@ -56,8 +63,13 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
+    --bolts)
+      BOLTS_SETS="$2"
+      shift # past argument
+      shift # past value
+      ;;
     --fast-bolts)
-      FAST_BOLTS=true
+      BOLTS_SETS=fast
       shift # past argument
       ;;
     --bolts-dir)
@@ -101,6 +113,32 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# The arguments of bin/external-tests.sh for each set of bolts projects to verify, one set per line
+BOLTS_RUNS=()
+if [ -n "$BOLTS_PROJECT" ]; then
+  BOLTS_RUNS+=("--bolts-project $BOLTS_PROJECT")
+else
+  IFS=',' read -r -a BOLTS_SET_NAMES <<< "$BOLTS_SETS"
+  if [ ${#BOLTS_SET_NAMES[@]} -eq 0 ]; then
+    echo "--bolts needs at least one set of projects"
+    usage
+    exit 1
+  fi
+  for set in "${BOLTS_SET_NAMES[@]}"; do
+    case $set in
+      fast)   BOLTS_RUNS+=("--fast-bolts") ;;
+      ziplex) BOLTS_RUNS+=("--bolts-project lexers/regex/ziplex") ;;
+      qoi)    BOLTS_RUNS+=("--bolts-project qoi") ;;
+      all)    BOLTS_RUNS+=("") ;;
+      *)
+        echo "Unknown set of bolts projects: '$set'"
+        usage
+        exit 1
+        ;;
+    esac
+  done
+fi
 
 # Download the solvers
 if [ -n "$SOLVERS_DIR" ]; then
@@ -187,22 +225,22 @@ fi
 if [ "$SKIP_BOLTS" = true ]; then
   echo "************** Skipping Bolts tests **************"
 else
-  BOLTS_ARGS=(--skip-build)
-  if [ -n "$BOLTS_DIR" ]; then
-    BOLTS_ARGS+=(--bolts-dir "$BOLTS_DIR")
-  fi
-  if [ -n "$BOLTS_PROJECT" ]; then
-    echo "Only verifying the bolts project $BOLTS_PROJECT"
-    BOLTS_ARGS+=(--bolts-project "$BOLTS_PROJECT")
-  elif [ "$FAST_BOLTS" = true ]; then
-    echo "Verifying all the bolts projects but QOI and ZipLex"
-    BOLTS_ARGS+=(--fast-bolts)
-  fi
-  bash bin/external-tests.sh "${BOLTS_ARGS[@]}"
-  if [ $? -ne 0 ]; then
-    echo "Bolts benchmarks failed"
-    exit 1
-  fi
+  for run in "${BOLTS_RUNS[@]}"; do
+    BOLTS_ARGS=(--skip-build)
+    if [ -n "$BOLTS_DIR" ]; then
+      BOLTS_ARGS+=(--bolts-dir "$BOLTS_DIR")
+    fi
+    # Not quoted: one word per argument
+    BOLTS_ARGS+=($run)
+    echo "************** Bolts: bin/external-tests.sh ${BOLTS_ARGS[*]} **************"
+    # bolts' run-tests.sh deletes the directory when it is done, and the next set needs it
+    mkdir -p "$JAVA_OPTS_TMP_DIR"
+    bash bin/external-tests.sh "${BOLTS_ARGS[@]}"
+    if [ $? -ne 0 ]; then
+      echo "Bolts benchmarks failed"
+      exit 1
+    fi
+  done
 fi
 
 # Run sbt scripted 

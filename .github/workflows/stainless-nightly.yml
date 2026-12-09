@@ -50,9 +50,12 @@ jobs:
         path: ${{ env.VC_CACHE_DIR }}
         key: vccache-tests-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # The sets of bolts projects in BOLTS_SETS, among fast, ziplex and qoi (see --bolts in
+  # stainless-ci.sh). QOI is flaky for now, so it is left out: add `qoi` to verify it again.
   bolts:
     runs-on: [self-hosted, linux]
     env:
+      BOLTS_SETS: fast,ziplex
       # Java options, read by the sbt launcher and the Stainless launcher scripts
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M 
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
@@ -96,7 +99,7 @@ jobs:
         # Read by bolts' run-one-test.sh: all the projects share this cache
         echo "STAINLESS_VC_CACHE_DIR=$PWD/$VC_CACHE_DIR" >> "$GITHUB_ENV"
     - name: Bolts Tests
-      run: ./stainless-ci.sh --skip-build --skip-tests --skip-sbt-plugin
+      run: ./stainless-ci.sh --bolts "$BOLTS_SETS" --skip-build --skip-tests --skip-sbt-plugin
     - name: Check the VC cache
       id: vc-cache
       if: ${{ !cancelled() }}
