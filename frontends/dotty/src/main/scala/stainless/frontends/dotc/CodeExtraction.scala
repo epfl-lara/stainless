@@ -998,9 +998,13 @@ class CodeExtraction(inoxCtx: inox.Context,
       case ExNonCtorMutableFieldDef(_, _, rhs) if rhs != tpd.EmptyTree =>
         outOfSubsetError(vd, "Mutable fields in traits or abstract classes cannot have default values")
 
+      // GenC compiles the @ignore fields whose initialiser is supported, which verification removes
+      case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree && annotationsOf(vdSym).contains(xt.Ignore) &&
+          !(forGenC && (try { extractTree(vd.rhs); true } catch { case _: frontend.UnsupportedCodeException => false })) =>
+        Seq.empty // ignore such field. This helps build wrappers
+
       case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
-        if annotationsOf(vdSym).contains(xt.Ignore) then Seq.empty // ignore such field. This helps build wrappers
-        else
+        {
           // Non-constructor fields are not mapped to an xt.Field
           // Instead, they are mapped to a @field-annotated function, which holds their initialiser.
           // This is the case for abstract classes and traits too: a subclass may override the accessor,
@@ -1027,6 +1031,7 @@ class CodeExtraction(inoxCtx: inox.Context,
             flags ++ Seq(xt.IsAccessor(Some(fieldId)))
           ).setPos(vdSym.sourcePos)
           Seq(fieldFnDef, accessorFnDef)
+        }
 
       case ExLazyFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
         // Lazy fields follow a special treatment. We blindly follow what is done by the Scalac frontend.

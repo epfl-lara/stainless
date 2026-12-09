@@ -5,13 +5,17 @@ import stainless.lang.StaticChecks.*
 
 /** A counter whose specification is a mathematical integer, and which GenC compiles with a machine integer.
  *
- *  Verification does not see the `@ignore` definitions (the field `ticks` and the function `increment`), and only
- *  uses the contracts of the `@extern` methods. GenC compiles all of them, and drops the ghost field `count`.
+ *  Verification does not see the `@ignore` definitions (the fields `ticks` and `limit`, and the function
+ *  `increment`), and only uses the contracts of the `@extern` methods. GenC compiles all of them, and drops the ghost
+ *  field `count`.
  */
 object GencVisibleDefinitions:
 
   final case class Counter(@ignore private var ticks: Int, @ghost private var count: BigInt):
     require(0 <= count && count <= 1000)
+
+    /** A field of the body of the class, which GenC compiles into a function. */
+    @ignore val limit: Int = 1000
 
     @ghost
     def value: BigInt = count
@@ -24,7 +28,7 @@ object GencVisibleDefinitions:
     @extern
     def tick(): Unit = {
       require(value < 1000)
-      ticks = increment(ticks)
+      ticks = if ticks < limit then increment(ticks) else ticks
       ghostExpr { count = count + 1 }
     }.ensuring(_ => value == old(this).value + 1)
 

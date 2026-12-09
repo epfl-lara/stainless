@@ -27,6 +27,7 @@
 /* ---------------------- function declarations ----- */
 
 static STAINLESS_FUNC_PURE int32_t increment(int32_t x);
+static STAINLESS_FUNC_PURE int32_t limit(int32_t* thiss);
 static 
 void print(int32_t x);
 static void printCounter(void);
@@ -43,6 +44,10 @@ static void tickTwice(int32_t* c);
 
 static STAINLESS_FUNC_PURE int32_t increment(int32_t x) {
     return x + 1;
+}
+
+static STAINLESS_FUNC_PURE int32_t limit(int32_t* thiss) {
+    return 1000;
 }
 
 void main(void) {
@@ -83,7 +88,13 @@ static STAINLESS_FUNC_PURE int32_t read(int32_t* thiss) {
 }
 
 static void tick(int32_t* thiss) {
-    *thiss = increment(*thiss);
+    int32_t norm_0;
+    if ((*thiss) < limit(thiss)) {
+        norm_0 = increment(*thiss);
+    } else {
+        norm_0 = *thiss;
+    }
+    *thiss = norm_0;
 }
 
 static void tickTwice(int32_t* c) {
