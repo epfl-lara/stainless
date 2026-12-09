@@ -1,0 +1,418 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Stainless.Semantics
+
+/-!
+# Well-founded questions
+
+`Oracle.Sound` states the equation of a question of types or truth only where the question is
+well-founded (`Oracle.WF`): where its definition determines its answer (`Oracle.Det`), from the
+answers of the questions it consults as far as its answer depends on them (`Oracle.detStep`), and
+so on in finitely many steps. `Oracle.Det` is the least relation closed under these steps
+(`Oracle.Det.closed`), and a fixed point of them (`Oracle.Det.unfold`), with its induction
+principle (`Oracle.Det.induct`).
+
+Determination gives each well-founded question one answer (`Oracle.Det.functional`), a sound
+oracle gives that answer (`Oracle.Sound.det`), and every oracle that is sound on the functions
+that aren't questions has answers that make it sound (`Oracle.exists_sound`).
+-/
+
+namespace Stainless.Semantics
+
+variable {O : Oracle}
+
+attribute [simp] prim_has_type
+
+/-- A relation that gives each question at most one answer. -/
+def Functional (D : Question → Bool → Prop) : Prop := ∀ q β β', D q β → D q β' → β = β'
+
+/-- A step of the determination of answers, from a relation below `D`. -/
+def Oracle.step (O : Oracle) (D : Question → Bool → Prop) (q : Question) (β : Bool) : Prop :=
+  ∃ E : Question → Bool → Prop, (∀ q β, E q β → D q β) ∧ Functional E ∧ O.detStep E q β
+
+theorem Oracle.step_mono {D D' : Question → Bool → Prop} (h : ∀ q β, D q β → D' q β)
+    {q : Question} {β : Bool} : O.step D q β → O.step D' q β
+  | ⟨E, hE, hf, hs⟩ => ⟨E, fun q β e => h q β (hE q β e), hf, hs⟩
+
+theorem Oracle.Det.induct (M : Question → Bool → Prop) (hM : ∀ q β, O.step M q β → M q β)
+    {q : Question} {β : Bool} (h : O.Det q β) : M q β :=
+  h M fun q β ⟨E, hE, hf, hs⟩ => hM q β ⟨E, hE, hf, hs⟩
+
+theorem Oracle.Det.closed {q : Question} {β : Bool} (h : O.step O.Det q β) : O.Det q β :=
+  fun D hD => hD q β (by
+    obtain ⟨E, hE, hf, hs⟩ := h
+    exact ⟨E, fun r γ e => hE r γ e D hD, hf, hs⟩)
+
+theorem Oracle.Det.unfold {q : Question} {β : Bool} (h : O.Det q β) : O.step O.Det q β :=
+  Oracle.Det.induct (O.step O.Det)
+    (fun _ _ hs => Oracle.step_mono (fun _ _ => Oracle.Det.closed) hs) h
+
+theorem Oracle.Det.wf {q : Question} {β : Bool} (h : O.Det q β) : O.WF q := ⟨β, h⟩
+
+/-- Answers that agree with every answer of `E` and `E'`, where these agree. -/
+noncomputable def combine (E E' : Question → Bool → Prop) (r : Question) : Bool :=
+  open Classical in
+  if h : ∃ γ, E r γ then h.choose else if h' : ∃ γ, E' r γ then h'.choose else false
+
+theorem combine_left {E E' : Question → Bool → Prop} (hf : Functional E) {r γ} (h : E r γ) :
+    combine E E' r = γ := by
+  have he : ∃ γ, E r γ := ⟨γ, h⟩
+  unfold combine; rw [dite_eq_left_of_eq_true (eq_true he)]
+  exact hf _ _ _ he.choose_spec h
+
+theorem combine_right {E E' : Question → Bool → Prop} (hf' : Functional E')
+    (hagree : ∀ r γ γ', E r γ → E' r γ' → γ = γ') {r γ} (h : E' r γ) :
+    combine E E' r = γ := by
+  unfold combine
+  split
+  · next he => exact hagree _ _ _ he.choose_spec h
+  · next he =>
+    have he' : ∃ γ, E' r γ := ⟨γ, h⟩
+    rw [dite_eq_left_of_eq_true (eq_true he')]
+    exact hf' _ _ _ he'.choose_spec h
+
+/-- Determination gives a question at most one answer. -/
+theorem Oracle.Det.functional : Functional O.Det := by
+  intro q β β' h
+  revert β'
+  refine Oracle.Det.induct (fun q β => ∀ β', O.Det q β' → β = β') ?_ h
+  rintro q β ⟨E, hE, hf, hs⟩ β' h'
+  obtain ⟨E', hE', hf', hs'⟩ := h'.unfold
+  have hagree : ∀ r γ γ', E r γ → E' r γ' → γ = γ' := fun r γ γ' e e' => hE r γ e γ' (hE' r γ' e')
+  have h1 := hs (combine E E') fun r γ e => combine_left hf e
+  have h2 := hs' (combine E E') fun r γ e => combine_right hf' hagree e
+  exact h1.symm.trans h2
+
+/-- A question whose answers the questions it consults determine. -/
+theorem Oracle.Det.step {q : Question} {β : Bool} (h : O.detStep O.Det q β) : O.Det q β :=
+  Oracle.Det.closed ⟨O.Det, fun _ _ e => e, Oracle.Det.functional, h⟩
+
+/-- Questions of the same definition have the same determined answers. -/
+theorem Oracle.Det.of_rhs {q q' : Question} {β : Bool} (h : O.Det q β)
+    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.Det q' β :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => (e qa).trans (hs qa hqa)⟩
+
+/-- A question whose definition gives its answer without consulting any. -/
+theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => False) q β) :
+    O.Det q β :=
+  Oracle.Det.closed ⟨_, fun _ _ e => e.elim, fun _ _ _ e => e.elim, h⟩
+
+/-! ## The definitions of the questions, with the oracle's answers -/
+
+@[simp] theorem value_holds_with_answer (P : Program) (v : Value) :
+    value_holds_with O O.answer P v = value_holds O P v := by
+  cases v <;> rfl
+
+@[simp] theorem all_hold_with_answer (P : Program) (env : Env) (es : List Expr) :
+    all_hold_with O O.answer P env es = all_hold O P env es := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih => simp only [all_hold_with, all_hold, ih]; rfl
+
+@[simp] theorem some_holds_with_answer (P : Program) (env : Env) (es : List Expr) :
+    some_holds_with O O.answer P env es = some_holds O P env es := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih => simp only [some_holds_with, some_holds, ih]; rfl
+
+@[simp] theorem value_fails_with_answer (P : Program) (v : Value) :
+    value_fails_with O O.answer P v = value_fails O P v := by
+  cases v <;> rfl
+
+@[simp] theorem some_fails_with_answer (P : Program) (env : Env) (es : List Expr) :
+    some_fails_with O O.answer P env es = some_fails O P env es := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih => simp only [some_fails_with, some_fails, ih]; rfl
+
+@[simp] theorem all_fail_with_answer (P : Program) (env : Env) (es : List Expr) :
+    all_fail_with O O.answer P env es = all_fail O P env es := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih => simp only [all_fail_with, all_fail, ih]; rfl
+
+@[simp] theorem all_ext_equal_with_answer (P : Program) (xs ys : List Value) :
+    all_ext_equal_with O O.answer P xs ys = all_ext_equal O P xs ys := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
+
+theorem with_answer_eqs :
+    value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
+      some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
+  ⟨by funext; simp, by funext; simp, by funext; simp, by funext; simp⟩
+
+theorem with_answer_eqs' :
+    value_fails_with O O.answer = value_fails O ∧ some_fails_with O O.answer = some_fails O ∧
+      all_fail_with O O.answer = all_fail O :=
+  ⟨by funext; simp, by funext; simp, by funext; simp⟩
+
+/-- The definition of a question with the oracle's answers, as `Oracle.Sound` states it. -/
+macro "answer_rhs" h:ident : tactic => `(tactic| (
+  simp only [Oracle.rhsWith] at $h:ident
+  try rw [with_answer_eqs.1] at $h:ident
+  try rw [with_answer_eqs.2.1] at $h:ident
+  try rw [with_answer_eqs.2.2.1] at $h:ident
+  try rw [with_answer_eqs.2.2.2] at $h:ident
+  try rw [with_answer_eqs'.1] at $h:ident
+  try rw [with_answer_eqs'.2.1] at $h:ident
+  try rw [with_answer_eqs'.2.2] at $h:ident))
+
+/-- A sound oracle answers each well-founded question as its definition does. -/
+theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
+    O.answer q = O.rhsWith O.answer q := by
+  cases q <;> simp only [Oracle.rhsWith] <;>
+    (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
+    (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
+    (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
+    (try rw [with_answer_eqs'.2.2])
+  all_goals first
+    | exact hO.has_type _ _ _ _ hq
+    | exact hO.holds _ _ _ hq
+    | exact hO.invariant_holds _ _ _ _ _ hq
+    | exact hO.function_has_type _ _ _ _ _ hq
+    | exact hO.pi_has_type _ _ _ _ _ hq
+    | exact hO.function_terminates _ _ _ _ hq
+    | exact hO.pi_terminates _ _ _ _ hq
+    | exact hO.sigma_has_type _ _ _ _ _ hq
+    | exact hO.have_types _ _ _ _ hq
+    | exact hO.params_have_types _ _ _ _ hq
+    | exact hO.all_have_type _ _ _ _ hq
+    | exact hO.bag_has_type _ _ _ _ hq
+    | exact hO.map_has_type _ _ _ _ _ hq
+    | exact hO.prop_holds _ _ _ hq
+    | exact hO.prop_fails _ _ _ hq
+    | exact hO.fails _ _ _ hq
+    | exact hO.ext_equal _ _ _ hq
+
+/-- An oracle that is sound on the functions that aren't questions, and answers each
+well-founded question as its definition does, is sound. -/
+theorem Oracle.Sound.of_answer (hO : O.SoundRest)
+    (h : ∀ q, O.WF q → O.answer q = O.rhsWith O.answer q) : O.Sound :=
+  { hO with
+    has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    invariant_holds := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    sigma_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    params_have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+
+/-- A sound oracle gives each well-founded question the answer that determination gives it. -/
+theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
+    O.answer q = β := by
+  have := Oracle.Det.induct (fun q β => O.Det q β ∧ O.answer q = β) ?_ h
+  · exact this.2
+  rintro q β ⟨E, hE, hf, hs⟩
+  have hd : O.Det q β :=
+    Oracle.Det.closed ⟨E, fun r γ e => (hE r γ e).1, hf, hs⟩
+  exact ⟨hd, (hO.answer hd.wf).trans (hs O.answer fun r γ e => (hE r γ e).2)⟩
+
+/-- Two sound oracles that agree on the functions that aren't questions agree on the well-founded
+questions. -/
+theorem Oracle.Sound.unique {O' : Oracle} (hO : O.Sound) (hO' : O'.Sound)
+    (hrest : O'.rhsWith = O.rhsWith) {q : Question} (hq : O.WF q) : O.answer q = O'.answer q := by
+  obtain ⟨β, h⟩ := hq
+  have h' : O'.Det q β := by
+    unfold Oracle.Det Oracle.detStep at *
+    rw [hrest]; exact h
+  rw [hO.det h, hO'.det h']
+
+/-! ## Existence -/
+
+set_option smartUnfolding false in
+/-- The definitions of the questions don't depend on the oracle's answers, since evaluation asks
+no question: the kernel sees it by unfolding them. -/
+theorem Oracle.rhsWith_withAnswers (qa : Question → Bool) :
+    (O.withAnswers qa).rhsWith = O.rhsWith := by
+  delta Oracle.rhsWith
+  with_unfolding_all rfl
+
+@[simp] theorem Oracle.answer_withAnswers (qa : Question → Bool) :
+    (O.withAnswers qa).answer = qa := by
+  funext q
+  cases q <;> rfl
+
+theorem Oracle.det_withAnswers (qa : Question → Bool) :
+    (O.withAnswers qa).Det = O.Det := by
+  unfold Oracle.Det Oracle.detStep
+  rw [Oracle.rhsWith_withAnswers]
+
+set_option smartUnfolding false in
+theorem Oracle.soundRest_withAnswers (hO : O.SoundRest) (qa : Question → Bool) :
+    (O.withAnswers qa).SoundRest := by
+  cases hO
+  constructor <;> with_unfolding_all assumption
+
+/-- The answers that determination gives, and `false` to the questions that aren't well-founded. -/
+noncomputable def Oracle.detAnswer (O : Oracle) (q : Question) : Bool :=
+  open Classical in
+  if h : ∃ β, O.Det q β then h.choose else false
+
+theorem Oracle.detAnswer_eq {q : Question} {β : Bool} (h : O.Det q β) : O.detAnswer q = β := by
+  have he : ∃ β, O.Det q β := ⟨β, h⟩
+  unfold Oracle.detAnswer; rw [dite_eq_left_of_eq_true (eq_true he)]
+  exact Oracle.Det.functional _ _ _ he.choose_spec h
+
+/-- Every oracle that is sound on the functions that aren't questions, with the answers that
+determination gives, is sound. -/
+theorem Oracle.sound_detAnswer (hO : O.SoundRest) : (O.withAnswers O.detAnswer).Sound := by
+  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
+  intro q hq
+  rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+  obtain ⟨β, h⟩ := hq
+  rw [Oracle.det_withAnswers] at h
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  rw [Oracle.detAnswer_eq h]
+  exact (hs _ fun r γ e => Oracle.detAnswer_eq (hE r γ e)).symm
+
+/-- An oracle that is sound on the functions that aren't questions has answers to the questions
+that make it sound. -/
+theorem Oracle.exists_sound (hO : O.SoundRest) :
+    ∃ qa : Question → Bool, (O.withAnswers qa).Sound :=
+  ⟨_, Oracle.sound_detAnswer hO⟩
+
+/-! ## Well-foundedness of particular questions -/
+
+/-- Answers that agree with determination. -/
+def Oracle.Consistent (O : Oracle) (qa : Question → Bool) : Prop := ∀ r γ, O.Det r γ → qa r = γ
+
+theorem Oracle.Sound.consistent (hO : O.Sound) : O.Consistent O.answer := fun _ _ h => hO.det h
+
+theorem Oracle.consistent_detAnswer : O.Consistent O.detAnswer :=
+  fun _ _ h => Oracle.detAnswer_eq h
+
+/-- A question is well-founded when all answers that agree with determination give its definition
+the same value. -/
+theorem Oracle.WF.intro {q : Question}
+    (h : ∀ qa, O.Consistent qa → O.rhsWith qa q = O.rhsWith O.detAnswer q) : O.WF q :=
+  ⟨_, Oracle.Det.step fun qa hqa => h qa hqa⟩
+
+/-- A question whose definition consults no answer is well-founded. -/
+theorem Oracle.WF.leaf {q : Question} (h : ∀ qa qa' : Question → Bool,
+    O.rhsWith qa q = O.rhsWith qa' q) : O.WF q :=
+  Oracle.WF.intro fun qa _ => h qa _
+
+/-- The well-founded question that a well-founded question consults: where changing the answer
+of `r` changes the value of the definition of `q`, with answers that agree with determination. -/
+theorem Oracle.Det.sub {q : Question} {β : Bool} (h : O.Det q β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) {r : Question} {qa' : Question → Bool}
+    (hqa' : ∀ r', r' ≠ r → qa' r' = qa r') (hne : O.rhsWith qa' q ≠ O.rhsWith qa q) : O.WF r := by
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  apply Classical.byContradiction
+  intro hr
+  have hnr : ∀ γ, ¬ E r γ := fun γ e => hr ⟨γ, hE r γ e⟩
+  have h1 := hs qa fun r' γ e => hqa r' γ (hE r' γ e)
+  have h2 := hs qa' fun r' γ e => by
+    have : r' ≠ r := fun e' => hnr γ (e' ▸ e)
+    rw [hqa' r' this]; exact hqa r' γ (hE r' γ e)
+  exact hne (h2.trans h1.symm)
+
+theorem Oracle.WF.sub {q : Question} (h : O.WF q) {qa : Question → Bool}
+    (hqa : O.Consistent qa) {r : Question} {qa' : Question → Bool}
+    (hqa' : ∀ r', r' ≠ r → qa' r' = qa r') (hne : O.rhsWith qa' q ≠ O.rhsWith qa q) : O.WF r :=
+  let ⟨_, hd⟩ := h; hd.sub hqa hqa' hne
+
+open Classical in
+/-- The answers `qa` with the answer of `r` flipped. -/
+noncomputable def flipAt (qa : Question → Bool) (r : Question) (r' : Question) : Bool :=
+  if r' = r then !qa r else qa r'
+
+theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r → flipAt qa r r' = qa r' :=
+  fun _ h => by simp [flipAt, h]
+
+@[simp] theorem flipAt_self {qa : Question → Bool} {r : Question} : flipAt qa r r = !qa r := by
+  simp [flipAt]
+
+/-- A well-founded question consults well-founded questions: the answer of `r` matters to the
+answer of `q`, given the answers of a sound oracle. -/
+theorem Oracle.Sound.wf_sub (hO : O.Sound) {q : Question} (h : O.WF q) (r : Question)
+    (hne : O.rhsWith (flipAt O.answer r) q ≠ O.rhsWith O.answer q) : O.WF r :=
+  h.sub hO.consistent flipAt_ne hne
+
+/-- Answers that agree with determination agree on a well-founded question. -/
+theorem Oracle.WF.agree {r : Question} (h : O.WF r) {qa qa' : Question → Bool}
+    (hqa : O.Consistent qa) (hqa' : O.Consistent qa') : qa r = qa' r :=
+  let ⟨_, hd⟩ := h; (hqa _ _ hd).trans (hqa' _ _ hd).symm
+
+/-- A question whose definition consults only the well-founded questions `ws` is well-founded:
+`wf_of [w₁, …]` rewrites the answers of the questions of `w₁ : O.WF r₁`, … -/
+macro "wf_of " "[" ws:term,* "]" : tactic => `(tactic|
+  exact Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    $[rw [(($ws : Oracle.WF _ _)).agree hqa Oracle.consistent_detAnswer]];*)
+
+/-- Discharges the well-foundedness of a question whose definition consults no answer. -/
+macro "wf_leaf" : tactic => `(tactic| exact Oracle.WF.leaf fun _ _ => rfl)
+
+/-- A well-founded question has the answer of a sound oracle as its determined answer. -/
+theorem Oracle.Sound.det_answer (hO : O.Sound) {q : Question} (hw : O.WF q) :
+    O.Det q (O.answer q) :=
+  let ⟨_, hd⟩ := hw; (hO.det hd).symm ▸ hd
+
+theorem Oracle.Sound.det_true (hO : O.Sound) {q : Question} (hw : O.WF q)
+    (h : O.answer q = true) : O.Det q true :=
+  h ▸ hO.det_answer hw
+
+/-! ## Well-foundedness of typing questions -/
+
+/-- Answers that agree with determination give a determined question its answer. -/
+theorem Oracle.Det.agree {r : Question} {β : Bool} (h : O.Det r β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) : qa r = β := hqa _ _ h
+
+
+/-! ## Determination as an equation -/
+
+/-- A determined question's definition gives its answer, with answers that agree with
+determination. -/
+theorem Oracle.Det.rhs {q : Question} {β : Bool} (h : O.Det q β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) : O.rhsWith qa q = β := by
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  exact hs qa fun r γ e => hqa r γ (hE r γ e)
+
+theorem Oracle.det_iff {q : Question} {β : Bool} :
+    O.Det q β ↔ ∀ qa, O.Consistent qa → O.rhsWith qa q = β :=
+  ⟨fun h _ hqa => h.rhs hqa, fun h => Oracle.Det.step fun qa hqa => h qa hqa⟩
+
+open Classical in
+/-- The answers that determination gives, and those of `g` to the questions that aren't
+well-founded. -/
+noncomputable def Oracle.fill (O : Oracle) (g : Question → Bool) (r : Question) : Bool :=
+  if O.Det r true then true else if O.Det r false then false else g r
+
+theorem Oracle.consistent_fill (g : Question → Bool) : O.Consistent (O.fill g) := by
+  intro r γ h
+  unfold Oracle.fill
+  cases γ
+  · have hn : ¬ O.Det r true := fun h' => Bool.noConfusion (Oracle.Det.functional _ _ _ h h')
+    simp [hn, h]
+  · simp [h]
+
+/-- Where `g` answers `false`, a `true` answer is a determined one. -/
+theorem Oracle.fill_true {g : Question → Bool} {r : Question} (hg : g r = false) :
+    O.fill g r = true ↔ O.Det r true := by
+  unfold Oracle.fill
+  by_cases h1 : O.Det r true
+  · simp [h1]
+  · by_cases h2 : O.Det r false <;> simp [h1, h2, hg]
+
+/-- Where `g` answers `true`, a `true` answer is one that determination doesn't refute. -/
+theorem Oracle.fill_true_of {g : Question → Bool} {r : Question} (hg : g r = true) :
+    O.fill g r = true ↔ ¬ O.Det r false := by
+  unfold Oracle.fill
+  by_cases h1 : O.Det r true
+  · have hn : ¬ O.Det r false := fun h' => Bool.noConfusion (Oracle.Det.functional _ _ _ h' h1)
+    simp [h1, hn]
+  · by_cases h2 : O.Det r false <;> simp [h1, h2, hg]
+
+end Stainless.Semantics
