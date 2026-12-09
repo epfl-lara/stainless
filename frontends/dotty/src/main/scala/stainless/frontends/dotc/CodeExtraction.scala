@@ -1216,7 +1216,11 @@ class CodeExtraction(inoxCtx: inox.Context,
       val specced = xt.exprOps.BodyWithSpecs(finalBody)
       specced.bodyOpt foreach { KeywordChecker.traverse }
       // GenC compiles the body of an @extern or @ignore function, when it is entirely supported. Verification erases it.
-      val isCompiled = forGenC && specced.bodyOpt.exists(body => !xt.exprOps.exists { case xt.NoTree(_) => true; case _ => false }(body))
+      // The body of a function that is implemented in C with @cCode.function, or dropped with @cCode.drop, is never
+      // compiled: it is ignored, as it may use any feature of Scala.
+      val isManual = flags.exists(flag => flag.name == "cCode.function" || flag.name == "cCode.drop")
+      val isCompiled = forGenC && !isManual &&
+        specced.bodyOpt.exists(body => !xt.exprOps.exists { case xt.NoTree(_) => true; case _ => false }(body))
       if (isCompiled) finalBody
       else specced.withBody(xt.NoTree(returnType)).reconstructed.setPos(rhs.sourcePos)
     } else {
