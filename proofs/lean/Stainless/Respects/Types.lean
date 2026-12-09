@@ -46,6 +46,15 @@ theorem erase_param_types : ∀ ps : List Param, erase_all (param_types ps) = er
   | [] => by simp [param_types, erase_all, erase_params]
   | .Param _ _ :: ps => by simp [param_types, erase_all, erase_params, erase_param_types ps]
 
+/-- Resolving the types of parameters, or the parameters, erases to the same types. -/
+theorem resolve_param_types {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ ps : List Param,
+      erase_all (O.resolve_all tenv (param_types ps)) = erase_params (O.resolve_params tenv ps)
+  | [] => by rw [param_types, resolve_nil hO, resolve_params_nil hO]; rfl
+  | .Param x t :: ps => by
+    rw [param_types, resolve_cons hO, resolve_params_cons hO, erase_all, erase_params,
+      resolve_param_types hO tenv ps]
+
 /-- A type or a list of parameters matches itself, where no variable is bound. -/
 theorem G.refl_nil {a : Option (List IdPair)} (h : Refl a) : G [] [] [] a := by
   obtain ⟨ps, hps, dps⟩ := h
@@ -80,7 +89,7 @@ macro "other_shapes" : tactic => `(tactic| first
       exact Imp.refl _ _)
   | (intros; simp only [Oracle.rhsWith]; exact Imp.refl _ _))
 
-theorem sim_has_type (hV : RespectsValues O) {P : Program} {env : Env} {v : Value} {t : Ty}
+theorem sim_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {env : Env} {v : Value} {t : Ty}
     {q' : Question} (h : QE (.has_type P env v t) q') : Sim O pos (.has_type P env v t) q' := by
   obtain ⟨tys, v1⟩ := env
   cases q' <;> try exact h.elim
@@ -149,7 +158,9 @@ theorem sim_has_type (hV : RespectsValues O) {P : Program} {env : Env} {v : Valu
       refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
         (Hpos H ⟨rfl, rfl, hf, rho, hg.1⟩)
       exact decide_iff (by
-        rw [erase_param_types, erase_param_types, erase_params_eq hxs, erase_all_eq hzs])
+        simp only [env_types]
+        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs,
+          resolve_all_eq hO _ hzs])
     all_goals other_shapes
   case ADTType s args =>
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim
@@ -192,7 +203,9 @@ theorem sim_has_type (hV : RespectsValues O) {P : Program} {env : Env} {v : Valu
       refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, rfl, hf, rho, hg⟩))
         (Hpos H ⟨rfl, rfl, hf, rho, hg'.1⟩)
       exact decide_iff (by
-        rw [erase_param_types, erase_param_types, erase_params_eq hxs, erase_params_eq hzs])
+        simp only [env_types]
+        rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs,
+          resolve_params_eq hO _ hzs])
     all_goals other_shapes
   case SigmaType ps to =>
     unfold pair_type at hg; split at hg <;> try exact (G.not_none hg).elim

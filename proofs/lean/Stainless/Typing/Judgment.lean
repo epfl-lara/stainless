@@ -48,11 +48,11 @@ section
 variable {O : Oracle} {P : Program}
 
 /-- A value keeps its type under the binding of a variable that isn't free in the type. -/
-theorem hasType_bind (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value} {T : Ty}
+theorem hasType_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value} {T : Ty}
     (hx : NotFree x T) (ht : HasType O P env v T) : HasType O P (env_bind env x w) v T := by
   cases env with
   | Env tys vars =>
-    refine hasType_agree hV (fun ps y hps hm => (lookup_cons_ne ?_).symm) ht
+    refine hasType_agree hO hV (fun ps y hps hm => (lookup_cons_ne ?_).symm) ht
     rintro rfl
     exact hx ps hps hm
 
@@ -64,27 +64,27 @@ theorem evals_var_tail {env : Env} {x y : Id} {v w : Value} (hxy : x ≠ y)
   rw [eval] at hn ⊢
   simpa [env_bind, env_vars, lookup_var, hxy] using hn
 
-theorem semTyped_var (hV : RespectsValues O) : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty},
+theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty},
     HasVar Γ x T → SemTyped O P Γ (.Variable x) T
   | _, _, _, .head => semTyped_var_head
   | _, _, _, .tail hxy hy h => by
     rintro env ⟨env', v, rfl, hs, -⟩
-    obtain ⟨w, hw, ht⟩ := semTyped_var hV h env' hs
-    exact ⟨w, evals_var_tail hxy hw, hasType_bind hV hy ht⟩
+    obtain ⟨w, hw, ht⟩ := semTyped_var hO hV h env' hs
+    exact ⟨w, evals_var_tail hxy hw, hasType_bind hO hV hy ht⟩
 
 /-- Soundness: an expression that the judgment types evaluates, in every environment of the
 context, to a value of the type. -/
 theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (h : Typed O P Γ e T) : SemTyped O P Γ e T := by
   induction h with
-  | var h => exact semTyped_var hV h
+  | var h => exact semTyped_var hO hV h
   | int => exact fun _ _ => reduces_int
   | bool => exact fun _ _ => reduces_bool
   | unit => exact fun _ _ => reduces_unit
   | let_ hA hB _ _ ihv ihb =>
     intro env hs
     refine reduces_let_weak hO hV hB (ihv env hs) fun a _ ha => ?_
-    exact ihb _ ⟨env, a, rfl, hs, hasType_bind hV hA ha⟩
+    exact ihb _ ⟨env, a, rfl, hs, hasType_bind hO hV hA ha⟩
   | ite _ _ _ ihc iht ihe =>
     intro env hs
     obtain ⟨v, hv, hb⟩ := ihc env hs

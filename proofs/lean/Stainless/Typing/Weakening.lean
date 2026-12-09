@@ -30,13 +30,13 @@ variable {O : Oracle} {P : Program}
 
 /-- A value keeps its type in an environment that binds the type's free variables to the same
 values. -/
-theorem hasType_agree (hV : RespectsValues O) {tys : List TypeBinding}
+theorem hasType_agree (hO : O.Sound) (hV : RespectsValues O) {tys : List TypeBinding}
     {vars vars2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ ps y, pair_type [] T T = some ps → IdPair.IdPair y y ∈ ps →
       lookup_var vars y = lookup_var vars2 y)
     (ht : HasType O P (.Env tys vars) v T) : HasType O P (.Env tys vars2) v T := by
   obtain ⟨ps, hps, dps⟩ := refl_type Diag.nil T
-  refine det_respects hV ht (q' := .has_type P (.Env tys vars2) v T)
+  refine det_respects hO hV ht (q' := .has_type P (.Env tys vars2) v T)
     ⟨rfl, rfl, eqv_refl v, [], ps, hps, Rel.of_captures ((captures_iff _ _ _).2 ?_)⟩
   intro x y hm
   have hxy := dps x y hm
@@ -52,12 +52,12 @@ theorem lookup_cons_ne {x y : Id} {w : Value} {vars : List Binding} (h : y ≠ x
   simp [lookup_var, h]
 
 /-- A value keeps its type without the binding of a variable that isn't free in the type. -/
-theorem hasType_of_bind (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value}
+theorem hasType_of_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value}
     {T : Ty} (hx : NotFree x T)
     (ht : HasType O P (env_bind env x w) v T) : HasType O P env v T := by
   cases env with
   | Env tys vars =>
-    refine hasType_agree hV (fun ps y hps hm => lookup_cons_ne ?_) ht
+    refine hasType_agree hO hV (fun ps y hps hm => lookup_cons_ne ?_) ht
     rintro rfl
     exact hx ps hps hm
 
@@ -81,7 +81,7 @@ theorem bind_all_ids : ∀ {ids : List Id} {vs : List Value} {bs : List Binding}
     · cases h
 
 /-- A value keeps its type without the bindings of parameters that aren't free in the type. -/
-theorem hasType_of_append (hV : RespectsValues O) {env : Env} {ids : List Id}
+theorem hasType_of_append (hO : O.Sound) (hV : RespectsValues O) {env : Env} {ids : List Id}
     {vs : List Value}
     {bs : List Binding} {v : Value} {T : Ty} (hbs : bind_all ids vs = .Ok bs)
     (hx : ∀ x ∈ ids, NotFree x T)
@@ -89,7 +89,7 @@ theorem hasType_of_append (hV : RespectsValues O) {env : Env} {ids : List Id}
     HasType O P env v T := by
   cases env with
   | Env tys vars =>
-    refine hasType_agree hV (fun ps y hps hm => bind_all_ids hbs vars y ?_) ht
+    refine hasType_agree hO hV (fun ps y hps hm => bind_all_ids hbs vars y ?_) ht
     intro hy
     exact hx y hy ps hps hm
 
@@ -101,7 +101,7 @@ theorem reduces_let_weak (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x :
       Reduces O P (env_bind env x a) body B) :
     Reduces O P env (.Let x value body) B := by
   obtain ⟨a, r, hr, hB⟩ := reduces_let hO hv hb
-  exact ⟨r, hr, hasType_of_bind hV hx hB⟩
+  exact ⟨r, hr, hasType_of_bind hO hV hx hB⟩
 
 /-- Pi elimination, when the result type doesn't refer to the
 parameters: SystemFR's rule for non-dependent function types. -/
@@ -112,7 +112,7 @@ theorem reduces_app_weak (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps) :
     Reduces O P env (.Application callee args) to := by
   obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
-  exact ⟨r, hr, hasType_of_append hV hbs hx ht⟩
+  exact ⟨r, hr, hasType_of_append hO hV hbs hx ht⟩
 
 /-! ## Renaming
 
@@ -124,10 +124,10 @@ argument that isn't a variable is bound by a `let` first. -/
 
 /-- A value of a type has the types that match it, in the environments that give equivalent
 values to the variables that the match pairs. -/
-theorem hasType_match (hV : RespectsValues O) {tys : List TypeBinding}
+theorem hasType_match (hO : O.Sound) (hV : RespectsValues O) {tys : List TypeBinding}
     {vars vars2 : List Binding} {v : Value} {T U : Ty} (h : GT vars vars2 T U)
     (ht : HasType O P (.Env tys vars) v T) : HasType O P (.Env tys vars2) v U :=
-  det_respects hV ht (q' := .has_type P (.Env tys vars2) v U) ⟨rfl, rfl, eqv_refl v, h⟩
+  det_respects hO hV ht (q' := .has_type P (.Env tys vars2) v U) ⟨rfl, rfl, eqv_refl v, h⟩
 
 /-- Pi elimination, SystemFR's rule for dependent function types: the result has the type that
 matches the result type, with the parameters read as the arguments. -/
@@ -141,7 +141,7 @@ theorem reduces_app_match (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hto : ∀ bs, bind_all (param_ids ps) vs = .Ok bs → GT (append_env bs vars) vars to to') :
     Reduces O P (.Env tys vars) (.Application callee args) to' := by
   obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
-  exact ⟨r, hr, hasType_match hV (hto bs hbs) ht⟩
+  exact ⟨r, hr, hasType_match hO hV (hto bs hbs) ht⟩
 
 end
 

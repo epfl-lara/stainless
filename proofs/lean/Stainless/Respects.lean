@@ -25,10 +25,10 @@ open Stainless.Semantics
 variable {O : Oracle}
 
 /-- The definitions of equivalent questions keep the order of the answers. -/
-theorem sim_all (hV : RespectsValues O) (q q' : Question) (h : QE q q') :
+theorem sim_all (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE q q') :
     ∃ pol, Sim O pol q q' := by
   cases q
-  case has_type => exact ⟨_, sim_has_type hV h⟩
+  case has_type => exact ⟨_, sim_has_type hO hV h⟩
   case holds => exact ⟨_, sim_holds hV h⟩
   case invariant_holds => exact ⟨_, sim_invariant hV h⟩
   case function_has_type => exact ⟨_, sim_function_has_type hV h⟩
@@ -47,8 +47,8 @@ theorem sim_all (hV : RespectsValues O) (q q' : Question) (h : QE q q') :
   case ext_equal => exact ⟨_, sim_ext_equal hV h⟩
 
 /-- What the semantics determines of a question, it determines of every equivalent one. -/
-theorem det_respects (hV : RespectsValues O) {q q' : Question} {β : Bool} (h : O.Det q β)
+theorem det_respects (hO : O.Sound) (hV : RespectsValues O) {q q' : Question} {β : Bool} (h : O.Det q β)
     (hq : QE q q') : O.Det q' β :=
-  det_of_sim (sim_all hV) h q' hq
+  det_of_sim (sim_all hO hV) h q' hq
 
 end Stainless.Equivalent

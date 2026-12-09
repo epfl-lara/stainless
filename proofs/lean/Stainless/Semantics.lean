@@ -5361,8 +5361,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_all from_))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -5397,8 +5397,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         false)
     | (Ty.PiType ps to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_params ps))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -5941,8 +5941,8 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_all from_))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -5977,8 +5977,8 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         false)
     | (Ty.PiType ps to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_params ps))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>

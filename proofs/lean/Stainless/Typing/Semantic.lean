@@ -359,7 +359,8 @@ values of the parameter types. -/
 theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     HasType O P env f (.PiType ps to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
-        erase_all (param_types params) = erase_params ps ∧
+        erase_all (O.resolve_all (env_types cenv) (param_types params)) =
+          erase_params (O.resolve_params (env_types env) ps) ∧
         PiPartial O P env f ps to ∧ (Total P → PiTerminates O P env f ps) := by
   rw [← piPartial_iff, ← piTerminates_iff]
   constructor
@@ -526,7 +527,8 @@ result at the erased types, on the values of the erased parameter types where th
 returns. -/
 theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
-    (herase : erase_all (param_types params) = erase_params ps)
+    (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
+      erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
@@ -544,7 +546,8 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
 
 theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
-    (herase : erase_all (param_types params) = erase_params ps)
+    (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
+      erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
