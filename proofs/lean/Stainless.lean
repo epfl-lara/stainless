@@ -8,3 +8,5 @@ import Stainless.Typing.Semantic
 import Stainless.Typing.Functions
 import Stainless.Typing.Weakening
 import Stainless.Typing.Tuples
+import Stainless.Typing.ADTs
+import Stainless.Typing.Match
