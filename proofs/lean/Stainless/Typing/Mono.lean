@@ -7,8 +7,8 @@ import Stainless.Semantics
 With more fuel, `eval` (`Stainless/Semantics.lean`, generated from `proofs/semantics.md`) gives
 the same result unless it ran out of fuel (`eval_mono_all`), in every program, for a sound
 oracle. This follows Inox's proof (`inox/proofs/lean/Inox/MonoAll.lean`), with the cases of
-Stainless's own expressions: pattern matching, arrays and `choose`, and the typing of arrays
-with fuel, which a Boolean quantifier uses.
+Stainless's own expressions: pattern matching, arrays and `choose`. Values are compared at the
+fuel of the evaluation, so the comparison is monotone too, arrays included (`le_value_eq`).
 -/
 
 namespace Stainless.Typing
@@ -107,7 +107,380 @@ theorem le_eval_list {env : Env} :
       Le (eval_list O P n env es) (eval_list O P m env es) :=
   fun h => le_list h
 
-theorem le_bag_entries {env : Env} :
+/-! ## Fuel monotonicity of the comparison of values
+
+The equality of values compares the values of a sort with an equality by calling it at the fuel
+of the evaluation, so it is monotone in the fuel where calls are. -/
+
+/-- `value_eq` at the fuels `n` and `m` of the values `a` and `b`. -/
+def VeLe (O : Oracle) (P : Program) (n m : Int) (a b : Value) : Prop :=
+  Le (O.value_eq P n a b) (O.value_eq P m a b)
+
+/-- A value that `map_get` gives: the default or the value of an entry. -/
+def MapVal (xs : List MapEntry) (d a : Value) : Prop := a = d ∨ ∃ x, MapEntry.MapEntry x a ∈ xs
+
+theorem map_get_val (hO : O.Sound) {fuel : Int} {k d a : Value} :
+    ∀ {xs : List MapEntry}, O.map_get P fuel xs k d = .Ok a → MapVal xs d a
+  | [], h => by rw [hO.map_get] at h; cases h; exact .inl rfl
+  | .MapEntry x v :: rest, h => by
+    rw [hO.map_get] at h
+    dsimp only at h
+    split at h
+    · split at h
+      · cases h; exact .inr ⟨x, List.mem_cons_self⟩
+      · rcases map_get_val hO h with h | ⟨y, hy⟩
+        · exact .inl h
+        · exact .inr ⟨y, List.mem_cons_of_mem _ hy⟩
+    · cases h
+    · cases h
+
+theorem le_values_eq (hO : O.Sound) : ∀ {xs ys : List Value},
+    (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m x y) → Le (O.values_eq P n xs ys) (O.values_eq P m xs ys)
+  | [], ys, _ => by rw [hO.values_eq P n, hO.values_eq P m]; exact Le.refl _
+  | _ :: _, [], _ => by rw [hO.values_eq P n, hO.values_eq P m]; exact Le.refl _
+  | x :: xr, y :: yr, h => by
+    rw [hO.values_eq P n, hO.values_eq P m]
+    dsimp only
+    le_step (h x List.mem_cons_self y List.mem_cons_self)
+    split
+    · exact le_values_eq hO fun a ha b hb =>
+        h a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb)
+    · exact Le.refl _
+
+theorem le_set_contains (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
+    (∀ x ∈ xs, VeLe O P n m x v) → Le (O.set_contains P n xs v) (O.set_contains P m xs v)
+  | [], _ => by rw [hO.set_contains P n, hO.set_contains P m]; exact Le.refl _
+  | x :: rest, h => by
+    rw [hO.set_contains P n, hO.set_contains P m]
+    dsimp only
+    le_step (h x List.mem_cons_self)
+    split
+    · exact Le.refl _
+    · exact le_set_contains hO fun a ha => h a (List.mem_cons_of_mem _ ha)
+
+theorem le_subset (hO : O.Sound) {ys : List Value} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m y x) → Le (O.subset P n xs ys) (O.subset P m xs ys)
+  | [], _ => by rw [hO.subset P n, hO.subset P m]; exact Le.refl _
+  | x :: rest, h => by
+    rw [hO.subset P n, hO.subset P m]
+    dsimp only
+    le_step (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
+    split
+    · exact le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha)
+    · exact Le.refl _
+
+theorem le_bag_get (hO : O.Sound) {v : Value} : ∀ {xs : List BagEntry},
+    (∀ x k, BagEntry.BagEntry x k ∈ xs → VeLe O P n m x v) →
+    Le (O.bag_get P n xs v) (O.bag_get P m xs v)
+  | [], _ => by rw [hO.bag_get P n, hO.bag_get P m]; exact Le.refl _
+  | .BagEntry x k :: rest, h => by
+    rw [hO.bag_get P n, hO.bag_get P m]
+    dsimp only
+    le_step (h x k List.mem_cons_self)
+    split
+    · exact Le.refl _
+    · exact le_bag_get hO fun a j ha => h a j (List.mem_cons_of_mem _ ha)
+
+theorem le_sub_bag (hO : O.Sound) {ys : List BagEntry} : ∀ {xs : List BagEntry},
+    (∀ x k, BagEntry.BagEntry x k ∈ xs → ∀ y j, BagEntry.BagEntry y j ∈ ys → VeLe O P n m y x) →
+    Le (O.sub_bag P n xs ys) (O.sub_bag P m xs ys)
+  | [], _ => by rw [hO.sub_bag P n, hO.sub_bag P m]; exact Le.refl _
+  | .BagEntry x k :: rest, h => by
+    rw [hO.sub_bag P n, hO.sub_bag P m]
+    dsimp only
+    le_step (le_bag_get hO fun y j hy => h x k List.mem_cons_self y j hy)
+    split
+    · exact le_sub_bag hO fun a i ha => h a i (List.mem_cons_of_mem _ ha)
+    · exact Le.refl _
+
+theorem le_map_get (hO : O.Sound) {k d : Value} : ∀ {xs : List MapEntry},
+    (∀ x v, MapEntry.MapEntry x v ∈ xs → VeLe O P n m x k) →
+    Le (O.map_get P n xs k d) (O.map_get P m xs k d)
+  | [], _ => by rw [hO.map_get P n, hO.map_get P m]; exact Le.refl _
+  | .MapEntry x v :: rest, h => by
+    rw [hO.map_get P n, hO.map_get P m]
+    dsimp only
+    le_step (h x v List.mem_cons_self)
+    split
+    · exact Le.refl _
+    · exact le_map_get hO fun a w ha => h a w (List.mem_cons_of_mem _ ha)
+
+theorem le_same_entries (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value}
+    (hx : ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ xs → VeLe O P n m x k)
+    (hy : ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ ys → VeLe O P n m x k)
+    (hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeLe O P n m a b) : ∀ {ks : List MapEntry},
+    (∀ k w, MapEntry.MapEntry k w ∈ ks → MapEntry.MapEntry k w ∈ ks0) →
+    Le (O.same_entries P n ks xs d ys e) (O.same_entries P m ks xs d ys e)
+  | [], _ => by rw [hO.same_entries P n, hO.same_entries P m]; exact Le.refl _
+  | .MapEntry k w :: rest, hk => by
+    rw [hO.same_entries P n, hO.same_entries P m]
+    dsimp only
+    have hk0 := hk k w List.mem_cons_self
+    split
+    · rename_i a ha
+      rw [(le_map_get (d := d) hO (hx k w hk0)).ok ha]
+      dsimp only
+      split
+      · rename_i b hb
+        rw [(le_map_get (d := e) hO (hy k w hk0)).ok hb]
+        dsimp only
+        le_step (hv a b (map_get_val hO ha) (map_get_val hO hb))
+        split
+        · exact le_same_entries hO hx hy hv fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h')
+        · exact Le.refl _
+      · rename_i hb
+        rw [(le_map_get (d := e) hO (hy k w hk0)).stuck hb]; exact Le.refl _
+      · exact Or.inl rfl
+    · rename_i ha
+      rw [(le_map_get (d := d) hO (hx k w hk0)).stuck ha]; exact Le.refl _
+    · exact Or.inl rfl
+
+theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈ xs) :
+    sizeOf x < sizeOf xs := List.sizeOf_lt_of_mem h
+
+/-- The equality of values is monotone in the fuel where calls are. -/
+theorem le_value_eq (hO : O.Sound)
+    (hcall : ∀ c f, sort_equality P c = some f →
+      ∀ tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
+    ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → VeLe O P n m a b
+  | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | N + 1, a, b, hs, hs' => by
+    have ih := le_value_eq hO hcall N
+    unfold VeLe
+    rw [hO.value_eq P n a b, hO.value_eq P m a b]
+    cases a with
+    | TupleV xs =>
+      cases b with
+      | TupleV ys =>
+        dsimp only
+        simp only [Value.TupleV.sizeOf_spec] at hs hs'
+        exact le_values_eq hO fun x hx y hy =>
+          ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)
+      | _ => exact Le.refl _
+    | SetV A xs =>
+      cases b with
+      | SetV B ys =>
+        dsimp only
+        simp only [Value.SetV.sizeOf_spec] at hs hs'
+        have h1 : ∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m y x := fun x hx y hy =>
+          ih y x (by have := sizeOf_mem_lt hy; omega) (by have := sizeOf_mem_lt hx; omega)
+        have h2 : ∀ x ∈ ys, ∀ y ∈ xs, VeLe O P n m y x := fun x hx y hy =>
+          ih y x (by have := sizeOf_mem_lt hy; omega) (by have := sizeOf_mem_lt hx; omega)
+        le_step (le_subset hO h1)
+        split
+        · exact le_subset hO h2
+        · exact Le.refl _
+      | _ => exact Le.refl _
+    | BagV A xs =>
+      cases b with
+      | BagV B ys =>
+        dsimp only
+        simp only [Value.BagV.sizeOf_spec] at hs hs'
+        have hk : ∀ {zs : List BagEntry} {x : Value} {k : Int}, BagEntry.BagEntry x k ∈ zs →
+            sizeOf x < sizeOf zs := by
+          intro zs x k h
+          have := sizeOf_mem_lt h
+          simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega
+        le_step (le_sub_bag hO fun x k hx y j hy =>
+          ih y x (by have := hk hy; omega) (by have := hk hx; omega))
+        split
+        · exact le_sub_bag hO fun x k hx y j hy =>
+            ih y x (by have := hk hy; omega) (by have := hk hx; omega)
+        · exact Le.refl _
+      | _ => exact Le.refl _
+    | MapV A B xs d =>
+      cases b with
+      | MapV C D ys e =>
+        dsimp only
+        simp only [Value.MapV.sizeOf_spec] at hs hs'
+        have hval : ∀ {zs : List MapEntry} {z w : Value}, MapVal zs z w →
+            sizeOf w ≤ sizeOf z + sizeOf zs := by
+          intro zs z w h
+          rcases h with rfl | ⟨x, hx⟩
+          · omega
+          · have := sizeOf_mem_lt hx
+            simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+        have hkey : ∀ {zs : List MapEntry} {x v : Value}, MapEntry.MapEntry x v ∈ zs →
+            sizeOf x < sizeOf zs := by
+          intro zs x v h
+          have := sizeOf_mem_lt h
+          simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+        le_step (ih d e (by omega) (by omega))
+        split
+        · have hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeLe O P n m a b :=
+            fun a b ha hb => ih a b (by have := hval ha; omega) (by have := hval hb; omega)
+          have hk : ∀ {ks0 zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks0 → sizeOf k < N) →
+              (∀ x v, MapEntry.MapEntry x v ∈ zs → sizeOf x < N) →
+              ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ zs →
+              VeLe O P n m x k :=
+            fun hks hzs k w hk x v hxv => ih x k (hzs x v hxv) (hks k w hk)
+          have hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < N :=
+            fun k w h => by have := hkey h; omega
+          have hys : ∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < N :=
+            fun k w h => by have := hkey h; omega
+          le_step (le_same_entries hO (hk hxs hxs) (hk hxs hys) hv (ks := xs) fun _ _ h => h)
+          split
+          · exact le_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) fun _ _ h => h
+          · exact Le.refl _
+        · exact Le.refl _
+      | _ => exact Le.refl _
+    | ArrayV xs =>
+      cases b with
+      | ArrayV ys =>
+        dsimp only
+        simp only [Value.ArrayV.sizeOf_spec] at hs hs'
+        exact le_values_eq hO fun x hx y hy =>
+          ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)
+      | _ => exact Le.refl _
+    | ADTV c tps xs =>
+      cases b with
+      | ADTV d tps' ys =>
+        dsimp only
+        simp only [Value.ADTV.sizeOf_spec] at hs hs'
+        split
+        · rename_i hse
+          le_step (hcall _ _ hse _ _ _)
+          exact Le.refl _
+        · split
+          · exact le_values_eq hO fun x hx y hy =>
+              ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)
+          · exact Le.refl _
+      | _ => exact Le.refl _
+    | _ => exact Le.refl _
+
+/-- `le_value_eq` of all values. -/
+theorem le_value_eq' (hO : O.Sound)
+    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
+    (a b : Value) : VeLe O P n m a b :=
+  le_value_eq hO (fun _ _ _ => hcall _) (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
+
+section
+variable (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b)
+include hO hve
+
+theorem le_set_insert {xs : List Value} {v : Value} :
+    Le (set_insert O P n xs v) (set_insert O P m xs v) := by
+  rw [set_insert, set_insert]
+  le_step (le_set_contains hO fun x _ => hve x v)
+  exact Le.refl _
+
+theorem le_set_insert_all : ∀ {xs vs : List Value},
+    Le (set_insert_all O P n xs vs) (set_insert_all O P m xs vs)
+  | _, [] => by rw [set_insert_all, set_insert_all]; exact Le.refl _
+  | xs, v :: rest => by
+    rw [set_insert_all, set_insert_all]
+    le_step (le_set_insert hO hve (xs := xs) (v := v))
+    exact le_set_insert_all
+
+theorem le_set_filter {ys : List Value} {keep : Bool} : ∀ {xs : List Value},
+    Le (set_filter O P n xs ys keep) (set_filter O P m xs ys keep)
+  | [] => by rw [set_filter, set_filter]; exact Le.refl _
+  | x :: rest => by
+    rw [set_filter, set_filter]
+    le_step (le_set_contains hO fun y _ => hve y x)
+    le_step (le_set_filter (xs := rest))
+    exact Le.refl _
+
+theorem le_subset' {xs ys : List Value} : Le (O.subset P n xs ys) (O.subset P m xs ys) :=
+  le_subset hO fun _ _ _ _ => hve _ _
+
+theorem le_set_contains' {xs : List Value} {v : Value} :
+    Le (O.set_contains P n xs v) (O.set_contains P m xs v) :=
+  le_set_contains hO fun _ _ => hve _ _
+
+theorem le_map_get' {xs : List MapEntry} {k d : Value} :
+    Le (O.map_get P n xs k d) (O.map_get P m xs k d) :=
+  le_map_get hO fun _ _ _ => hve _ _
+
+theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
+    Le (map_remove O P n xs k) (map_remove O P m xs k)
+  | [] => by rw [map_remove, map_remove]; exact Le.refl _
+  | .MapEntry x v :: rest => by
+    rw [map_remove, map_remove]
+    le_step (hve x k)
+    split
+    · exact Le.refl _
+    · le_step (le_map_remove (xs := rest)); exact Le.refl _
+
+theorem le_map_put {xs : List MapEntry} {k v : Value} :
+    Le (map_put O P n xs k v) (map_put O P m xs k v) := by
+  rw [map_put, map_put]
+  le_step (le_map_remove hO hve (xs := xs) (k := k))
+  exact Le.refl _
+
+theorem le_bag_get' {xs : List BagEntry} {v : Value} :
+    Le (O.bag_get P n xs v) (O.bag_get P m xs v) :=
+  le_bag_get hO fun _ _ _ => hve _ _
+
+theorem le_sub_bag' {xs ys : List BagEntry} : Le (O.sub_bag P n xs ys) (O.sub_bag P m xs ys) :=
+  le_sub_bag hO fun _ _ _ _ _ _ => hve _ _
+
+theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
+    Le (bag_remove O P n xs v) (bag_remove O P m xs v)
+  | [] => by rw [bag_remove, bag_remove]; exact Le.refl _
+  | .BagEntry x k :: rest => by
+    rw [bag_remove, bag_remove]
+    le_step (hve x v)
+    split
+    · exact Le.refl _
+    · le_step (le_bag_remove (xs := rest)); exact Le.refl _
+
+theorem le_bag_set {xs : List BagEntry} {v : Value} {k : Int} :
+    Le (bag_set O P n xs v k) (bag_set O P m xs v k) := by
+  rw [bag_set, bag_set]
+  le_step (le_bag_remove hO hve (xs := xs) (v := v))
+  exact Le.refl _
+
+theorem le_bag_merge {op : BagOp} {ys : List BagEntry} : ∀ {acc xs : List BagEntry},
+    Le (bag_merge O P n op acc xs ys) (bag_merge O P m op acc xs ys)
+  | _, [] => by rw [bag_merge, bag_merge]; exact Le.refl _
+  | acc, .BagEntry x k :: rest => by
+    rw [bag_merge, bag_merge]
+    le_step (le_bag_get' hO hve (xs := ys) (v := x))
+    le_step (le_bag_set hO hve (xs := acc) (v := x))
+    exact le_bag_merge
+
+theorem le_bag_add_all : ∀ {acc xs : List BagEntry},
+    Le (bag_add_all O P n acc xs) (bag_add_all O P m acc xs)
+  | _, [] => by rw [bag_add_all, bag_add_all]; exact Le.refl _
+  | acc, .BagEntry x k :: rest => by
+    rw [bag_add_all, bag_add_all]
+    le_step (le_bag_get' hO hve (xs := acc) (v := x))
+    le_step (le_bag_set hO hve (xs := acc) (v := x))
+    exact le_bag_add_all
+
+theorem le_map_without {ks : List Value} : ∀ {xs : List MapEntry},
+    Le (map_without O P n xs ks) (map_without O P m xs ks)
+  | [] => by rw [map_without, map_without]; exact Le.refl _
+  | .MapEntry k v :: rest => by
+    rw [map_without, map_without]
+    le_step (le_set_contains' hO hve (xs := ks) (v := k))
+    le_step (le_map_without (xs := rest))
+    exact Le.refl _
+
+theorem le_map_take {xs : List MapEntry} {d : Value} : ∀ {acc : List MapEntry} {ks : List Value},
+    Le (map_take O P n acc ks xs d) (map_take O P m acc ks xs d)
+  | _, [] => by rw [map_take, map_take]; exact Le.refl _
+  | acc, k :: rest => by
+    rw [map_take, map_take]
+    le_step (le_map_get' hO hve (xs := xs) (k := k) (d := d))
+    le_step (le_map_put hO hve (xs := acc) (k := k))
+    exact le_map_take
+
+theorem le_distinct_values : ∀ {xs : List Value},
+    Le (distinct_values O P n xs) (distinct_values O P m xs)
+  | [] => by rw [distinct_values, distinct_values]; exact Le.refl _
+  | x :: rest => by
+    rw [distinct_values, distinct_values]
+    le_step (le_set_contains' hO hve (xs := rest) (v := x))
+    split
+    · exact Le.refl _
+    · exact le_distinct_values
+
+
+end
+
+theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List BagEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (eval O P n env k) (eval O P m env k) ∧ Le (eval O P n env c) (eval O P m env c)) →
@@ -118,12 +491,10 @@ theorem le_bag_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    split
-    · exact le_bag_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
+    le_step (le_bag_set hO hve)
+    exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-theorem le_map_entries {env : Env} :
+theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List MapEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (eval O P n env k) (eval O P m env k) ∧ Le (eval O P n env c) (eval O P m env c)) →
@@ -134,278 +505,8 @@ theorem le_map_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    split
-    · exact le_map_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
-
-theorem le_instance {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ env', Le (eval O P n env' body) (eval O P m env' body)) (vs : List Value) :
-    Le (instance_ O P n env ps vs body) (instance_ O P m env ps vs body) := by
-  cases env
-  simp only [instance_]
-  split
-  · exact h _
-  · exact Le.refl _
-  · exact Le.refl _
-
-theorem le_and_then {a a' b b' : Result Bool} (ha : Le a a') (hb : Le b b') :
-    Le (and_then a b) (and_then a' b') := by
-  cases ha with
-  | inl h => subst h; exact Or.inl rfl
-  | inr h =>
-    rw [h]
-    cases a with
-    | Ok x => cases x <;> simp only [and_then] <;> first | exact hb | exact Le.refl _
-    | _ => exact Le.refl _
-
-theorem lookup_type_sizes : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
-    {uenv : List TypeBinding}, lookup_type tenv x = some (.TypeBinding y u uenv) →
-      sizeOf u + sizeOf uenv < sizeOf tenv
-  | [], _, _, _, _, h => by simp [lookup_type] at h
-  | .TypeBinding z w wenv :: rest, x, y, u, uenv, h => by
-    simp only [lookup_type] at h
-    split at h
-    · cases h
-      simp +arith
-    · have := lookup_type_sizes h
-      simp +arith only [List.cons.sizeOf_spec] at *
-      omega
-
-section TypedAt
-variable (hO : O.Sound)
-include hO
-
-/-- The types of values whose typing with fuel is monotone in the fuel. -/
-abbrev TMono (O : Oracle) (P : Program) (n m : Int) (w : Value) : Prop :=
-  ∀ env t, Le (O.typed_at P n env w t) (O.typed_at P m env w t)
-
-theorem le_have_types_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
-    ∀ env ts, Le (O.have_types_at P n env vs ts) (O.have_types_at P m env vs ts)
-  | [], _, env, ts => by rw [hO.have_types_at, hO.have_types_at]; exact Le.refl _
-  | w :: ws, h, env, ts => by
-    rw [hO.have_types_at, hO.have_types_at]
-    cases ts with
-    | nil => exact Le.refl _
-    | cons t ts =>
-      exact le_and_then (h w List.mem_cons_self _ _)
-        (le_have_types_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) env ts)
-
-theorem le_params_typed_at_of : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
-    ∀ env ps, Le (O.params_typed_at P n env vs ps) (O.params_typed_at P m env vs ps)
-  | [], _, env, ps => by
-    rw [hO.params_typed_at, hO.params_typed_at]; cases ps <;> exact Le.refl _
-  | w :: ws, h, env, ps => by
-    rw [hO.params_typed_at, hO.params_typed_at]
-    cases ps with
-    | nil => exact Le.refl _
-    | cons p ps =>
-      cases p with
-      | Param x t =>
-      exact le_and_then (h w List.mem_cons_self _ _)
-        (le_params_typed_at_of (fun w hw => h w (List.mem_cons_of_mem _ hw)) _ ps)
-
-theorem le_sigma_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
-    ∀ env ps to, Le (O.sigma_typed_at P n env vs ps to) (O.sigma_typed_at P m env vs ps to)
-  | [], _, env, ps, to => by
-    rw [hO.sigma_typed_at, hO.sigma_typed_at]
-    cases ps with
-    | nil => exact Le.refl _
-    | cons p ps => cases p; exact Le.refl _
-  | w :: ws, h, env, ps, to => by
-    rw [hO.sigma_typed_at, hO.sigma_typed_at]
-    cases ps with
-    | nil =>
-      cases ws with
-      | nil => exact h w List.mem_cons_self _ _
-      | cons _ _ => exact Le.refl _
-    | cons p ps =>
-      cases p with
-      | Param x t =>
-      exact le_and_then (h w List.mem_cons_self _ _)
-        (le_sigma_typed_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) _ ps to)
-
-theorem le_all_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TMono O P n m w) →
-    ∀ env t, Le (O.all_typed_at P n env vs t) (O.all_typed_at P m env vs t)
-  | [], _, env, t => by rw [hO.all_typed_at, hO.all_typed_at]; exact Le.refl _
-  | w :: ws, h, env, t => by
-    rw [hO.all_typed_at, hO.all_typed_at]
-    exact le_and_then (h w List.mem_cons_self _ _)
-      (le_all_typed_at (fun w hw => h w (List.mem_cons_of_mem _ hw)) env t)
-
-theorem le_bag_typed_at : ∀ {xs : List BagEntry}, (∀ x c, BagEntry.BagEntry x c ∈ xs → TMono O P n m x) →
-    ∀ env t, Le (O.bag_typed_at P n env xs t) (O.bag_typed_at P m env xs t)
-  | [], _, env, t => by rw [hO.bag_typed_at, hO.bag_typed_at]; exact Le.refl _
-  | .BagEntry x c :: es, h, env, t => by
-    rw [hO.bag_typed_at, hO.bag_typed_at]
-    exact le_and_then (Le.refl _) (le_and_then (h x c List.mem_cons_self _ _)
-      (le_bag_typed_at (fun x c hx => h x c (List.mem_cons_of_mem _ hx)) env t))
-
-theorem le_map_typed_at : ∀ {xs : List MapEntry},
-    (∀ x y, MapEntry.MapEntry x y ∈ xs → TMono O P n m x ∧ TMono O P n m y) →
-    ∀ env t u, Le (O.map_typed_at P n env xs t u) (O.map_typed_at P m env xs t u)
-  | [], _, env, t, u => by rw [hO.map_typed_at, hO.map_typed_at]; exact Le.refl _
-  | .MapEntry x y :: es, h, env, t, u => by
-    rw [hO.map_typed_at, hO.map_typed_at]
-    exact le_and_then ((h x y List.mem_cons_self).1 _ _)
-      (le_and_then ((h x y List.mem_cons_self).2 _ _)
-        (le_map_typed_at (fun x y hx => h x y (List.mem_cons_of_mem _ hx)) env t u))
-
-/-- Typing with fuel is monotone in the fuel, where evaluation and calls are. -/
-theorem le_typed_at_k
-    (he : ∀ e env, Le (eval O P n env e) (eval O P m env e))
-    (hc : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
-    ∀ (s : Nat) (v : Value), sizeOf v < s → ∀ (k : Nat) (env : Env) (t : Ty),
-      sizeOf (env_types env) + sizeOf t < k →
-        Le (O.typed_at P n env v t) (O.typed_at P m env v t) := by
-  intro s
-  induction s with
-  | zero => intro v hv; omega
-  | succ s ihs =>
-  intro v hv k
-  have hT : ∀ w, sizeOf w < s → TMono O P n m w :=
-    fun w hw env t => ihs w hw _ env t (Nat.lt_succ_self _)
-  have hlist : ∀ (ws : List Value), sizeOf ws < s → ∀ w ∈ ws, TMono O P n m w :=
-    fun ws hws w hw => hT w (by have := List.sizeOf_lt_of_mem hw; omega)
-  induction k with
-  | zero => intro env t hk; omega
-  | succ k ihk =>
-  intro env t hk
-  rw [hO.typed_at, hO.typed_at]
-  cases t with
-  | TypeParameter x =>
-    simp only
-    split
-    · next y u uenv hl =>
-      have := lookup_type_sizes hl
-      exact ihk (.Env uenv []) u (by simp only [env_types]; simp at hk; omega)
-    · exact Le.refl _
-  | TupleType ts =>
-    simp only
-    split
-    · exact le_have_types_at hO (hlist _ (by simp at hv; omega)) _ _
-    · exact Le.refl _
-  | SetType u =>
-    simp only
-    split
-    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _) (Le.refl _)
-    · exact Le.refl _
-  | BagType u =>
-    simp only
-    split
-    · next xs =>
-      refine le_and_then (le_bag_typed_at hO (fun x c hx => hT x ?_) _ _) (Le.refl _)
-      have := List.sizeOf_lt_of_mem hx
-      simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this hv
-      omega
-    · exact Le.refl _
-  | MapType u w =>
-    simp only
-    split
-    · next xs d =>
-      simp only [Value.MapV.sizeOf_spec] at hv
-      refine le_and_then (hT d (by omega) _ _)
-        (le_and_then (le_map_typed_at hO (fun x y hx => ?_) _ _ _) (Le.refl _))
-      have := List.sizeOf_lt_of_mem hx
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact ⟨hT x (by omega), hT y (by omega)⟩
-    · exact Le.refl _
-  | SigmaType ps to =>
-    simp only
-    split
-    · exact le_sigma_typed_at hO (hlist _ (by simp at hv; omega)) _ _ _
-    · exact Le.refl _
-  | ADTType s args =>
-    simp only
-    split
-    · next c tps vs =>
-      have hvs := hlist vs (by simp at hv; omega)
-      cases P with
-      | Program fs cs ss is eq ft =>
-      simp only
-      split
-      · split
-        · refine le_and_then (Le.refl _) (le_and_then (le_params_typed_at_of hO hvs _ _) ?_)
-          split
-          · exact Le.refl _
-          · simp only [invariant_at]
-            rcases hc _ _ _ _ with h | h
-            · rw [h]; exact Or.inl rfl
-            · rw [h]; exact Le.refl _
-        · exact Le.refl _
-      · exact Le.refl _
-    · exact Le.refl _
-  | ArrayType u =>
-    simp only
-    split
-    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _) (Le.refl _)
-    · exact Le.refl _
-  | RefinementType x u p =>
-    refine le_and_then (ihk env u (by simp at hk; omega)) ?_
-    simp only [holds_at]
-    rcases he p (env_bind env x v) with h | h
-    · rw [h]; exact Or.inl rfl
-    · rw [h]; exact Le.refl _
-  | _ => exact Le.refl _
-
-theorem le_params_typed_at
-    (he : ∀ e env, Le (eval O P n env e) (eval O P m env e))
-    (hc : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
-    (vs : List Value) (env : Env) (ps : List Param) :
-    Le (O.params_typed_at P n env vs ps) (O.params_typed_at P m env vs ps) :=
-  le_params_typed_at_of hO (fun w _ env t => le_typed_at_k hO he hc _ w (Nat.lt_succ_self _) _
-    env t (Nat.lt_succ_self (sizeOf (env_types env) + sizeOf t))) env ps
-
-end TypedAt
-
-theorem le_typed_instance {n' m' : Int} {env : Env} {ps : List Param} {body : Expr}
-    {vs : List Value}
-    (hT : Le (O.params_typed_at P n' env vs ps) (O.params_typed_at P m' env vs ps))
-    (hI : Le (instance_ O P n env ps vs body) (instance_ O P m env ps vs body))
-    (hn : n' = n - 1) (hm : m' = m - 1) :
-    Le (typed_instance O P n env ps vs body) (typed_instance O P m env ps vs body) := by
-  subst hn hm
-  simp only [typed_instance]
-  rcases hT with h | h
-  · rw [h]; exact Or.inl rfl
-  · rw [h]
-    split
-    · exact hI
-    · exact Le.refl _
-    · exact Le.refl _
-    · exact Le.refl _
-
-open Classical in
-theorem le_bool_forall (hO : O.Sound) (hnm : n ≤ m) {env : Env} {ps : List Param} {body : Expr}
-    (hi' : 0 < n → ∀ vs,
-      Le (typed_instance O P n env ps vs body) (typed_instance O P m env ps vs body)) :
-    Le (O.bool_forall_result P n env ps body) (O.bool_forall_result P m env ps body) := by
-  rw [hO.bool_forall_result P n, hO.bool_forall_result P m]
-  by_cases h0 : n ≤ 0
-  · rw [dif_pos h0]; exact Or.inl rfl
-  rw [dif_neg h0, dif_neg (show ¬ m ≤ 0 by omega)]
-  have hi := hi' (by omega)
-  by_cases hA : ∃ vs, typed_instance O P n env ps vs body = .Ok (.BoolV false)
-  · have hA' : ∃ vs, typed_instance O P m env ps vs body = .Ok (.BoolV false) :=
-      let ⟨vs, h⟩ := hA; ⟨vs, (hi vs).ok h⟩
-    rw [dif_pos (show decide (∃ vs, decide (typed_instance O P n env ps vs body =
-        .Ok (.BoolV false)) = true) = true by simpa using hA),
-      dif_pos (show decide (∃ vs, decide (typed_instance O P m env ps vs body =
-        .Ok (.BoolV false)) = true) = true by simpa using hA')]
-    exact Le.refl _
-  by_cases hB : ∃ vs, typed_instance O P n env ps vs body = .OutOfFuel
-  · rw [dif_neg (show ¬ decide (∃ vs, decide (typed_instance O P n env ps vs body =
-        .Ok (.BoolV false)) = true) = true by simpa using hA),
-      dif_pos (show decide (∃ vs, decide (typed_instance O P n env ps vs body =
-        .OutOfFuel) = true) = true by simpa using hB)]
-    exact Or.inl rfl
-  have heq : ∀ vs, typed_instance O P m env ps vs body = typed_instance O P n env ps vs body :=
-    fun vs => by
-      rcases hi vs with h | h
-      · exact absurd ⟨vs, h⟩ hB
-      · exact h
-  simp only [heq]
-  exact Le.refl _
+    le_step (le_map_put hO hve)
+    exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_call_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))
@@ -414,7 +515,7 @@ theorem le_call_of (hnm : n ≤ m)
   · exact call_zero h0 _ _ _ _
   have h1 : ¬m ≤ 0 := by omega
   cases P with
-  | Program fs cs ss is eq =>
+  | Program fs cs ss is eq _ =>
     rw [call, call, dite_eq_right_of_eq_false (eq_false h0),
       dite_eq_right_of_eq_false (eq_false h1)]
     dsimp only
@@ -467,7 +568,8 @@ set_option maxHeartbeats 1000000 in
 /-- Monotonicity of pattern matching, for the patterns whose expressions are smaller than `s`. -/
 theorem le_patterns_k (s : Nat)
     (ih : ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P n env e) (eval O P m env e))
-    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
+    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
+    (hve : ∀ a b, VeLe O P n m a b) :
     ∀ k : Nat,
     (∀ p : Pattern, sizeOf p < k → sizeOf p < s → ∀ env v,
       Le (match_pattern O P n env v p) (match_pattern O P m env v p)) ∧
@@ -478,7 +580,7 @@ theorem le_patterns_k (s : Nat)
   | 0 => ⟨fun _ h => absurd h (by omega), fun _ h => absurd h (by omega),
       fun _ h => absurd h (by omega)⟩
   | k + 1 => by
-    obtain ⟨hp, ha, hps⟩ := le_patterns_k s ih hcall k
+    obtain ⟨hp, ha, hps⟩ := le_patterns_k s ih hcall hve k
     refine ⟨fun p hk hs env v => ?_, fun ps hk hs env v => ?_, fun ps hk hs env vs => ?_⟩
     · cases p <;> simp only [Pattern.WildcardPattern.sizeOf_spec, Pattern.ADTPattern.sizeOf_spec,
         Pattern.TuplePattern.sizeOf_spec, Pattern.LiteralPattern.sizeOf_spec,
@@ -495,6 +597,7 @@ theorem le_patterns_k (s : Nat)
           | le_step (le_bool (ih _ (by omega) _))
           | le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
           | le_step (hcall _ _ _ _)
+          | le_step (hve _ _)
           | (split <;> rename_i hc <;> first
               | (rw [dif_pos hc]) | (rw [dif_neg hc]) | (rw [if_pos hc]) | (rw [if_neg hc]) | skip))
     · cases ps with
@@ -522,23 +625,23 @@ theorem le_patterns_k (s : Nat)
 theorem le_pattern (s : Nat)
     (ih : ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P n env e) (eval O P m env e))
     (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
-    (p : Pattern) (hs : sizeOf p < s) (env : Env) (v : Value) :
+    (hve : ∀ a b, VeLe O P n m a b) (p : Pattern) (hs : sizeOf p < s) (env : Env) (v : Value) :
     Le (match_pattern O P n env v p) (match_pattern O P m env v p) :=
-  (le_patterns_k s ih hcall (sizeOf p + 1)).1 p (by omega) hs env v
+  (le_patterns_k s ih hcall hve (sizeOf p + 1)).1 p (by omega) hs env v
 
 theorem le_cases (s : Nat)
     (ih : ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P n env e) (eval O P m env e))
     (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
-    {none none' : Result Value} (hnone : Le none none') :
+    (hve : ∀ a b, VeLe O P n m a b) {none none' : Result Value} (hnone : Le none none') :
     ∀ (cs : List MatchCase), sizeOf cs < s → ∀ env v,
       Le (eval_cases O P n env v cs none) (eval_cases O P m env v cs none')
   | [], _, env, v => by rw [eval_cases, eval_cases]; exact hnone
   | .MatchCase pat gd rhs :: rest, hs, env, v => by
     simp only [List.cons.sizeOf_spec, MatchCase.MatchCase.sizeOf_spec] at hs
     rw [eval_cases, eval_cases]
-    le_step (le_pattern s ih hcall pat (by omega) env v)
+    le_step (le_pattern s ih hcall hve pat (by omega) env v)
     split
-    · exact le_cases s ih hcall hnone rest (by omega) env v
+    · exact le_cases s ih hcall hve hnone rest (by omega) env v
     · split
       cases gd with
       | none => exact ih rhs (by omega) _
@@ -548,7 +651,7 @@ theorem le_cases (s : Nat)
         le_step (le_bool (ih g (by omega) _))
         split
         · exact ih rhs (by omega) _
-        · exact le_cases s ih hcall hnone rest (by omega) _ v
+        · exact le_cases s ih hcall hve hnone rest (by omega) _ v
 
 set_option hygiene false in
 /-- One step of the monotonicity proof of `eval`: the subexpressions are smaller than `s`. -/
@@ -563,20 +666,36 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (le_rm (ih _ (by omega) _))
   | le_step (le_string (ih _ (by omega) _))
   | le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
-  | le_step (le_bag_entries _ fun k c hm => by
+  | le_step (le_bag_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
-  | le_step (le_map_entries _ fun k c hm => by
+  | le_step (le_map_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
   | le_step (le_array (ih _ (by omega) _))
   | le_step (le_index (ih _ (by omega) _))
   | le_step (le_entries fun i e hm => ih e (by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ArrayEntry.ArrayEntry.sizeOf_spec] at h1; omega) _)
-  | le_step (le_cases _ ih hcall (Le.refl _) _ (by omega) _ _)
-  | exact le_cases _ ih hcall (Le.refl _) _ (by omega) _ _
+  | le_step (le_cases _ ih hcall hve (Le.refl _) _ (by omega) _ _)
+  | exact le_cases _ ih hcall hve (Le.refl _) _ (by omega) _ _
   | (rw [show Program.Program P.1 P.2 P.3 P.4 P.5 = P from rfl])
   | le_step (hpred (by omega) _ _)
+  | le_step (hve _ _)
+  | le_step (le_set_insert hO hve)
+  | le_step (le_set_insert_all hO hve)
+  | le_step (le_set_contains' hO hve)
+  | le_step (le_subset' hO hve)
+  | le_step (le_set_filter hO hve)
+  | le_step (le_bag_get' hO hve)
+  | le_step (le_bag_set hO hve)
+  | le_step (le_bag_merge hO hve)
+  | le_step (le_bag_add_all hO hve)
+  | le_step (le_sub_bag' hO hve)
+  | le_step (le_map_get' hO hve)
+  | le_step (le_map_put hO hve)
+  | le_step (le_map_without hO hve)
+  | le_step (le_map_take hO hve)
+  | exact le_map_get' hO hve
   | le_step (hcall _ _ _ _)
   | le_step (happ _ _)
   | exact ih _ (by omega) _
@@ -585,8 +704,6 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact happ _ _
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
-  | exact le_bool_forall hO hnm fun hn vs => le_typed_instance (htyped hn _ _ _)
-      (le_instance (fun env' => ih _ (by omega) env') vs) rfl rfl
   | rw [construct, construct]
   | (split <;> rename_i hc <;> first
       | (rw [hc]; dsimp only) | (rw [hc]) | (rw [dif_pos hc]) | (rw [dif_neg hc])
@@ -596,12 +713,11 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 1000000 in
 /-- Monotonicity of `eval` at fuels `n ≤ m`, given it at `n - 1` and `m - 1`. -/
 theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
-    (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))
-    (htyped : 0 < n → ∀ vs env ps,
-      Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps)) :
+    (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e)) :
     ∀ e env, Le (eval O P n env e) (eval O P m env e) := by
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
+  have hve := le_value_eq' hO hcall
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P n env e) (eval O P m env e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
@@ -638,11 +754,8 @@ theorem eval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e env,
       Le (eval O P n env e) (eval O P m env e)
   | 0 => fun _ _ hn hnm => eval_step hO hnm (fun h => absurd h (by omega))
-      (fun h => absurd h (by omega))
   | k + 1 => fun _ _ hn hnm =>
     eval_step hO hnm (fun _ => eval_mono_all_k hO k _ _ (by omega) (by omega))
-      (fun _ => le_params_typed_at hO (eval_mono_all_k hO k _ _ (by omega) (by omega))
-        (le_call_of (by omega) fun _ => eval_mono_all_k hO k _ _ (by omega) (by omega)))
 
 /-- Fuel monotonicity of `eval`: with more fuel, the result is the same unless it was
 `OutOfFuel`. -/
@@ -657,6 +770,10 @@ theorem pred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
 theorem call_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
     Le (call O P n f tps tenv vs) (call O P m f tps tenv vs) :=
   le_call_of hnm (pred_mono_all hO hnm) f tps tenv vs
+
+theorem value_eq_mono_all (hO : O.Sound) (hnm : n ≤ m) (a b : Value) :
+    Le (O.value_eq P n a b) (O.value_eq P m a b) :=
+  le_value_eq' hO (call_mono_all hO hnm) a b
 
 theorem apply_mono_all (hO : O.Sound) (hnm : n ≤ m) (f : Value) (vs : List Value) :
     Le (apply O P n f vs) (apply O P m f vs) :=

@@ -233,17 +233,6 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     case PropEquals a b => prop_case
     case PropIf a b c => prop_case
     case ExtEquals a b => prop_case
-    case BoolForall ps b =>
-      split at h
-      rotate_left
-      · exact (G.not_none h).elim
-      rename_i qs c
-      rw [eval, eval]
-      have := hR.quantifier P n (.Env tys v1) ps b (.Env tys v2) qs c
-      simp only [respects_quantifier, show equiv_value _ _ = true from closure_ev tys h,
-        Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      rw [this]
-      exact RR.refl_ev _
     case UninterpretedCall g tps args =>
       eqv_pre
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
@@ -483,19 +472,6 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
                 simp only [env_bind]
                 rr_step (eqv_bool (ih _ (by omega) _ _ _ _ _ (G.cons hpr _ _ hw))) with b hb2
                 subst hb2
-                obtain ⟨xs, hxs, hrel⟩ := htpe
-                have hc : EV (.ClosureV [.Param res tpe] .UnitLiteral (.Env tys v1))
-                    (.ClosureV [.Param res tpe2] .UnitLiteral (.Env tys v2)) := by
-                  apply closure_ev tys
-                  simp only [pair_params, pair_expr, G.join_iff]
-                  exact ⟨⟨⟨xs, hxs, hrel⟩, ⟨[], rfl, hrel.mono (by simp)⟩⟩,
-                    ⟨[], rfl, hrel.mono (by simp)⟩⟩
-                have hty := hR.has_type (.Program fs cs ss is eq ft) (.Env tys v1) res u tpe
-                  (.Env tys v2) res w tpe2
-                simp only [respects_has_type, show equiv_value u w = true from hw,
-                  show equiv_value _ _ = true from hc, Bool.and_self, Bool.not_true,
-                  Bool.false_or, decide_eq_true_eq] at hty
-                rw [hty]
                 split
                 · exact hw
                 · exact trivial
