@@ -358,23 +358,52 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       indices.toSeq.distinct.map { case (first, second) => Not(Equals(first, second).copiedFrom(tree)).copiedFrom(tree) }
 
     private def updateAssertions(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, collection: Expr, index: Expr): Seq[Expr] = {
-      def isBound(slot: HeapElement): Boolean = {
+      def knownValue(reference: HeapReference, condition: HeapTargetCondition): Option[HeapValue] = reference match {
+        case ExactHeapReference(value: HeapValue) => Some(value)
+        case ConditionalHeapReference(choice, thenn, elze) =>
+          condition.choices.find(_._1 == choice) match {
+            case Some((_, true)) => knownValue(thenn, condition)
+            case Some((_, false)) => knownValue(elze, condition)
+            case None => knownValue(thenn, condition).filter(knownValue(elze, condition).contains)
+          }
+        case _ => None
+      }
+
+      def needsDistinctIndex(slot: HeapElement): Boolean = {
+        val contents = heap.references(slot)
+        val written = heap.references(HeapElement(slot.owner, ElementAccessor(index)))
+
+        // A shared location preserves aliasing even if its value is ambiguous.
+        contents match {
+          case ExactHeapReference(location: HeapLocation) if !location.isOpaque && contents == written =>
+            return false
+          case _ =>
+        }
+
         val graph = heap.resolveObjectGraph(slot)
-        val targets: Set[HeapObject] = graph.targets.values.toOrderedSet
+        lazy val currentValue = heap.dereference(contents)
+        lazy val writtenValue = heap.dereference(written)
+
+        def preservesContents(condition: HeapTargetCondition): Boolean =
+          knownValue(currentValue, condition).exists(knownValue(writtenValue, condition).contains)
 
         try {
-          heap.resolveDependencyGraph(graph).dependencies.exists(dependency => targets(dependency.target) && !dependency.isReachable(slot.owner))
+          // Another slot of the same collection can keep the old contents alive after this slot is overwritten.
+          val dependencies = heap.resolveDependencyGraph(graph).dependencies
+          dependenciesOn(dependencies, graph.targets).exists { dependency =>
+            !dependency.isReachable(slot) && !preservesContents(dependency.condition)
+          }
         } catch {
           case _: HeapError => true
         }
       }
 
       val location = context.analysis.resolveLocation(heap, collection)
-      val boundIndices = heap.resolveValues(location)
+      val otherIndices = heap.resolveValues(location)
         .flatMap(heap.resolveElements)
-        .filter(isBound)
+        .filterNot(_.index == index)
+        .filter(needsDistinctIndex)
         .map(_.index)
-      val otherIndices = boundIndices.filterNot(_ == index)
 
       distinctAssertions(tree, otherIndices.map(index -> _))
     }
