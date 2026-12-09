@@ -593,7 +593,14 @@ states what it does on the ghost fields.
   * ``@ignore`` classes and objects are not compiled, nor is what they contain.
 
   * A ``var`` cannot be declared in the body of a concrete class, with or without ``@ignore``: it
-    has to be a constructor parameter. An ``@ignore var`` of the body of a class is dropped.
+    has to be a constructor parameter. Verification drops an ``@ignore var`` of the body of a class,
+    which GenC cannot compile: when GenC runs, Stainless rejects it.
+
+    .. code-block:: text
+
+        GenC cannot compile the @ignore variable ticks, as it is declared in the body of Counter.
+        Make ticks a constructor parameter: `@ignore var ticks` is then a field for GenC, which
+        verification does not see.
 
   * A class with an ``@ignore`` constructor field has no ``copy`` method for Stainless.
 

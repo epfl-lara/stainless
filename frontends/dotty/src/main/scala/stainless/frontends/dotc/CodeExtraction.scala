@@ -994,6 +994,11 @@ class CodeExtraction(inoxCtx: inox.Context,
         ).setPos(vdSym.sourcePos)
         Seq(accessorFnDef)
 
+      // GenC compiles the @ignore definitions, but not the mutable fields of the bodies of classes
+      case ExNonCtorMutableFieldDef(_, _, _) if forGenC && annotationsOf(vdSym).contains(xt.Ignore) && !isLibrary(vdSym) =>
+        outOfSubsetError(vd, s"GenC cannot compile the @ignore variable ${vd.name.show}, as it is declared in the body of " +
+          s"${vdSym.owner.name.show}. Make ${vd.name.show} a constructor parameter: `@ignore var ${vd.name.show}` is then a field for GenC, which verification does not see.")
+
       case ExNonCtorMutableFieldDef(_, _, _) if annotationsOf(vdSym).contains(xt.Ignore) =>
         Seq.empty // ignore such field. This helps build wrappers
 
