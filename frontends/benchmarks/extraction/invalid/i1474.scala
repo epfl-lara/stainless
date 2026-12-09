@@ -3,10 +3,11 @@ object i1474 {
   import stainless.lang.StaticChecks._
   import stainless.annotation._
 
+  // `Node` holds a `Cell`, so it is a `@noeq` type
   @mutable
-  sealed abstract class Opt[@mutable T]
-  case class NONE[@mutable T]() extends Opt[T]
-  case class SOME[@mutable T](value: T) extends Opt[T]
+  @noeq sealed abstract class Opt[@mutable @noeq T]
+  case class NONE[@mutable @noeq T]() extends Opt[T]
+  case class SOME[@mutable @noeq T](value: T) extends Opt[T]
 
   final case class Node(var head: Int, var next: Cell[Opt[Node]])
 
@@ -20,7 +21,7 @@ object i1474 {
 
   final case class TList(var first: Node,
                          var last: Node) {
-    require(last == getLast(first))
+    require(last.head == getLast(first).head)
   }
 
   def mkEnd(head: Int): Node = Node(head, Cell(NONE[Node]()))

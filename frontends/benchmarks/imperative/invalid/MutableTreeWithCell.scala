@@ -6,7 +6,7 @@ import stainless.lang.*
 import stainless.proof.*
 
 object MutableTreeWithCell:
-  sealed trait Tree:
+  @noeq sealed trait Tree:
     @ghost def size: BigInt
   case class Node(l: Cell[Tree], r: Cell[Tree], @ghost ssize: BigInt) extends Tree:
     require(ssize == l.v.size + r.v.size + 1 && ssize > 0)

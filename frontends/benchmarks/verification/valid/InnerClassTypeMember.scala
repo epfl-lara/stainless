@@ -3,7 +3,7 @@ import stainless.annotation._
 
 object InnerClassTypeMember {
 
-  abstract class Nat {
+  @noeq abstract class Nat {
     type Repr
 
     def zero: Repr

@@ -7,9 +7,9 @@
 [ Error  ] EqualsOverride.scala:24:54: Cannot compare values of type `Derived` with `==`: `Derived` inherits the `equals` of `Base`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
              def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
                                                                 ^^^^^^^^
-[ Error  ] EqualsOverride.scala:32:50: Cannot compare values of type `Animal` with `==`: a value of type `Animal` may be of type `Dog`, and `Dog` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
-             def animals(a1: Animal, a2: Animal): Boolean = a1 == a2
-                                                            ^^^^^^^^
+[ Error  ] EqualsOverride.scala:28:14: `Dog` cannot extend `Animal`: `Dog` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Animal` is not annotated `@noeq`
+             case class Dog(name: BigInt) extends Animal:
+                        ^
 [ Error  ] EqualsOverride.scala:35:39: Cannot compare values of type `(Q, BigInt)` with `==`: the component 1 of `(Q, BigInt)` is of type `Q`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
              def tuples(q1: Q, q2: Q): Boolean = (q1, BigInt(0)) == (q2, BigInt(0))
                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

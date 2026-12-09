@@ -58,7 +58,7 @@ private[methods] trait NoEqTypes:
 
   /** The leaf types reached from a type by structural equality, each with a description of where it lies
    *  (`None` for the type itself). A class type is a leaf: whether its values can be compared is given by its
-   *  flag, which [[NoEqPropagation]] sets from its fields and descendants. Its type arguments are not reached: a
+   *  flag, which [[NoEqPropagation]] sets from its fields and parents. Its type arguments are not reached: a
    *  type parameter that is not `@noeq` is only instantiated with types that are not `@noeq` either, and a class
    *  with a field of a `@noeq` type parameter is `@noeq`. Heap references of the full imperative mode are
    *  compared by identity, so they are not leaves.

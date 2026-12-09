@@ -71,7 +71,8 @@ package object lang {
   @library
   def Exception(msg: String): Exception = new Exception(msg)
 
-  @library
+  // A `Failure` holds an exception, which is compared by reference
+  @library @noeq
   sealed abstract class Try[T]{
     def map[U](f: T => U): Try[U] = this match {
       case Success(t) => Success(f(t))

@@ -4,6 +4,12 @@ import stainless.lang.*
 object NoEqClassOk:
   @noeq case class Handle(id: BigInt)
 
+  // A `@noeq` class can have an invariant
+  @noeq case class Positive(x: BigInt):
+    require(x > 0)
+
+  def positive(p: Positive): BigInt = p.x
+
   // The fields of a `@noeq` class can be compared
   def sameId(h1: Handle, h2: Handle): Boolean = h1.id == h2.id
 
@@ -16,13 +22,12 @@ object NoEqClassOk:
 
   def wrap(h: Handle): Wrapper[Handle] = Wrapper(h)
 
-  // A descendant of a `@noeq` class that is not annotated can be compared: an equality type is a subtype of a
-  // `@noeq` type
+  // The descendants of a `@noeq` class are `@noeq` as well, and their fields can be compared
   @noeq sealed abstract class Resource
   case class File(fd: BigInt) extends Resource
   case class Socket(port: BigInt) extends Resource
 
-  def files(f1: File, f2: File): Boolean = f1 == f2
+  def files(f1: File, f2: File): Boolean = f1.fd == f2.fd
 
   def asResource(f: File): Resource = f
 

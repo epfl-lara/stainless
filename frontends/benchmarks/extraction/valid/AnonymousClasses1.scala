@@ -1,10 +1,11 @@
 
+import stainless.annotation.noeq
 import stainless.lang._
 // import stainless.collection._
 
 object AnonymousClasses1 {
 
-  abstract class Foo {
+  @noeq abstract class Foo {
     def bar: Int
   }
 

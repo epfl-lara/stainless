@@ -22,13 +22,13 @@ object ArrayNoEqOk:
 
   def cell(b: Buffer): Cell[Buffer] = Cell(b)
 
-  // A descendant without an array of a class with one can be compared
-  sealed abstract class Store
+  // The fields of the descendants of a `@noeq` class can be compared, whether or not they hold an array
+  @noeq sealed abstract class Store
   case class ArrayStore(a: Array[Int]) extends Store
-  case class EmptyStore() extends Store
+  case class EmptyStore(id: BigInt) extends Store
 
-  def empties(e1: EmptyStore, e2: EmptyStore): Boolean = e1 == e2
+  def empties(e1: EmptyStore, e2: EmptyStore): Boolean = e1.id == e2.id
 
   def isEmpty(s: Store): Boolean = s match
-    case EmptyStore() => true
+    case EmptyStore(_) => true
     case ArrayStore(_) => false

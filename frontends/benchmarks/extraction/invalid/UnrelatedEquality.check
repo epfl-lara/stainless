@@ -1,0 +1,18 @@
+[ Error  ] UnrelatedEquality.scala:3:47: Cannot compare values of type `Int` and `BigInt` with `==`: the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless does not model how the JVM compares such values (convert one of the operands first)
+             def intBigInt(x: Int, y: BigInt): Boolean = x == y
+                                                         ^^^^^^
+[ Error  ] UnrelatedEquality.scala:5:43: Cannot compare values of type `Int` and `Char` with `==`: the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless does not model how the JVM compares such values (convert one of the operands first)
+             def intChar(x: Int, c: Char): Boolean = x == c
+                                                     ^^^^^^
+[ Error  ] UnrelatedEquality.scala:10:38: Cannot compare values of type `A` and `B` with `==`: the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless does not model how the JVM compares such values (convert one of the operands first)
+             def classes(a: A, b: B): Boolean = a == b
+                                                ^^^^^^
+[ Error  ] UnrelatedEquality.scala:12:48: Cannot compare values of type `T` and `BigInt` with `==`: the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless does not model how the JVM compares such values (convert one of the operands first)
+             def typeParam[T](x: T, y: BigInt): Boolean = x == y
+                                                          ^^^^^^
+[ Error  ] UnrelatedEquality.scala:15:5: Cannot match a value of type `T` against the literal `0` of type `Int`: the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless does not model how the JVM compares such values (convert one of the operands first)
+               case 0 => true
+               ^^^^^^^^^^^^^^
+[ Error  ] UnrelatedEquality.scala:19:41: Cannot compare values of type `Any` and `BigInt` with `==`: equality on `Any` is not supported
+             def any(x: Any, y: BigInt): Boolean = x == y
+                                                   ^^^^^^

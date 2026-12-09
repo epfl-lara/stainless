@@ -10,7 +10,7 @@ object ArrayNoEq:
 
   def outers(o1: Outer, o2: Outer): Boolean = o1 == o2
 
-  // A class with a descendant that holds an array
+  // A class that holds an array cannot extend a class that is not `@noeq`
   sealed abstract class Store
   case class ArrayStore(a: Array[Int]) extends Store
   case class EmptyStore() extends Store

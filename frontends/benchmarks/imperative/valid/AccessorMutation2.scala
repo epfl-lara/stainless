@@ -8,14 +8,14 @@ object AccessorMutation2 {
   case class ArrayBox(var array: Array[IntBox])
 
   @mutable
-  sealed abstract class Toto {
+  @noeq sealed abstract class Toto {
     val box: ArrayBox
   }
 
   case class Foo(box: ArrayBox) extends Toto
   case class Bar(box: ArrayBox) extends Toto
 
-  sealed abstract class Tata extends Toto
+  @noeq sealed abstract class Tata extends Toto
   case class Baz(box: ArrayBox) extends Tata
 
   def t1(toto: Toto) = {

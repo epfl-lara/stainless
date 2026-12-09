@@ -1,9 +1,10 @@
 import stainless.lang._
+import stainless.annotation.noeq
 
 // Super calls into a trait from a class whose only parent is that trait, where `super` has the
 // type `Object & A` (and `Object & A & Product & Serializable` for a case class)
 object SuperCall7 {
-  trait A {
+  @noeq trait A {
     def f(x: BigInt): BigInt = x
   }
 

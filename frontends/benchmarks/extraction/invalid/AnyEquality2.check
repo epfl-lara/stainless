@@ -1,9 +1,9 @@
 [ Error  ] AnyEquality2.scala:6:40: Cannot compare values of type `Box` with `==`: the field `a` of `Box` may be of type `Any`, and equality on `Any` is not supported
              def boxes(x: Box, y: Box): Boolean = x == y
                                                   ^^^^^^
-[ Error  ] AnyEquality2.scala:12:45: Cannot compare values of type `Shape` with `==`: a value of type `Shape` may be of type `Tagged`, and the field `tag` of `Tagged` may be of type `Any`, and equality on `Any` is not supported
-             def shapes(x: Shape, y: Shape): Boolean = x != y
-                                                       ^^^^^^
+[ Error  ] AnyEquality2.scala:10:14: `Tagged` cannot extend `Shape`: the field `tag` of `Tagged` may be of type `Any`, and equality on `Any` is not supported, and `Shape` is not annotated `@noeq`
+             case class Tagged(tag: Any) extends Shape
+                        ^
 [ Error  ] AnyEquality2.scala:14:61: Cannot compare values of type `(BigInt, Any)` with `==`: the component 2 of `(BigInt, Any)` may be of type `Any`, and equality on `Any` is not supported
              def tuples(x: (BigInt, Any), y: (BigInt, Any)): Boolean = x == y
                                                                        ^^^^^^

@@ -4,12 +4,12 @@ import stainless.annotation.*
 
 // `@noeq` does not spread beyond the classes that may compare a `@noeq` type
 object NoEqPropagationTestOk:
-  // A descendant is not `@noeq` because of its parent or of a sibling
-  sealed abstract class Shape
+  // The fields of the descendants of a `@noeq` class can be compared
+  @noeq sealed abstract class Shape
   case class Circle(r: BigInt) extends Shape
   case class Tagged(tag: Any) extends Shape
 
-  def circles(c1: Circle, c2: Circle): Boolean = c1 == c2
+  def circles(c1: Circle, c2: Circle): Boolean = c1.r == c2.r
 
   // A recursive class without `@noeq` types stays an equality type
   sealed abstract class Tree

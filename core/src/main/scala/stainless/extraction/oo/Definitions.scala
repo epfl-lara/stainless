@@ -151,7 +151,7 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
       tparams: Seq[TypeParameterDef] = tparams,
       rhs: Type = rhs,
       flags: Seq[Flag] = flags,
-    ): TypeDef = new TypeDef(id, tparams, rhs, flags)
+    ): TypeDef = new TypeDef(id, tparams, rhs, flags).copiedFrom(this)
   }
 
   case class AppliedTypeDef(td: TypeDef, tps: Seq[Type]) extends Tree {

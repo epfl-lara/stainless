@@ -33,8 +33,8 @@ import inox.utils.{NoPosition, Position}
  *  collection elements or the type arguments of a class type. A class is a
  *  `@noeq` type if it has the `NoEq` flag: the user sets it with `@noeq`, and
  *  [[NoEqPropagation]], which runs just before this phase, sets it on the
- *  classes whose fields or descendants are `@noeq`, so this phase does not
- *  look into the fields and descendants of classes. The rules are:
+ *  classes whose fields or parents are `@noeq`, so this phase does not
+ *  look into the fields and parents of classes. The rules are:
  *
  *    - `==`, literal patterns, the elements of `Set` and `Bag` and the keys of
  *      `Map` cannot involve a type that reaches `Any` or a `@noeq` type
@@ -43,11 +43,12 @@ import inox.utils.{NoPosition, Position}
  *      class type or in the parents of a class, cannot reach `Any` or a `@noeq`
  *      type parameter, member or class;
  *    - an abstract type member that is an equality type cannot be defined as
- *      such a type in a subclass. As the frontend dealiases the definitions of
- *      type members, these are found in the signatures of the methods
- *      overriding the ones that mention the member;
+ *      such a type in a subclass;
  *    - a method overriding a method with a `@noeq` type parameter must annotate
  *      the parameter `@noeq` as well, as it may be called at that type.
+ *    - a `@noeq` class cannot extend a class that is not `@noeq`: the values of
+ *      the parent may be instances of the class, and they can be compared. The
+ *      parent must be annotated `@noeq`, which all its descendants inherit.
  *
  *  Two more equalities are rejected for the same reason, a disagreement with
  *  the JVM (https://github.com/epfl-lara/stainless/issues/1483): the values of
@@ -97,8 +98,8 @@ import inox.utils.{NoPosition, Position}
  *  pattern (`comparedType`, the least upper bound with pairwise type
  *  arguments), to the element and key types of collections, and to the
  *  arguments passed for equality type parameters at each call (`instantiation`)
- *  and in each class type (`occurrence`). `checkMembers` finds the definitions
- *  of the abstract type members in the signatures of overriding methods, and
+ *  and in each class type (`occurrence`). `checkMembers` checks the definitions
+ *  of the abstract type members against the members that they define, and
  *  `checkOverrides` compares the annotations of overriding methods.
  *
  *  @see
@@ -139,7 +140,11 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           .copiedFrom(cd)
 
     t.NoSymbols
-      .withFunctions(symbols.functions.values.toSeq.map(stripper.transform))
+      // The invariant of a class carries the annotations of the class
+      .withFunctions(symbols.functions.values.toSeq.map { fd =>
+        val nfd = stripper.transform(fd)
+        if nfd.flags contains NoEq then nfd.copy(flags = nfd.flags.filterNot(_ == NoEq)).copiedFrom(fd) else nfd
+      })
       .withSorts(symbols.sorts.values.toSeq.map(stripper.transform))
       .withClasses(symbols.classes.values.toSeq.map(stripper.transform))
       .withTypeDefs(symbols.typeDefs.values.toSeq.map(stripper.transform))
@@ -188,7 +193,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
     /** Why each `@noeq` class is one, for the errors. [[NoEqPropagation]] only sets the flag, so the reasons are
      *  found again in the same order: first the classes that are not case classes and the ones with a field that
-     *  reaches another `@noeq` type, then the classes whose fields or descendants are explained, until no more
+     *  reaches another `@noeq` type, then the classes whose fields or parents are explained, until no more
      *  class is. A class left unexplained is `@noeq` because the user annotated it.
      */
     private lazy val classReasons: Map[Identifier, String] =
@@ -207,10 +212,10 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           Some(s"$overrides, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)")
         else
           val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
-          val byDescendant = cd.descendants.view.flatMap { d =>
-            reasons.get(d.id).map(why => s"a value of type $name may be of type `${d.id.name}`, and $why")
+          val byParent = cd.parents.view.flatMap { ct =>
+            reasons.get(ct.id).map(why => s"$name extends `${ct.id.name}`, and $why")
           }
-          (byField ++ byDescendant).headOption
+          (byField ++ byParent).headOption
 
       // The classes that are `@noeq` for a reason that does not involve other classes, then the ones explained by
       // them, until no more class is
@@ -225,7 +230,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
             }
           }
 
-      // A class left unexplained that has no `@noeq` field or descendant was annotated by the user, and so may
+      // A class left unexplained that has no `@noeq` field or parent was annotated by the user, and so may
       // explain others. If each one has some, they form a cycle, of which at least the first one was annotated.
       val flagged: ClassType => Option[String] = ct => Option.when(noEqClasses.exists(_.id == ct.id))("")
       explain()
@@ -233,7 +238,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         val left = noEqClasses.filterNot(cd => reasons.contains(cd.id))
         val annotated = left.filterNot { cd =>
           cd.fields.exists(vd => fieldReason(cd, vd, flagged).isDefined) ||
-            cd.descendants.exists(d => noEqClasses.exists(_.id == d.id))
+            cd.parents.exists(ct => noEqClasses.exists(_.id == ct.id))
         }
         (if annotated.nonEmpty then annotated else left.take(1)).foreach { cd =>
           reasons(cd.id) = s"the class `${cd.id.name}` is annotated `@noeq`"
@@ -325,6 +330,17 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           case _ => AnyType()
       case lub => lub
 
+    /** Why values of types `t1` and `t2`, compared at the type `lub`, cannot be compared, if they cannot. When
+     *  the types are unrelated, `Any` is not written in the program, so the error tells where it comes from.
+     */
+    private def unsafe(lub: Type, t1: Type, t2: Type): Option[String] =
+      if lub == AnyType() && t1 != AnyType() && t2 != AnyType() then
+        Some(
+          "the types are unrelated, so the values are compared as if they were both cast to `Any`, and Stainless " +
+            "does not model how the JVM compares such values (convert one of the operands first)"
+        )
+      else unsafe(lub)
+
     private def equality(lhs: Expr, rhs: Expr, site: Expr): Unit =
       val (lt, rt) = (lhs.getType, rhs.getType)
       val lub = comparedType(lt, rt)
@@ -333,7 +349,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       if lub != Untyped && !lub.isInstanceOf[FPType] then
         val types = if lt == rt then s"values of type `${lt.asString}`"
         else s"values of type `${lt.asString}` and `${rt.asString}`"
-        unsafe(lub).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
+        unsafe(lub, lt, rt).foreach(why => report(site, s"Cannot compare $types with `==`: $why"))
         // The type at which the values are compared is not written in the program when it differs from both
         // operand types (`List[Any]` for `List[Int]` and `List[Byte]`): its type arguments must respect the
         // `@noeq` annotations, as those of the types written in the program do
@@ -417,7 +433,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
           case LiteralPattern(_, lit) =>
             val lub = comparedType(lit.getType, in)
             if lub != Untyped then
-              unsafe(lub).foreach { why =>
+              unsafe(lub, lit.getType, in).foreach { why =>
                 report(
                   site,
                   s"Cannot match a value of type `${in.asString}` against the literal `${lit.asString}` of type `${lit.getType.asString}`: $why"
@@ -475,53 +491,49 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
         case _ => None
     }.toOrderedMap
 
-    /** The methods overriding each method, transitively. */
-    private val overriders: Map[Identifier, Seq[FunDef]] =
-      val pairs = functions.flatMap { fd =>
-        Iterator.unfold(overridden.get(fd.id))(_.map(sfd => (sfd, overridden.get(sfd.id)))).map(sfd => sfd.id -> fd).toSeq
-      }
-      pairs.orderedGroupMap(_._1)(_._2)
+    /** The type members of the ancestors that the type member `td` overrides or defines. */
+    private def superMembers(td: TypeDef): Seq[TypeDef] = td.id match
+      case sid: stainless.ast.SymbolIdentifier =>
+        for
+          cid <- td.flags.collectFirst { case IsTypeMemberOf(cid) => cid }.toSeq
+          cd <- lookupClass(cid).toSeq
+          ancestor <- cd.ancestors
+          mid <- ancestor.cd.typeMembers
+          if mid.symbol == sid.symbol
+          std <- lookupTypeDef(mid).toSeq
+        yield std
+      case _ => Seq.empty
 
     /** Checks the definitions of the abstract type members that are equality
-     *  types. The definition of a member `M` in a subclass is visible in the
-     *  signature of a method overriding a method of the declaring class that
-     *  mentions `this.M`.
+     *  types: a type member cannot be defined as a `@noeq` type if one of the
+     *  abstract members that it defines, in any ancestor, is an equality type,
+     *  as the methods of that ancestor may compare its values.
      */
-    private def checkMembers(): Unit = typeDefs.filter(td => td.isAbstract && !isNoEq(td.flags)).foreach { td =>
-      for
-        fd <- functions
-        overrider <- overriders.getOrElse(fd.id, Seq.empty)
-        if overrider.params.size == fd.params.size
-      do
-        at(overrider.getPos) {
-          ((fd.params.map(_.tpe) :+ fd.returnType) zip (overrider.params.map(_.tpe) :+ overrider.returnType)).foreach {
-            case (declared, overriding) => memberDefinition(td, declared, overriding, overrider)
-          }
+    private def checkMembers(): Unit = typeDefs.filterNot(_.isAbstract).foreach { td =>
+      superMembers(td).find(std => std.isAbstract && !isNoEq(std.flags)).foreach { std =>
+        unsafe(td.rhs).foreach { why =>
+          report(
+            td,
+            s"Cannot define the type member `${std.id.name}` as `${typeName(td.rhs)}`: $why, and `${std.id.name}` is not annotated `@noeq`"
+          )
         }
+      }
     }
 
-    /** Finds the definitions of the type member `td` by matching the type
-     *  `declared` of a method of its declaring class against the type
-     *  `overriding` of an overriding method.
+    /** Checks that the parents of the `@noeq` classes are `@noeq` as well: `@noeq` is inherited, and does not
+     *  travel up the hierarchy, as the values of a class that is not `@noeq` can be compared, and may be
+     *  instances of its descendants.
      */
-    private def memberDefinition(td: TypeDef, declared: Type, overriding: Type, site: Tree): Unit =
-      (declared, overriding) match
-        case (TypeApply(TypeSelect(_, selector), Seq()), _) if selector == td.id =>
-          overriding match
-            case TypeApply(TypeSelect(_, selector2), Seq()) if selector2 == td.id => ()
-            case _ => unsafe(overriding).foreach { why =>
-                // The definition is printed, rather than the name of the member in the subclass
-                val definition = overriding match
-                  case ta: TypeApply if typeDefOf(ta).exists(!_.isAbstract) => ta.resolve
-                  case _ => overriding
-                report(
-                  site,
-                  s"Cannot define the type member `${td.id.name}` as `${definition.asString}`: $why, and `${td.id.name}` is not annotated `@noeq`"
-                )
-              }
-        case (NAryType(dtps, _), NAryType(otps, _)) if dtps.size == otps.size =>
-          (dtps zip otps).foreach { case (d, o) => memberDefinition(td, d, o, site) }
-        case _ => ()
+    private def checkParents(): Unit = classes.filter(cd => isNoEq(cd.flags) && !isHeapRef(cd.typed)).foreach { cd =>
+      cd.parents.foreach { ct =>
+        if !ct.lookupClass.exists(tcd => isNoEq(tcd.cd.flags)) then
+          val why = classReasons.getOrElse(cd.id, s"the class `${cd.id.name}` is annotated `@noeq`")
+          report(
+            cd,
+            s"`${cd.id.name}` cannot extend `${ct.id.name}`: $why, and `${ct.id.name}` is not annotated `@noeq`"
+          )
+      }
+    }
 
     /** Checks that a method overriding a method with a `@noeq` type parameter
      *  annotates it as well.
@@ -543,6 +555,7 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       classes.foreach(cd => at(cd.getPos)(traverser.traverse(cd)))
       typeDefs.foreach(td => at(td.getPos)(traverser.traverse(td)))
       checkMembers()
+      checkParents()
       checkOverrides()
       if errors.nonEmpty then
         errors.toSeq.sortBy(_._1).foreach { case (pos, msg) => context.reporter.error(pos, msg) }

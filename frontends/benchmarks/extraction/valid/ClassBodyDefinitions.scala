@@ -1,3 +1,4 @@
+import stainless.annotation.noeq
 import stainless.lang.*
 import stainless.lang.StaticChecks
 
@@ -25,7 +26,7 @@ object ClassBodyDefinitions:
     private val base = Base(x)
     export base.get
 
-  trait T:
+  @noeq trait T:
     require(true)
     def f: BigInt
     val g: BigInt = 0

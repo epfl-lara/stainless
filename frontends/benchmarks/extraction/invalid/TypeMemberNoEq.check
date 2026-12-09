@@ -1,0 +1,24 @@
+[ Error  ] TypeMemberNoEq.scala:11:5: Cannot define the type member `M` as `Any`: equality on `Any` is not supported, and `M` is not annotated `@noeq`
+               type M = Any
+               ^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:14:5: Cannot define the type member `M` as `Double`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and `M` is not annotated `@noeq`
+               type M = Double
+               ^^^^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:19:5: Cannot define the type member `M` as `Plain`: `Plain` is not a case class, so its values are compared by reference on the JVM, and `M` is not annotated `@noeq`
+               type M = Plain
+               ^^^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:22:5: Cannot define the type member `M` as `Array[Int]`: arrays are compared by reference on the JVM, and `M` is not annotated `@noeq`
+               type M = Array[Int]
+               ^^^^^^^^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:26:5: Cannot define the type member `M` as `(BigInt, Double)`: the component 2 of `(BigInt, Double)` is of type `Double`, and `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and `M` is not annotated `@noeq`
+               type M = (BigInt, Double)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:30:5: Cannot define the type member `M` as `T`: the type parameter `T` is annotated `@noeq`, and `M` is not annotated `@noeq`
+               type M = T
+               ^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:39:5: Cannot define the type member `N` as `Double`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and `N` is not annotated `@noeq`
+               type N = Double
+               ^^^^^^^^^^^^^^^
+[ Error  ] TypeMemberNoEq.scala:46:5: Cannot define the type member `M` as `Double`: `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and `M` is not annotated `@noeq`
+               type M = Double
+               ^^^^^^^^^^^^^^^

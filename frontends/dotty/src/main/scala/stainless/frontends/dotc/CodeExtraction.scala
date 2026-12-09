@@ -494,7 +494,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       tparams.map(xt.TypeParameterDef(_)),
       body,
       flags ++ (if (isAbstract) Seq(xt.IsAbstract) else Seq.empty)
-    )
+    ).setPos(td.sourcePos)
   }
 
   private def extractObject(td: tpd.TypeDef): (xt.ModuleDef, Seq[xt.ClassDef], Seq[xt.FunDef], Seq[xt.TypeDef]) = {

@@ -40,7 +40,7 @@ satisfies these extra conditions:
 
  - ``CHAR_BITS`` is defined to be 8;
 
- - The ``int8_t``, ``int16_t``, ``int32_t``, ``int64_t`` and ``uint8_t``, ``uint16_t``, ``uint32_t``, ``uint64_t`` types are available (see :doc:`Pure Scala <purescala>` for description);
+ - The ``int8_t``, ``int16_t``, ``int32_t``, ``int64_t`` and ``uint8_t``, ``uint16_t``, ``uint32_t``, ``uint64_t`` types are available (see :doc:`Verifiable Scala <verifiablescala>` for description);
 
  - Casting from unsigned to signed integer, and vice-versa, is not well supported at the moment.
 

@@ -81,6 +81,12 @@ trait DependencyGraph extends ast.DependencyGraph { self =>
       g += SimpleEdge(td.id, id)
     }
 
+    // A class depends on its type members: their definitions are part of the class even when nothing mentions
+    // them, as they define the abstract type members of its ancestors (`class B extends A { type M = Any }`)
+    for (td <- symbols.typeDefs.values; case IsTypeMemberOf(cid) <- td.flags) {
+      g += SimpleEdge(cid, td.id)
+    }
+
     for (cd <- symbols.classes.values) {
       cd.flags
         .collectFirst { case HasADTInvariant(id) => id }

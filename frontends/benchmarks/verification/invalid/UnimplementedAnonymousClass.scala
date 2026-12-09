@@ -1,8 +1,9 @@
+import stainless.annotation.noeq
 import stainless.lang._
 
 // An anonymous class inherits the `???` body.
 object UnimplementedAnonymousClass {
-  abstract class Shape {
+  @noeq abstract class Shape {
     def area(k: BigInt): BigInt = {
       require(k >= 0)
       (??? : BigInt)

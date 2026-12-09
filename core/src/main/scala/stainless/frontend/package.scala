@@ -8,7 +8,7 @@ package object frontend {
 
 import inox.collections.*
 
-  /** An exception thrown when non-purescala compatible code is encountered. */
+  /** An exception thrown when code outside of Verifiable Scala is encountered. */
   sealed case class UnsupportedCodeException(pos: inox.utils.Position, msg: String)
     extends Exception(msg)
 

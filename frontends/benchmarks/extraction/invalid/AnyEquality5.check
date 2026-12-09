@@ -1,3 +1,6 @@
+[ Error  ] AnyEquality5.scala:8:14: `AnyContainer` cannot extend `Container`: the field `elem` of `AnyContainer` may be of type `Any`, and equality on `Any` is not supported, and `Container` is not annotated `@noeq`
+             case class AnyContainer(elem: Any) extends Container[Any]
+                        ^
 [ Error  ] AnyEquality5.scala:8:46: Cannot use the type `Container[Any]`: equality on `Any` is not supported, and the type parameter `A` of `Container` is not annotated `@noeq`
              case class AnyContainer(elem: Any) extends Container[Any]
                                                         ^^^^^^^^^^^^^^

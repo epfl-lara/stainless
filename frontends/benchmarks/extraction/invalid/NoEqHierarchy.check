@@ -1,0 +1,48 @@
+[ Error  ] NoEqHierarchy.scala:11:20: `Opaque` cannot extend `Shape`: the class `Opaque` is annotated `@noeq`, and `Shape` is not annotated `@noeq`
+             @noeq case class Opaque(id: BigInt) extends Shape
+                              ^
+[ Error  ] NoEqHierarchy.scala:16:14: `Num` cannot extend `Expr`: the field `value` of `Num` is of type `Double`, and `Double` values can only be compared directly, by a `==` whose operands are both of type `Double`, and `Expr` is not annotated `@noeq`
+             case class Num(value: Double) extends Expr
+                        ^
+[ Error  ] NoEqHierarchy.scala:17:14: `Dyn` cannot extend `Expr`: the field `value` of `Dyn` may be of type `Any`, and equality on `Any` is not supported, and `Expr` is not annotated `@noeq`
+             case class Dyn(value: Any) extends Expr
+                        ^
+[ Error  ] NoEqHierarchy.scala:23:9: `Dog` cannot extend `Animal`: `Dog` is not a case class, so its values are compared by reference on the JVM, and `Animal` is not annotated `@noeq`
+             class Dog extends Animal:
+                   ^
+[ Error  ] NoEqHierarchy.scala:26:22: `$anon` cannot extend `Animal`: `$anon` is not a case class, so its values are compared by reference on the JVM, and `Animal` is not annotated `@noeq`
+             def bird: Animal = new Animal:
+                                ^
+[ Error  ] NoEqHierarchy.scala:31:14: `Name` cannot extend `Key`: `Name` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Key` is not annotated `@noeq`
+             case class Name(n: BigInt) extends Key:
+                        ^
+[ Error  ] NoEqHierarchy.scala:37:14: `File` cannot extend `Named`: `File` extends `Resource`, and the class `Resource` is annotated `@noeq`, and `Named` is not annotated `@noeq`
+             case class File(fd: BigInt) extends Resource with Named
+                        ^
+[ Error  ] NoEqHierarchy.scala:42:20: `Bottom` cannot extend `Middle`: the class `Bottom` is annotated `@noeq`, and `Middle` is not annotated `@noeq`
+             @noeq case class Bottom(x: BigInt) extends Middle
+                              ^
+[ Error  ] NoEqHierarchy.scala:49:50: Cannot compare values of type `Socket` with `==`: `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`
+             def sockets(s1: Socket, s2: Socket): Boolean = s1 == s2
+                                                            ^^^^^^^^
+[ Error  ] NoEqHierarchy.scala:51:50: Cannot compare values of type `Stream` with `==`: `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`
+             def streams(s1: Stream, s2: Stream): Boolean = s1 == s2
+                                                            ^^^^^^^^
+[ Error  ] NoEqHierarchy.scala:53:30: Cannot use the type `List[Socket]`: `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`, and the type parameter `T` of `List` is not annotated `@noeq`
+             def socketList(s: Socket): List[Socket] = List(s)
+                                        ^^^^^^^^^^^^
+[ Error  ] NoEqHierarchy.scala:53:45: Cannot use the type `Nil[Socket]`: `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`, and the type parameter `T` of `Nil` is not annotated `@noeq`
+             def socketList(s: Socket): List[Socket] = List(s)
+                                                       ^^^^^^^
+[ Error  ] NoEqHierarchy.scala:53:50: Cannot use the type `Cons[Socket]`: `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`, and the type parameter `T` of `Cons` is not annotated `@noeq`
+             def socketList(s: Socket): List[Socket] = List(s)
+                                                            ^
+[ Error  ] NoEqHierarchy.scala:55:29: Cannot use a `Set` with elements of type `Socket`: elements are compared with `==`, and `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`
+             def socketSet(s: Socket): Set[Socket] = Set(s)
+                                       ^^^^^^^^^^^
+[ Error  ] NoEqHierarchy.scala:55:43: Cannot use a `Set` with elements of type `Socket`: elements are compared with `==`, and `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`
+             def socketSet(s: Socket): Set[Socket] = Set(s)
+                                                     ^^^^^^
+[ Error  ] NoEqHierarchy.scala:60:62: Cannot compare values of type `Connection` with `==`: the field `s` of `Connection` is of type `Socket`, and `Socket` extends `Stream`, and `Stream` extends `Handle`, and the class `Handle` is annotated `@noeq`
+             def connections(c1: Connection, c2: Connection): Boolean = c1 == c2
+                                                                        ^^^^^^^^

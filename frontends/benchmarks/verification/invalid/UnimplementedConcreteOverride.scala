@@ -1,9 +1,10 @@
+import stainless.annotation.noeq
 import stainless.lang._
 
 // Example of issue #1956: a concrete class "implements" the method with `???`,
 // so `testMe` crashes with a NotImplementedError at run time.
 object UnimplementedConcreteOverride {
-  abstract class Shape {
+  @noeq abstract class Shape {
     def area(k: BigInt): BigInt = {
       require(k >= 0)
       (??? : BigInt)

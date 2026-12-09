@@ -22,9 +22,12 @@
 [ Error  ] NoEqClass.scala:22:39: Cannot use a `Set` with elements of type `Handle`: elements are compared with `==`, and the class `Handle` is annotated `@noeq`
              def inSet(h: Handle): Set[Handle] = Set(h)
                                                  ^^^^^^
-[ Error  ] NoEqClass.scala:29:47: Cannot compare values of type `Shape` with `==`: a value of type `Shape` may be of type `Opaque`, and the class `Opaque` is annotated `@noeq`
+[ Error  ] NoEqClass.scala:29:47: Cannot compare values of type `Shape` with `==`: the class `Shape` is annotated `@noeq`
              def shapes(s1: Shape, s2: Shape): Boolean = s1 == s2
                                                          ^^^^^^^^
-[ Error  ] NoEqClass.scala:33:58: Cannot compare values of type `Box[BigInt]` with `==`: the class `Box` is annotated `@noeq`
+[ Error  ] NoEqClass.scala:31:50: Cannot compare values of type `Circle` with `==`: `Circle` extends `Shape`, and the class `Shape` is annotated `@noeq`
+             def circles(c1: Circle, c2: Circle): Boolean = c1 == c2
+                                                            ^^^^^^^^
+[ Error  ] NoEqClass.scala:35:58: Cannot compare values of type `Box[BigInt]` with `==`: the class `Box` is annotated `@noeq`
              def boxes(b1: Box[BigInt], b2: Box[BigInt]): Boolean = b1 == b2
                                                                     ^^^^^^^^
