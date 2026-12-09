@@ -12,7 +12,7 @@ oracle's answers on values respect equivalence (`RespectsValues`). So a value ke
 without the binding of a variable that isn't free in the type (`hasType_of_bind`,
 `hasType_of_append`), and the rules for `let` and application give the type of the result in the
 environment of the expression, when the type doesn't refer to the variables that they bind:
-`reduces_let_weak`, `hasType_app_weak`, `reduces_app_weak`.
+`reduces_let_weak`, `reduces_app_weak`.
 
 The free variables of a type are those that matching it with itself pairs (`NotFree`).
 -/
@@ -101,18 +101,7 @@ theorem reduces_let_weak (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x :
   obtain ⟨a, r, hr, hB⟩ := reduces_let hO hv hb
   exact ⟨r, hr, hasType_of_bind hV hx hB⟩
 
-/-- Pi elimination with partial function types, when the result type doesn't refer to the
-parameters. -/
-theorem hasType_app_weak (hO : O.Sound) (hV : RespectsValues O) {env : Env} {callee : Expr}
-    {args : List Expr} {f r : Value} {vs : List Value} {ps : List Param} {to : Ty}
-    (hx : ∀ x ∈ param_ids ps, NotFree x to)
-    (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
-    (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps)
-    (hr : Evals O P env (.Application callee args) r) : HasType O P env r to := by
-  obtain ⟨bs, hbs, ht⟩ := hasType_app hO hf hpi hargs hvs hr
-  exact hasType_of_append hV hbs hx ht
-
-/-- Pi elimination with total function types, when the result type doesn't refer to the
+/-- Pi elimination, when the result type doesn't refer to the
 parameters: SystemFR's rule for non-dependent function types. -/
 theorem reduces_app_weak (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {env : Env}
     {callee : Expr} {args : List Expr} {f : Value} {vs : List Value} {ps : List Param} {to : Ty}
