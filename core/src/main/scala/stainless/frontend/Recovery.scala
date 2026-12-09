@@ -34,6 +34,11 @@ class Recovery(symbols: xt.Symbols)(using val context: inox.Context) {
 
   private val strategy: RecoveryStrategy = RecoverExternTypes
 
+  /** Whether the frontend kept the body of this `@extern` or `@ignore` function of the user for GenC to compile it. */
+  private def isCompiledByGenC(fd: xt.FunDef): Boolean =
+    runsGenC && (fd.flags.contains(xt.Extern) || fd.flags.contains(xt.Ignore)) &&
+    xt.exprOps.BodyWithSpecs(fd.fullBody).hasBody && !isLibrary(fd.id, fd.flags)
+
   def recover(missings: Map[Identifier, Set[Identifier]]): RecoveryResult = {
     val definitions = (
       symbols.functions.values ++
@@ -42,6 +47,10 @@ class Recovery(symbols: xt.Symbols)(using val context: inox.Context) {
     ).toSeq
 
     val recovered = definitions map {
+      // GenC compiles the body of this function, which is thus not dropped: its dependencies have to be supported
+      case fd: xt.FunDef if (missings contains fd.id) && isCompiledByGenC(fd) =>
+        Left((fd, missings(fd.id)))
+
       case d if missings contains d.id =>
         reporter.debug(
           s"\nFound definition with missing dependencies: " +

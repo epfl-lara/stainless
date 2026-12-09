@@ -70,10 +70,15 @@ class CodeExtraction(inoxCtx: inox.Context,
 
   private def isIgnoredDefinition(sym: Symbol): Boolean = annotationsOf(sym).contains(xt.Ignore)
 
-  /** Extracts an `@ignore` function for GenC, unless its signature is not supported, in which case it stays ignored. */
-  private def extractIgnoredFunction(extract: => xt.FunDef): Option[xt.FunDef] =
+  /** Whether the definition is from the library: GenC compiles what Stainless supports of the `@extern` and `@ignore`
+    * definitions of the library, while those of the user have to be supported. */
+  private def isLibrary(sym: Symbol): Boolean = frontend.isLibrary(getIdentifier(sym), annotationsOf(sym))
+
+  /** Extracts an `@ignore` definition for GenC, which compiles it: it has to be supported, unless it is from the
+    * library, in which case it stays ignored. */
+  private def extractIgnored[T](sym: Symbol)(extract: => T): Option[T] =
     try Some(extract)
-    catch { case _: frontend.UnsupportedCodeException => None }
+    catch { case _: frontend.UnsupportedCodeException if isLibrary(sym) => None }
 
   def outOfSubsetError(pos: inox.utils.Position, msg: String): Nothing =
     throw frontend.UnsupportedCodeException(pos, msg)
@@ -296,7 +301,7 @@ class CodeExtraction(inoxCtx: inox.Context,
 
       // GenC compiles the @ignore functions
       case dd @ ExFunctionDef(fsym, tparams, vparams, _, rhs) if forGenC && isIgnoredDefinition(fsym) && !(fsym `is` Exported) =>
-        for (fd0 <- extractIgnoredFunction(extractFunction(fsym, dd, tparams, vparams, rhs))) {
+        for (fd0 <- extractIgnored(fsym)(extractFunction(fsym, dd, tparams, vparams, rhs))) {
           val fd = fd0.copy(flags = fd0.flags ++ extraFlags(fsym.name.toTermName))
           functions :+= fd.id
           allFunctions :+= fd
@@ -782,7 +787,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       // GenC compiles the @ignore methods
       case dd @ ExFunctionDef(fsym, tparams, vparams, _, rhs)
         if forGenC && isIgnoredDefinition(fsym) && !(fsym `is` Exported) && !isCopyMethod(fsym) && !isDefaultGetter(fsym) =>
-          methods ++= extractIgnoredFunction(extractFunction(fsym, dd, tparams, vparams, rhs)(using tpCtx))
+          methods ++= extractIgnored(fsym)(extractFunction(fsym, dd, tparams, vparams, rhs)(using tpCtx))
 
       case t if isIgnoredDefinition(t.symbol) && !(t.symbol `is` CaseAccessor) =>
         // ignore
@@ -998,9 +1003,9 @@ class CodeExtraction(inoxCtx: inox.Context,
       case ExNonCtorMutableFieldDef(_, _, rhs) if rhs != tpd.EmptyTree =>
         outOfSubsetError(vd, "Mutable fields in traits or abstract classes cannot have default values")
 
-      // GenC compiles the @ignore fields whose initialiser is supported, which verification removes
+      // GenC compiles the @ignore fields, which verification removes
       case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree && annotationsOf(vdSym).contains(xt.Ignore) &&
-          !(forGenC && (try { extractTree(vd.rhs); true } catch { case _: frontend.UnsupportedCodeException => false })) =>
+          !(forGenC && extractIgnored(vdSym)(extractTree(vd.rhs)).isDefined) =>
         Seq.empty // ignore such field. This helps build wrappers
 
       case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
@@ -1147,6 +1152,13 @@ class CodeExtraction(inoxCtx: inox.Context,
     val id = getIdentifier(sym)
     val isAbstract = rhs == tpd.EmptyTree
     val flags = commonFunctionFlags(sym, isAbstract)
+    // GenC compiles the @extern and @ignore functions, unless they are implemented in C with @cCode.function or
+    // dropped with @cCode.drop: their bodies are then ignored, and can use any feature of Scala.
+    val isManual = flags.exists(flag => flag.name == "cCode.function" || flag.name == "cCode.drop")
+    val isCompiledByGenC = forGenC && !isManual && ((flags contains xt.Extern) || (flags contains xt.Ignore))
+    // The body of a function that GenC compiles is extracted as any other body: it has to be supported. In the
+    // library, the unsupported bodies are dropped instead, as those of @extern functions are without GenC.
+    val isStrict = isCompiledByGenC && !frontend.isLibrary(getIdentifier(sym), flags)
 
     assert(filteredVParams.length == newParams.length)
     val paramsMap = (filteredVParams zip newParams).map { case (param, vd) =>
@@ -1156,8 +1168,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fctx = nctx
       .withNewVars(paramsMap)
       .copy(tparams = dctx.tparams ++ (tparams.map(_.symbol) zip ntparams))
-      // The unsupported parts of an @ignore function, which is only extracted for GenC, are dropped as in @extern ones
-      .copy(isExtern = dctx.isExtern || (flags contains xt.Extern) || (forGenC && (flags contains xt.Ignore)))
+      .copy(isExtern = dctx.isExtern || (((flags contains xt.Extern) || (forGenC && (flags contains xt.Ignore))) && !isStrict))
 
     lazy val retType = extractType(tree.tpt)(using nctx)
     val (finalBody, returnType) = if (isAbstract) {
@@ -1220,13 +1231,9 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fullBody = if (fctx.isExtern) {
       val specced = xt.exprOps.BodyWithSpecs(finalBody)
       specced.bodyOpt foreach { KeywordChecker.traverse }
-      // GenC compiles the body of an @extern or @ignore function, when it is entirely supported. Verification erases it.
-      // The body of a function that is implemented in C with @cCode.function, or dropped with @cCode.drop, is never
-      // compiled: it is ignored, as it may use any feature of Scala.
-      val isManual = flags.exists(flag => flag.name == "cCode.function" || flag.name == "cCode.drop")
-      val isCompiled = forGenC && !isManual &&
-        specced.bodyOpt.exists(body => !xt.exprOps.exists { case xt.NoTree(_) => true; case _ => false }(body))
-      if (isCompiled) finalBody
+      // GenC compiles the body of a function of the library when it is entirely supported
+      val isSupported = specced.bodyOpt.exists(body => !xt.exprOps.exists { case xt.NoTree(_) => true; case _ => false }(body))
+      if (isCompiledByGenC && isSupported) finalBody
       else specced.withBody(xt.NoTree(returnType)).reconstructed.setPos(rhs.sourcePos)
     } else {
       finalBody
