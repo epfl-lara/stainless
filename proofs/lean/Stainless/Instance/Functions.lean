@@ -252,9 +252,10 @@ theorem sim_ext_equal (hO : O.Sound) (hR : RespectsInstances O) {a b : Value} {q
       cases eq <;> simp only [Oracle.rhsWith]
       · exact Imp.refl _ _
       · refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-          refine Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.none, (by
-            rw [erase_param_types, erase_param_types]; exact prs_erase hps _),
-            VRT.none _ _⟩)) (Imp.or ?_ ?_)
+          refine Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.all, (by
+            simp only [env_types]
+            rw [resolve_param_types hO, resolve_param_types hO, prs_resolve hO hps]
+            exact trs_refl (ter_refl []) _ fun _ => trivial), VRT.nil _⟩)) (Imp.or ?_ ?_)
         all_goals first
           | (refine Imp.dec ?_ ?_
              · rintro - h fuel x'

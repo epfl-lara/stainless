@@ -3368,23 +3368,53 @@ object Semantics {
           }
       })
 
-    def resolve(tenv: List[TypeBinding], t: Type): Type =
-      ((t) match {
-        case TypeParameter(x) => ((lookup_type(tenv, x)) match {
-            case Some(TypeBinding(_, u, uenv)) => resolve(uenv, u)
-            case None() => t
-          })
-        case TupleType(ts) => TupleType(resolve_all(tenv, ts))
-        case SetType(u) => SetType(resolve(tenv, u))
-        case BagType(u) => BagType(resolve(tenv, u))
-        case MapType(u, w) => MapType(resolve(tenv, u), resolve(tenv, w))
-        case FunctionType(ts, u) => FunctionType(resolve_all(tenv, ts), resolve(tenv, u))
-        case ADTType(s, ts) => ADTType(s, resolve_all(tenv, ts))
-        case RefinementType(x, u, prop) => RefinementType(x, resolve(tenv, u), prop)
-        case PiType(ps, u) => PiType(resolve_params(tenv, ps), resolve(tenv, u))
-        case SigmaType(ps, u) => SigmaType(resolve_params(tenv, ps), resolve(tenv, u))
-        case _ => t
-      })
+    def resolve(tenv: List[TypeBinding], t: Type): Type = t match {
+      case IntegerType() =>
+        t
+      case BooleanType() =>
+        t
+      case UnitType() =>
+        t
+      case CharType() =>
+        t
+      case RealType() =>
+        t
+      case StringType() =>
+        t
+      case BVType(_, _) =>
+        t
+      case FPType(_, _) =>
+        t
+      case RoundingModeType() =>
+        t
+      case TypeParameter(x) =>
+        ((lookup_type(tenv, x)) match {
+          case Some(TypeBinding(_, u, uenv)) => resolve(uenv, u)
+          case None() => t
+        })
+      case TupleType(ts) =>
+        TupleType(resolve_all(tenv, ts))
+      case SetType(u) =>
+        SetType(resolve(tenv, u))
+      case BagType(u) =>
+        BagType(resolve(tenv, u))
+      case MapType(u, w) =>
+        MapType(resolve(tenv, u), resolve(tenv, w))
+      case FunctionType(ts, u) =>
+        FunctionType(resolve_all(tenv, ts), resolve(tenv, u))
+      case ADTType(s, ts) =>
+        ADTType(s, resolve_all(tenv, ts))
+      case RefinementType(x, u, prop) =>
+        RefinementType(x, resolve(tenv, u), prop)
+      case PropType() =>
+        t
+      case PiType(ps, u) =>
+        PiType(resolve_params(tenv, ps), resolve(tenv, u))
+      case SigmaType(ps, u) =>
+        SigmaType(resolve_params(tenv, ps), resolve(tenv, u))
+      case ArrayType(base) =>
+        ArrayType(resolve(tenv, base))
+    }
 
     def resolve_params(tenv: List[TypeBinding], ps: List[Param]): List[Param] =
       ((ps) match {

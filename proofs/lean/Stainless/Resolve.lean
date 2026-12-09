@@ -45,7 +45,7 @@ theorem resolve_sigma (tenv : List TypeBinding) (ps : List Param) (u : Ty) :
     O.resolve tenv (.SigmaType ps u) =
       .SigmaType (O.resolve_params tenv ps) (O.resolve tenv u) := by rw [hO.resolve]
 theorem resolve_array (tenv : List TypeBinding) (u : Ty) :
-    O.resolve tenv (.ArrayType u) = .ArrayType u := by rw [hO.resolve]
+    O.resolve tenv (.ArrayType u) = .ArrayType (O.resolve tenv u) := by rw [hO.resolve]
 theorem resolve_nil (tenv : List TypeBinding) : O.resolve_all tenv [] = [] := by
   rw [hO.resolve_all]
 theorem resolve_cons (tenv : List TypeBinding) (t : Ty) (ts : List Ty) :

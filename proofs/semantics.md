@@ -478,6 +478,7 @@ of fewer than `2^31` values of `base`.
     (_ false)))
 
 (case erase (ArrayType base) (ArrayType (erase base)))
+(case resolve (ArrayType base) (ArrayType (resolve tenv base)))
 ```
 
 ## Other expressions

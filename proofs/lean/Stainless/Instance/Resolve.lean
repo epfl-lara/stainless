@@ -52,7 +52,8 @@ theorem tr_resolve : ∀ {S : Scope} {tys₁ tys₂ : List TypeBinding} {t u : T
     rw [resolve_pi hO, resolve_pi hO, erase, erase, prs_resolve h1, tr_resolve h2]
   | _, _, _, _, _, .sigmaType_ h1 h2 => by
     rw [resolve_sigma hO, resolve_sigma hO, erase, erase, prs_resolve h1, tr_resolve h2]
-  | _, _, _, _, _, .arrayType_ _ => by rw [resolve_array hO, resolve_array hO]
+  | _, _, _, _, _, .arrayType_ h => by
+    rw [resolve_array hO, resolve_array hO, erase, erase, tr_resolve h]
 theorem trs_resolve : ∀ {S : Scope} {tys₁ tys₂ : List TypeBinding} {ts us : List Ty},
     TRs S tys₁ ts tys₂ us → erase_all (O.resolve_all tys₁ ts) = erase_all (O.resolve_all tys₂ us)
   | _, _, _, _, _, .nil => by rw [resolve_nil hO, resolve_nil hO]

@@ -238,7 +238,7 @@ theorem res_all : ∀ (s : Nat) (t : Ty), sizeOf t < s → ResOK O t := by
     case ArrayType a =>
       unfold pair_type at h; split at h <;> try (cases h; done)
       rename_i b
-      rw [resolve_array hO, resolve_array hO, erase, erase, erase_eq h]
+      rw [resolve_array hO, resolve_array hO, erase, erase, ih a (by omega) tenv rho b ps h]
     case MapType a a' =>
       unfold pair_type at h; split at h <;> try (cases h; done)
       rename_i b b'
