@@ -12,7 +12,9 @@ oracle's answers on values respect equivalence (`RespectsValues`). So a value ke
 without the binding of a variable that isn't free in the type (`hasType_of_bind`,
 `hasType_of_append`), and the rules for `let` and application give the type of the result in the
 environment of the expression, when the type doesn't refer to the variables that they bind:
-`reduces_let_weak`, `reduces_app_weak`.
+`reduces_let_weak`, `reduces_app_weak`. A type also has the values of the types that it matches
+up to the names of variables (`hasType_match`), which gives the rule of dependent application
+(`reduces_app_match`).
 
 The free variables of a type are those that matching it with itself pairs (`NotFree`).
 -/
@@ -111,6 +113,35 @@ theorem reduces_app_weak (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {
     Reduces O P env (.Application callee args) to := by
   obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
   exact ⟨r, hr, hasType_of_append hV hbs hx ht⟩
+
+/-! ## Renaming
+
+SystemFR substitutes the argument for the parameter in the result type of an application. The
+types of the semantics are read in an environment, so the substitution of a variable is a
+renaming: a type has the values of a type that it matches up to the names of variables, where
+the two environments give equivalent values to the variables that the match pairs (`GT`). An
+argument that isn't a variable is bound by a `let` first. -/
+
+/-- A value of a type has the types that match it, in the environments that give equivalent
+values to the variables that the match pairs. -/
+theorem hasType_match (hV : RespectsValues O) {tys : List TypeBinding}
+    {vars vars2 : List Binding} {v : Value} {T U : Ty} (h : GT vars vars2 T U)
+    (ht : HasType O P (.Env tys vars) v T) : HasType O P (.Env tys vars2) v U :=
+  det_respects hV ht (q' := .has_type P (.Env tys vars2) v U) ⟨rfl, rfl, eqv_refl v, h⟩
+
+/-- Pi elimination, SystemFR's rule for dependent function types: the result has the type that
+matches the result type, with the parameters read as the arguments. -/
+theorem reduces_app_match (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {tys : List TypeBinding} {vars : List Binding} {callee : Expr} {args : List Expr} {f : Value}
+    {vs : List Value} {ps : List Param} {to to' : Ty}
+    (hf : Evals O P (.Env tys vars) callee f)
+    (hpi : HasType O P (.Env tys vars) f (.PiType ps to))
+    (hargs : EvalsList O P (.Env tys vars) args vs)
+    (hvs : ParamsHaveTypes O P (.Env tys vars) vs ps)
+    (hto : ∀ bs, bind_all (param_ids ps) vs = .Ok bs → GT (append_env bs vars) vars to to') :
+    Reduces O P (.Env tys vars) (.Application callee args) to' := by
+  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
+  exact ⟨r, hr, hasType_match hV (hto bs hbs) ht⟩
 
 end
 
