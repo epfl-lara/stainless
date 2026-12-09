@@ -20,8 +20,8 @@ jobs:
   # VCs that the nightly run proved valid, unless the change could make the cache hide something
   # (see the vc-cache-mode action), so most of their VCs skip the solvers.
   #
-  # QOI, the other heavy project, is flaky for now: only the nightly run verifies it. To verify it
-  # again here, add a job with `args: --bolts-project qoi`.
+  # QOI, the other heavy project, is flaky for now: no run verifies it. To verify it again here,
+  # add a job with `args: --bolts qoi` (and add `qoi` to the nightly run, for the VC cache).
   bolts:
     name: ${{ matrix.name }}
     runs-on: [self-hosted, linux]
@@ -30,9 +30,9 @@ jobs:
       matrix:
         include:
           - name: bolts-fast
-            args: --fast-bolts
+            args: --bolts fast
           - name: bolts-heavy-ziplex
-            args: --bolts-project lexers/regex/ziplex
+            args: --bolts ziplex
     env:
       # Java options, read by the sbt launcher and the Stainless launcher scripts
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
