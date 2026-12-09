@@ -582,7 +582,27 @@ def append_types (ts : List Ty) (us : List Ty) : List Ty :=
 
 mutual
 def erase (t : Ty) : Ty :=
-  (match t with
+  match t with
+  | Ty.IntegerType =>
+    t
+  | Ty.BooleanType =>
+    t
+  | Ty.UnitType =>
+    t
+  | Ty.CharType =>
+    t
+  | Ty.RealType =>
+    t
+  | Ty.StringType =>
+    t
+  | (Ty.BVType _ _) =>
+    t
+  | (Ty.FPType _ _) =>
+    t
+  | Ty.RoundingModeType =>
+    t
+  | (Ty.TypeParameter _) =>
+    t
   | (Ty.TupleType ts) =>
     (Ty.TupleType (erase_all ts))
   | (Ty.SetType u) =>
@@ -597,12 +617,14 @@ def erase (t : Ty) : Ty :=
     (Ty.ADTType s (erase_all ts))
   | (Ty.RefinementType _ u _) =>
     (erase u)
+  | Ty.PropType =>
+    t
   | (Ty.PiType ps u) =>
     (Ty.FunctionType (erase_params ps) (erase u))
   | (Ty.SigmaType ps u) =>
     (Ty.TupleType (append_types (erase_params ps) (List.cons (erase u) List.nil)))
-  | _ =>
-    t)
+  | (Ty.ArrayType base) =>
+    (Ty.ArrayType (erase base))
 
 def erase_all (ts : List Ty) : List Ty :=
   (match ts with
@@ -3794,6 +3816,17 @@ def bind_pairs (ps : List Param) (qs : List Param) (rho : List IdPair) : List Id
     | (List.cons (Param.Param y _) qs2) =>
       (List.cons (IdPair.IdPair x y) (bind_pairs ps2 qs2 rho))))
 
+def bind_pairs_seq (ps : List Param) (qs : List Param) (rho : List IdPair) : List IdPair :=
+  (match ps with
+  | List.nil =>
+    rho
+  | (List.cons (Param.Param x _) ps2) =>
+    (match qs with
+    | List.nil =>
+      rho
+    | (List.cons (Param.Param y _) qs2) =>
+      (bind_pairs_seq ps2 qs2 (List.cons (IdPair.IdPair x y) rho))))
+
 def pair_binder (b : Option Id) (c : Option Id) (rho : List IdPair) : List IdPair :=
   (match b with
   | (Option.some x) =>
@@ -4775,7 +4808,7 @@ def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   | (Ty.ADTType sort1 args1) =>
     (match u with
     | (Ty.ADTType sort2 args2) =>
-      (join_pairs (pairs_if (decide (sort1 = sort2))) (pair_types rho args1 args2))
+      (join_pairs (pairs_if (decide (sort1 = sort2))) (join_pairs (pairs_if (decide (args1 = args2))) (pair_types rho args1 args2)))
     | _ =>
       Option.none)
   | (Ty.RefinementType id1 base1 prop1) =>
@@ -4799,7 +4832,7 @@ def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   | (Ty.SigmaType params1 to1) =>
     (match u with
     | (Ty.SigmaType params2 to2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_type (bind_pairs params1 params2 rho) to1 to2))
+      (join_pairs (pair_params rho params1 params2) (pair_type (bind_pairs_seq params1 params2 rho) to1 to2))
     | _ =>
       Option.none)
   | (Ty.ArrayType base1) =>

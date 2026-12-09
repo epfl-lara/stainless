@@ -476,6 +476,8 @@ of fewer than `2^31` values of `base`.
   (match v
     ((ArrayV vs) (and (all-have-type P env vs base) (< (values-length vs) (pow2 31))))
     (_ false)))
+
+(case erase (ArrayType base) (ArrayType (erase base)))
 ```
 
 ## Other expressions
