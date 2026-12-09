@@ -75,16 +75,15 @@ static void printLArrays(int32_t n) {
     };
     array_int32 norm_0 = (array_int32) { .data = stainless_buffer_0, .length = stainless_length_0 };
     array_int32 norm_1 = norm_0;
-    array_int32 res = norm_1;
-    array_int32* a = &res;
-    println(isize_int32(a));
-    println(apply_int32(a, 1));
-    update_int32(a, 1, 3);
-    println(apply_int32(a, 0));
-    println(apply_int32(a, 1));
-    setLast(a, 4);
-    println(apply_int32(a, 1));
-    println(apply_int32(a, n - 1));
+    array_int32 a = norm_1;
+    println(isize_int32(&a));
+    println(apply_int32(&a, 1));
+    update_int32(&a, 1, 3);
+    println(apply_int32(&a, 0));
+    println(apply_int32(&a, 1));
+    setLast(&a, 4);
+    println(apply_int32(&a, 1));
+    println(apply_int32(&a, n - 1));
 }
 
 

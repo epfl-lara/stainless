@@ -4,7 +4,6 @@ package stainless.collection
 
 
 import scala.reflect.ClassTag
-import scala.annotation.publicInBinary
 import stainless.lang.{ghost => ghostExpr, *}
 import stainless.annotation.*
 import stainless.collection.{List, Cons, Nil}
@@ -21,11 +20,12 @@ object LArray {
 
   /** Creates the array along with its list, which is all that verification sees (the array is `@ignore`d).
     *
-    * It is `inline` (for Scala, not `@inline` for Stainless), so that the array is created in the caller: GenC does
-    * not support returning an array, but supports allocating it in the function that uses it. Stainless verifies it
-    * as any other function, and, where Scala inlines it, checks its precondition and assumes its postcondition.
+    * GenC inlines it (it is `@cCode.inline`), so that the array is created in the caller: GenC does not support
+    * returning an array, but supports allocating it in the function that uses it. For verification, it is a function
+    * as any other.
     */
-  inline def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
+  @cCode.inline
+  def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
     require(0 <= size)
     new LArray[T](Array.fill[T](size)(default), List.fill(BigInt(size))(default))
   }.ensuring(res =>
@@ -59,11 +59,11 @@ object LArray {
   * The methods that use the array are trusted (`@extern`): their postconditions, which relate the array to the list,
   * are axioms. The lemmas of `LArrayUtils` prove the list part of these axioms on arrays. GenC compiles the bodies of
   * those on `Int` indices. The constructor is private, so that the array and the list are
-  * only created together, by the companion object; it is `@publicInBinary` for the `inline` `apply` of the companion.
+  * only created together, by the companion object.
   */
 @mutable
 @library
-case class LArray[T] @publicInBinary private (@ignore private var data: Array[T], @ghost private var _toList: List[T]) {
+case class LArray[T] private (@ignore private var data: Array[T], @ghost private var _toList: List[T]) {
   require(_toList.size <= BigInt(Int.MaxValue))
 
   /** The abstraction of this array: its elements, in order. */
