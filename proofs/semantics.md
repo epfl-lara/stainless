@@ -139,9 +139,11 @@ functions: the model has an interpretation named by the `choose`'s `res`, at
 the types `tps` that the value depends on, and the `choose` applies it to its
 `args`, the variables that the value depends on. Its body is evaluated with
 its parameters bound to their values, as the body of an uninterpreted function
-is, with a step of fuel. The value must have the `choose`'s type and satisfy
-its predicate, which the model is chosen to ensure wherever a value does;
-otherwise the run gets stuck.
+is, with a step of fuel. The value must satisfy the `choose`'s predicate,
+which the model is chosen to ensure wherever a value does; otherwise the run
+gets stuck. That the value has the `choose`'s type is not checked by the
+evaluation, which asks no question of types: it is assumed of the model, as
+the types of the results of its uninterpreted functions are.
 
 The type and value arguments of a `choose` are those of the uninterpreted
 function that `InoxEncoder` makes of it: those of its function when it is a
@@ -161,7 +163,7 @@ refers to.
                 (let! ((bs (bind-all params vs))
                        (v (eval P (- fuel 1) (Env (Nil) bs) body))
                        (b (eval-bool P fuel (env-bind env res v) pred)))
-                  (if (and b (has-type P env v tpe)) (Ok v) (Stuck)))))))))))
+                  (if b (Ok v) (Stuck)))))))))))
 ```
 
 ## Pattern matching
@@ -193,7 +195,7 @@ with `out` itself when none applies.
   (let! ((o (eval P fuel env out))
          (v (eval P fuel env in))
          (r (eval-cases P fuel env v cases (Ok o)))
-         (same (value-eq P o r)))
+         (same (value-eq P fuel o r)))
     (Ok (BoolV same))))
 
 (define (eval-cases (P Program) (fuel Int) (env Env) (v Value) (cases (List MatchCase)) (none (Result Value))) (Result Value)
@@ -242,7 +244,7 @@ with `out` itself when none applies.
         (_ (Stuck))))
     ((LiteralPattern b lit)
       (let! ((l (eval P fuel env lit))
-             (same (value-eq P v l)))
+             (same (value-eq P fuel v l)))
         (if same (Ok (Some (bind-binder b v (Nil)))) (Ok (None)))))
     ((AlternativePattern b subs)
       (let! ((any (match-any P fuel env v subs)))
@@ -384,8 +386,7 @@ An array is a value that holds its elements, indexed from `0` by `Int`s. At
 this layer, arrays are values: updating one gives a new array. Reading or
 updating out of bounds gets stuck, as does a negative size. Two arrays are
 equal when their elements are, and a value of `(ArrayType base)` is an array
-of fewer than `2^31` values of `base`. With some fuel (`typed-at`), it is
-when its elements are with that fuel.
+of fewer than `2^31` values of `base`.
 
 ```inox-sem
 (case eval (FiniteArray elems)
@@ -468,18 +469,13 @@ when its elements are with that fuel.
 
 (case value-eq (ArrayV xs)
   (match b
-    ((ArrayV ys) (values-eq P xs ys))
+    ((ArrayV ys) (values-eq P fuel xs ys))
     (_ (Ok false))))
 
 (case has-type (ArrayType base)
   (match v
     ((ArrayV vs) (and (all-have-type P env vs base) (< (values-length vs) (pow2 31))))
     (_ false)))
-
-(case typed-at (ArrayType base)
-  (match v
-    ((ArrayV vs) (and-then (all-typed-at P fuel env vs base) (Ok (< (values-length vs) (pow2 31)))))
-    (_ (Ok false))))
 ```
 
 ## Other expressions
