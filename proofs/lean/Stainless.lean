@@ -11,3 +11,4 @@ import Stainless.Typing.Tuples
 import Stainless.Typing.Base
 import Stainless.Typing.ADTs
 import Stainless.Typing.Match
+import Stainless.Typing.Judgment
