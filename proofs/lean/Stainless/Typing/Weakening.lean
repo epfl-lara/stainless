@@ -110,24 +110,24 @@ theorem reduces_let_weak (hO : O.Sound) (hR : O.Respects) {env : Env} {x : Id}
 
 /-- Pi elimination with partial function types, when the result type doesn't refer to the
 parameters. -/
-theorem hasType_app_weak (hO : O.Sound) (hR : O.Respects) {env : Env} {callee : Expr}
+theorem hasType_app_weak (hO : O.Sound) (hW : Founded O) (hR : O.Respects) {env : Env} {callee : Expr}
     {args : List Expr} {f r : Value} {vs : List Value} {ps : List Param} {to : Ty}
     (hx : ∀ x ∈ param_ids ps, NotFree x to)
     (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps)
     (hr : Evals O P env (.Application callee args) r) : HasType O P env r to := by
-  obtain ⟨bs, hbs, ht⟩ := hasType_app hO hf hpi hargs hvs hr
+  obtain ⟨bs, hbs, ht⟩ := hasType_app hO hW hf hpi hargs hvs hr
   exact (hasType_append hR hbs hx).mp ht
 
 /-- Pi elimination with total function types, when the result type doesn't refer to the
 parameters: SystemFR's rule for non-dependent function types. -/
-theorem reduces_app_weak (hO : O.Sound) (hR : O.Respects) (hT : Total P) {env : Env}
+theorem reduces_app_weak (hO : O.Sound) (hW : Founded O) (hR : O.Respects) (hT : Total P) {env : Env}
     {callee : Expr} {args : List Expr} {f : Value} {vs : List Value} {ps : List Param} {to : Ty}
     (hx : ∀ x ∈ param_ids ps, NotFree x to)
     (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps) :
     Reduces O P env (.Application callee args) to := by
-  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
+  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hW hT hf hpi hargs hvs
   exact ⟨r, hr, (hasType_append hR hbs hx).mp ht⟩
 
 end

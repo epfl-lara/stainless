@@ -262,9 +262,11 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
   val fuel = BigInt(40)
 
   object Sem extends S.Evaluator {
-    def bool_forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] =
-      throw Unsupported()
     def prop_holds(P: S.Program, env: S.Env, t: S.Expr): Boolean = throw Unsupported()
+    def prop_fails(P: S.Program, env: S.Env, t: S.Expr): Boolean = throw Unsupported()
+    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = throw Unsupported()
+    // evaluation asks no question of types
+    def has_type(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     def ext_equal(P: S.Program, a: S.Value, b: S.Value): Boolean = throw Unsupported()
     // whether a predicate holds, with the fuel of the evaluation
     private def truth(r: S.Result[S.Value]): Boolean = r match {
@@ -279,12 +281,6 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    // the equality of a sort, with the fuel of the evaluation
-    def adt_equal(P: S.Program, f: inox.Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
-      call(P, EncoderSemanticsSuite.this.fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
-        case S.Ok(S.BoolV(same)) => S.Ok(same)
-        case _ => S.Stuck()
-      }
   }
 
   /** Values equal up to closures, whose bodies the encoder changes, and arrays, which the encoder
@@ -359,7 +355,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
         // up to the semantics' equality, under which maps are equal whatever the entries that give
         // the default, and up to closures, which `same` takes as equal
         case scala.Some(w) => scala.Some(same(w, sem) || ((w, sem) match {
-          case (S.Ok(a), S.Ok(b)) => Sem.value_eq(P, a, b) == S.Ok(true)
+          case (S.Ok(a), S.Ok(b)) => Sem.value_eq(P, fuel, a, b) == S.Ok(true)
           case _ => false
         }))
         case scala.None => scala.None
