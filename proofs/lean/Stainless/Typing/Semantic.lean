@@ -1,24 +1,33 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Typing.Mono
+import Stainless.Founded
 
 /-!
 # Semantic typing over Stainless's semantics
 
-What it means for a value, and for an expression, to have one of Stainless's types, relative to
-a sound oracle (`Oracle.Sound`), whose `has_type` gives the meaning of the types
-(`proofs/semantics.md`). As in SystemFR, an expression has a type when it evaluates, with some
-fuel, to a value of that type (`Reduces`), so typing includes termination, and a typing rule is
-a lemma that preserves this meaning.
+What it means for a value, and for an expression, to have one of Stainless's types
+(`proofs/semantics.md`). As in SystemFR, the values of a type are a set defined from the type:
+the values that the definition of typing determines to have it (`Oracle.Det`), in finitely many
+steps from the values of the types that it refers to. An expression has a type when it
+evaluates, with some fuel, to a value of that type (`Reduces`), so typing includes termination,
+and a typing rule is a lemma that preserves this meaning.
 
 - `HasType`, `Evals`, `Reduces`, `Holds` and `Subtype` are the semantic judgments in an
   environment; `Sat Γ env` says that `env` binds the variables of the context `Γ` to values of
   their types, and `SemTyped Γ e T` is the open judgment.
-- The meaning of refinement and Pi types, as propositions (`hasType_refinement`, `hasType_pi`).
-  The oracle's equations hold of the well-founded questions, those whose definitions determine
-  their answers, and these theorems assume that every question is (`Founded`).
+- The meaning of refinement and Pi types, as propositions (`hasType_refinement`, `hasType_pi`),
+  and that of the parameters of a Pi or Sigma type (`paramsHaveTypes_cons`).
+- A sound oracle answers that a value of a type has it (`HasType.answer`), and it is no
+  hypothesis of the meaning of types: no theorem here assumes that a question is well-founded.
 - The first rules: variables, `let`, `if`, `assume`, subsumption, refinements, and the
   introduction and elimination of Pi types (`hasType_lambda`, `reduces_lambda`, `hasType_app`,
   `reduces_app`).
+
+A value is determined not to have a type as well (`O.Det _ false`), and a type that refers to
+itself through a quantifier may leave a value undetermined. A function of a Pi type returns a
+value of the result type on all arguments that aren't determined not to have the parameter types
+(`ParamsMayHaveTypes`): those of the parameter types, where the parameter types determine all
+values (`ParamsMayHaveTypes.of_wf`).
 
 A program's function types are partial or total (Inox's `function-types`). Under both, a closure
 has a Pi type when every call that returns returns a value of the result type (`PiPartial`).
@@ -35,14 +44,23 @@ section
 variable (O : Oracle) (P : Program)
 
 /-- The value `v` has type `T` in the environment `env`. -/
-def HasType (env : Env) (v : Value) (T : Ty) : Prop := O.has_type P env v T = true
+def HasType (env : Env) (v : Value) (T : Ty) : Prop := O.Det (.has_type P env v T) true
 
 /-- The values `vs` have the types of the parameters `ps`, each bound for the next ones. -/
 def ParamsHaveTypes (env : Env) (vs : List Value) (ps : List Param) : Prop :=
-  O.params_have_types P env vs ps = true
+  O.Det (.params_have_types P env vs ps) true
+
+/-- The values `vs` aren't determined not to have the types of the parameters `ps`. -/
+def ParamsMayHaveTypes (env : Env) (vs : List Value) (ps : List Param) : Prop :=
+  ¬ O.Det (.params_have_types P env vs ps) false
 
 /-- The values `vs` have the types `ts`. -/
-def HaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop := O.have_types P env vs ts = true
+def HaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
+  O.Det (.have_types P env vs ts) true
+
+/-- The values `vs` aren't determined not to have the types `ts`. -/
+def MayHaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
+  ¬ O.Det (.have_types P env vs ts) false
 
 /-- `e` evaluates to `v` with some fuel. -/
 def Evals (env : Env) (e : Expr) (v : Value) : Prop := ∃ fuel, eval O P fuel env e = .Ok v
@@ -55,9 +73,15 @@ def EvalsList (env : Env) (es : List Expr) (vs : List Value) : Prop :=
 def Reduces (env : Env) (e : Expr) (T : Ty) : Prop :=
   ∃ v, Evals O P env e v ∧ HasType O P env v T
 
+/-- The value `v` is `true`, or a proposition that holds. -/
+def ValueHolds : Value → Prop
+  | .BoolV b => b = true
+  | .PropV t env => O.Det (.prop_holds P env t) true
+  | _ => False
+
 /-- The predicate `p` holds: it evaluates to `true`, or to a proposition that holds (Inox's
 `holds`). -/
-def Holds (env : Env) (p : Expr) : Prop := ∃ v, Evals O P env p v ∧ value_holds O P v = true
+def Holds (env : Env) (p : Expr) : Prop := ∃ v, Evals O P env p v ∧ ValueHolds O P v
 
 /-- Every value of `T` is a value of `U`, in `env`. -/
 def Subtype (env : Env) (T U : Ty) : Prop := ∀ v, HasType O P env v T → HasType O P env v U
@@ -77,17 +101,17 @@ def SemTyped (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
 def Total : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
-/-- Whenever the closure `f` returns on values of the parameter types, it returns a value of the
-result type, both at the erased types and at the dependent ones. -/
+/-- Whenever the closure `f` returns on values that may have the parameter types, it returns a
+value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O P fuel f vs = .Ok r →
-    (HaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
-    (ParamsHaveTypes O P env vs ps →
+    (MayHaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
+    (ParamsMayHaveTypes O P env vs ps →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
 
-/-- The closure `f` returns on all values of the parameter types. -/
+/-- The closure `f` returns on all values that may have the parameter types. -/
 def PiTerminates (env : Env) (f : Value) (ps : List Param) : Prop :=
-  ∀ vs, ParamsHaveTypes O P env vs ps → ∃ fuel r, apply O P fuel f vs = .Ok r
+  ∀ vs, ParamsMayHaveTypes O P env vs ps → ∃ fuel r, apply O P fuel f vs = .Ok r
 
 end
 
@@ -130,74 +154,249 @@ theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool} :
 
 /-! ## The meaning of types, as propositions -/
 
-/-- The questions of types and truth are well-founded: their definitions determine their
-answers. The oracle's equations hold of such questions only, and the theorems below assume it
-of all of them. -/
-def Founded (O : Oracle) : Prop := ∀ q, O.WF q
+/-- The answers that agree with determination, `true` on the undetermined typings of lists of
+values and `false` on the other undetermined questions. -/
+def listTyping : Question → Bool
+  | .have_types .. => true
+  | .params_have_types .. => true
+  | _ => false
 
+noncomputable def upper (O : Oracle) : Question → Bool := O.fill listTyping
 
-theorem hasType_refinement (hO : O.Sound) (hW : Founded O) {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr} :
+theorem upper_have_types {env : Env} {vs : List Value} {ts : List Ty} :
+    upper O (.have_types P env vs ts) = true ↔ MayHaveTypes O P env vs ts :=
+  Oracle.fill_true_of rfl
+
+theorem upper_params {env : Env} {vs : List Value} {ps : List Param} :
+    upper O (.params_have_types P env vs ps) = true ↔ ParamsMayHaveTypes O P env vs ps :=
+  Oracle.fill_true_of rfl
+
+theorem upper_ne {r : Question} (h : O.fill listTyping r = false) : ¬ upper O r = true := by
+  rw [upper, h]; simp
+
+theorem upper_has_type {env : Env} {v : Value} {T : Ty} :
+    upper O (.has_type P env v T) = true ↔ HasType O P env v T :=
+  Oracle.fill_true rfl
+
+theorem HasType.answer (hO : O.Sound) {env : Env} {v : Value} {T : Ty}
+    (h : HasType O P env v T) : O.has_type P env v T = true := hO.det h
+
+/-- Where the typing of `v` at `T` is well-founded, the answer of a sound oracle is its
+meaning. -/
+theorem hasType_of_answer (hO : O.Sound) {env : Env} {v : Value} {T : Ty}
+    (hw : O.WF (.has_type P env v T)) (h : O.has_type P env v T = true) : HasType O P env v T :=
+  hO.det_true hw h
+
+theorem ParamsHaveTypes.may {env : Env} {vs : List Value} {ps : List Param}
+    (h : ParamsHaveTypes O P env vs ps) : ParamsMayHaveTypes O P env vs ps :=
+  fun h' => Bool.noConfusion (Oracle.Det.functional _ _ _ h' h)
+
+theorem HaveTypes.may {env : Env} {vs : List Value} {ts : List Ty}
+    (h : HaveTypes O P env vs ts) : MayHaveTypes O P env vs ts :=
+  fun h' => Bool.noConfusion (Oracle.Det.functional _ _ _ h' h)
+
+/-- Where the parameter types determine the values, those that may have them have them. -/
+theorem ParamsMayHaveTypes.of_wf {env : Env} {vs : List Value} {ps : List Param}
+    (hw : O.WF (.params_have_types P env vs ps)) (h : ParamsMayHaveTypes O P env vs ps) :
+    ParamsHaveTypes O P env vs ps := by
+  obtain ⟨β, hβ⟩ := hw
+  cases β
+  · exact absurd hβ h
+  · exact hβ
+
+theorem MayHaveTypes.of_wf {env : Env} {vs : List Value} {ts : List Ty}
+    (hw : O.WF (.have_types P env vs ts)) (h : MayHaveTypes O P env vs ts) :
+    HaveTypes O P env vs ts := by
+  obtain ⟨β, hβ⟩ := hw
+  cases β
+  · exact absurd hβ h
+  · exact hβ
+
+theorem hasType_refinement {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr} :
     HasType O P env v (.RefinementType x u p) ↔
-      HasType O P env v u ∧ Holds O P (env_bind env x v) p := by
-  simp only [HasType, Holds, Evals]
-  rw [hO.has_type _ _ _ _ (hW _)]
-  dsimp only
-  simp only [hO.holds _ _ _ (hW _), Bool.and_eq_true, decide_eq_true_eq]
+      HasType O P env v u ∧ O.Det (.holds P (env_bind env x v) p) true := by
   constructor
-  · rintro ⟨h1, fuel, v', h2, h3⟩; exact ⟨h1, v', ⟨fuel, h2⟩, h3⟩
-  · rintro ⟨h1, v', ⟨fuel, h2⟩, h3⟩; exact ⟨h1, fuel, v', h2, h3⟩
+  · intro h
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fill_true] at this
+    exact this
+  · rintro ⟨h1, h2⟩
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ h1, hqa _ _ h2]; rfl
 
-theorem piPartial_iff (hO : O.Sound) (hW : Founded O) {env : Env} {f : Value} {ps : List Param} {to : Ty} :
-    O.pi_has_type P env f ps to = true ↔ PiPartial O P env f ps to := by
-  simp only [PiPartial, HasType, ParamsHaveTypes, HaveTypes, hO.pi_has_type _ _ _ _ _ (hW _)]
-  simp only [decide_eq_true_eq]
-  refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
-    forall_congr' fun bs => ?_
-  by_cases h1 : bind_all (param_ids ps) vs = .Ok bs <;>
-    by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h1, h2] <;>
-    cases O.have_types P env vs (erase_params ps) <;> cases O.params_have_types P env vs ps <;>
-    simp
+theorem valueHolds_of_with {v : Value} (h : value_holds_with O O.detAnswer P v = true) :
+    ValueHolds O P v := by
+  cases v <;> simp only [value_holds_with] at h <;> try (first | exact h | cases h; done)
+  · next t env =>
+    have he : ∃ β, O.Det (.prop_holds P env t) β := by
+      apply Classical.byContradiction
+      intro hn
+      unfold Oracle.detAnswer at h
+      rw [dite_eq_right_of_eq_false (eq_false hn)] at h; cases h
+    obtain ⟨β, hβ⟩ := he
+    rw [Oracle.detAnswer_eq hβ] at h
+    subst h; exact hβ
 
-theorem piTerminates_iff (hO : O.Sound) (hW : Founded O) {env : Env} {f : Value} {ps : List Param} :
-    O.pi_terminates P env f ps = true ↔ (Total P → PiTerminates O P env f ps) := by
-  rw [hO.pi_terminates _ _ _ _ (hW _)]
+theorem ValueHolds.with {v : Value} (h : ValueHolds O P v) {qa : Question → Bool}
+    (hqa : O.Consistent qa) : value_holds_with O qa P v = true := by
+  cases v <;> simp only [ValueHolds] at h <;> try cases h
+  · rfl
+  · exact hqa _ _ h
+
+/-- A predicate is determined to hold when it evaluates to `true`, or to a proposition that is
+determined to hold. -/
+theorem holds_iff {env : Env} {p : Expr} : O.Det (.holds P env p) true ↔ Holds O P env p := by
+  constructor
+  · intro h
+    have := h.rhs Oracle.consistent_detAnswer
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at this
+    obtain ⟨fuel, v, hv, hh⟩ := this
+    exact ⟨v, ⟨fuel, hv⟩, valueHolds_of_with hh⟩
+  · rintro ⟨v, ⟨fuel, hv⟩, hh⟩
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+    exact ⟨fuel, v, hv, hh.with hqa⟩
+
+theorem paramsHaveTypes_nil {env : Env} : ParamsHaveTypes O P env [] [] :=
+  Oracle.Det.leaf fun _ _ => rfl
+
+/-- Values have the types of parameters when each has its type, where the earlier parameters
+are bound to the earlier values. -/
+theorem paramsHaveTypes_cons {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty}
+    {ps : List Param} :
+    ParamsHaveTypes O P env (v :: rest) (.Param x t :: ps) ↔
+      HasType O P env v t ∧ ParamsHaveTypes O P (env_bind env x v) rest ps := by
+  constructor
+  · intro h
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fill_true] at this
+    exact this
+  · rintro ⟨h1, h2⟩
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ h1, hqa _ _ h2]; rfl
+
+theorem haveTypes_nil {env : Env} : HaveTypes O P env [] [] :=
+  Oracle.Det.leaf fun _ _ => rfl
+
+theorem haveTypes_cons {env : Env} {v : Value} {rest : List Value} {t : Ty} {ts : List Ty} :
+    HaveTypes O P env (v :: rest) (t :: ts) ↔
+      HasType O P env v t ∧ HaveTypes O P env rest ts := by
+  constructor
+  · intro h
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fill_true] at this
+    exact this
+  · rintro ⟨h1, h2⟩
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ h1, hqa _ _ h2]; rfl
+
+theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
+    O.Det (.pi_has_type P env f ps to) true ↔ PiPartial O P env f ps to := by
+  constructor
+  · intro h vs fuel r bs hbs hr
+    have := h.rhs (Oracle.consistent_fill _ : O.Consistent (upper O))
+    simp only [Oracle.rhsWith, decide_eq_true_eq] at this
+    have := this vs fuel r bs
+    simp only [hbs, hr, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
+      Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
+    refine ⟨fun hm => ?_, fun hm => ?_⟩
+    · rcases this.1 with h1 | h1
+      · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
+      · exact upper_has_type.mp h1
+    · rcases this.2 with h1 | h1
+      · exact absurd (upper_params.mpr hm) (upper_ne h1)
+      · exact upper_has_type.mp h1
+  · intro h
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith, decide_eq_true_eq]
+    intro vs fuel r bs
+    by_cases h1 : bind_all (param_ids ps) vs = .Ok bs <;>
+      by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h1, h2]
+    obtain ⟨ha, hb⟩ := h vs fuel r bs h1 h2
+    constructor
+    · by_cases hd : O.Det (.have_types P env vs (erase_params ps)) false
+      · exact Or.inl (hqa _ _ hd)
+      · exact Or.inr (hqa _ _ (ha hd))
+    · by_cases hd : O.Det (.params_have_types P env vs ps) false
+      · exact Or.inl (hqa _ _ hd)
+      · exact Or.inr (hqa _ _ (hb hd))
+
+theorem piTerminates_iff {env : Env} {f : Value} {ps : List Param} :
+    O.Det (.pi_terminates P env f ps) true ↔ (Total P → PiTerminates O P env f ps) := by
   cases P with
-  | Program _ _ _ _ _ ft =>
-    cases ft <;> simp only [Total, PiTerminates, ParamsHaveTypes] <;> simp
-    refine forall_congr' fun vs => ?_
-    cases O.params_have_types (.Program _ _ _ _ _ .TotalFunctions) env vs ps <;> simp
+  | Program fs cs ss is eq ft =>
+    cases ft
+    · simp only [Total]
+      constructor
+      · intro _ h; cases h
+      · intro _; exact Oracle.Det.leaf fun _ _ => rfl
+    · simp only [Total, forall_const]
+      constructor
+      · intro h vs hm
+        have := h.rhs (Oracle.consistent_fill _ : O.Consistent (upper O))
+        simp only [Oracle.rhsWith, decide_eq_true_eq] at this
+        have := this vs
+        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at this
+        rcases this with h1 | h1
+        · exact absurd (upper_params.mpr hm) (upper_ne h1)
+        · exact h1
+      · intro h
+        refine Oracle.Det.step fun qa hqa => ?_
+        simp only [Oracle.rhsWith, decide_eq_true_eq]
+        intro vs
+        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+        by_cases hd : O.Det
+            (.params_have_types (.Program fs cs ss is eq .TotalFunctions) env vs ps) false
+        · exact Or.inl (hqa _ _ hd)
+        · exact Or.inr (h vs hd)
 
 /-- A Pi type is a partial-correctness statement: whenever the closure returns, its result has
 the result type. When the program's function types are total, the closure also returns on all
 values of the parameter types. -/
-theorem hasType_pi (hO : O.Sound) (hW : Founded O) {env : Env} {f : Value} {ps : List Param} {to : Ty} :
+theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     HasType O P env f (.PiType ps to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
         erase_all (param_types params) = erase_params ps ∧
         PiPartial O P env f ps to ∧ (Total P → PiTerminates O P env f ps) := by
-  rw [← piPartial_iff hO hW, ← piTerminates_iff hO hW]
-  simp only [HasType]
-  rw [hO.has_type _ _ _ _ (hW _)]
-  dsimp only
-  cases f <;> simp [and_assoc]
+  rw [← piPartial_iff, ← piTerminates_iff]
+  constructor
+  · intro h
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp only [Oracle.rhsWith] at this
+    cases f <;> try cases this
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fill_true] at this
+    exact ⟨_, _, _, rfl, this.1.1, this.1.2, this.2⟩
+  · rintro ⟨params, body, cenv, rfl, he, h1, h2⟩
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ h1, hqa _ _ h2]; simp [he]
 
-/-- Values that have the types of parameters can be bound to their names. -/
-theorem bind_all_ok (hO : O.Sound) (hW : Founded O) {env : Env} {vs : List Value} {ps : List Param}
-    (h : ParamsHaveTypes O P env vs ps) : ∃ bs, bind_all (param_ids ps) vs = .Ok bs := by
+/-- Parameters whose types the tail of the values is determined not to have. -/
+theorem params_cons_false {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty}
+    {ps : List Param} (h : O.Det (.params_have_types P (env_bind env x v) rest ps) false) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false := by
+  refine Oracle.Det.step fun qa hqa => ?_
+  simp only [Oracle.rhsWith]
+  rw [hqa _ _ h]; simp
+
+/-- Values that may have the types of parameters can be bound to their names. -/
+theorem bind_all_ok {env : Env} {vs : List Value} {ps : List Param}
+    (h : ParamsMayHaveTypes O P env vs ps) : ∃ bs, bind_all (param_ids ps) vs = .Ok bs := by
   induction vs generalizing env ps with
   | nil =>
-    simp only [ParamsHaveTypes] at h; rw [hO.params_have_types _ _ _ _ (hW _)] at h
     cases ps with
     | nil => exact ⟨[], by simp [param_ids, bind_all]⟩
-    | cons _ _ => simp at h
+    | cons _ _ => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
   | cons v rest ih =>
-    simp only [ParamsHaveTypes] at h; rw [hO.params_have_types _ _ _ _ (hW _)] at h
     cases ps with
-    | nil => simp at h
+    | nil => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
     | cons p more =>
       obtain ⟨x, t⟩ := p
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨bs, hbs⟩ := ih (env := env_bind env x v) (ps := more) h.2
+      obtain ⟨bs, hbs⟩ := ih (env := env_bind env x v) (ps := more)
+        fun hd => h (params_cons_false hd)
       exact ⟨.Binding x v :: bs, by simp [param_ids, bind_all, hbs]⟩
 
 /-! ## Rules -/
@@ -281,16 +480,16 @@ theorem reduces_assume (hO : O.Sound) {env : Env} {p body : Expr} {T : Ty}
   exact ⟨r, evals_assume hO hp hr, hT⟩
 
 /-- Refinement introduction: a value of `u` that satisfies the predicate. -/
-theorem reduces_refine (hO : O.Sound) (hW : Founded O) {env : Env} {e : Expr} {x : Id} {u : Ty} {p : Expr}
+theorem reduces_refine {env : Env} {e : Expr} {x : Id} {u : Ty} {p : Expr}
     (he : Reduces O P env e u) (hp : ∀ v, Evals O P env e v → Holds O P (env_bind env x v) p) :
     Reduces O P env e (.RefinementType x u p) := by
   obtain ⟨v, hv, hu⟩ := he
-  exact ⟨v, hv, (hasType_refinement hO hW).mpr ⟨hu, hp v hv⟩⟩
+  exact ⟨v, hv, hasType_refinement.mpr ⟨hu, holds_iff.mpr (hp v hv)⟩⟩
 
 /-- Refinement elimination: a refinement type is a subtype of its base type. -/
-theorem subtype_refinement (hO : O.Sound) (hW : Founded O) {env : Env} {x : Id} {u : Ty} {p : Expr} :
+theorem subtype_refinement {env : Env} {x : Id} {u : Ty} {p : Expr} :
     Subtype O P env (.RefinementType x u p) u :=
-  fun _ h => ((hasType_refinement hO hW).mp h).1
+  fun _ h => (hasType_refinement.mp h).1
 
 /-- A closure that returns has run its body in its environment extended with the arguments. -/
 theorem evals_of_apply {params : List Param} {body : Expr} {env : Env} {vs : List Value}
@@ -305,13 +504,13 @@ theorem evals_of_apply {params : List Param} {body : Expr} {env : Env} {vs : Lis
     · exact ⟨_, h⟩
 
 /-- A closure whose body returns on all values of the parameter types terminates. -/
-theorem piTerminates_closure (hO : O.Sound) (hW : Founded O) {env : Env} {params ps : List Param} {body : Expr}
+theorem piTerminates_closure (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr}
     (hids : param_ids params = param_ids ps)
-    (hterm : ∀ vs bs, ParamsHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
+    (hterm : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
     PiTerminates O P env (.ClosureV params body env) ps := by
   intro vs hvs
-  obtain ⟨bs, hbs⟩ := bind_all_ok hO hW hvs
+  obtain ⟨bs, hbs⟩ := bind_all_ok hvs
   obtain ⟨r, n, hn⟩ := hterm vs bs hvs hbs
   refine ⟨max n 0 + 1, r, ?_⟩
   cases env with
@@ -324,40 +523,40 @@ theorem piTerminates_closure (hO : O.Sound) (hW : Founded O) {env : Env} {params
 type. The lambda's parameters and the type's are named alike, so that the body's environment
 is the one that interprets the result type. When the program's function types are partial,
 the body need not terminate; when they are total, it must, on the parameter types. -/
-theorem hasType_lambda (hO : O.Sound) (hW : Founded O) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
+theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (param_types params) = erase_params ps)
-    (herased : ∀ vs bs r, HaveTypes O P env vs (erase_params ps) →
+    (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hb : ∀ vs bs r, ParamsHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
+    (hb : ∀ vs bs r, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
-    (hterm : Total P → ∀ vs bs, ParamsHaveTypes O P env vs ps →
+    (hterm : Total P → ∀ vs bs, ParamsMayHaveTypes O P env vs ps →
       bind_all (param_ids ps) vs = .Ok bs →
       ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
     HasType O P env (.ClosureV params body env) (.PiType ps to) := by
-  refine (hasType_pi hO hW).mpr ⟨params, body, env, rfl, herase, fun vs fuel r bs hbs hr => ?_,
-    fun hT => piTerminates_closure hO hW hids (hterm hT)⟩
+  refine hasType_pi.mpr ⟨params, body, env, rfl, herase, fun vs fuel r bs hbs hr => ?_,
+    fun hT => piTerminates_closure hO hids (hterm hT)⟩
   have hev := evals_of_apply (hids ▸ hbs) hr
   exact ⟨fun h => herased vs bs r h hbs hev, fun h => hb vs bs r h hbs hev⟩
 
-theorem reduces_lambda (hO : O.Sound) (hW : Founded O) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
+theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (param_types params) = erase_params ps)
-    (herased : ∀ vs bs r, HaveTypes O P env vs (erase_params ps) →
+    (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hb : ∀ vs bs r, ParamsHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
+    (hb : ∀ vs bs r, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
-    (hterm : Total P → ∀ vs bs, ParamsHaveTypes O P env vs ps →
+    (hterm : Total P → ∀ vs bs, ParamsMayHaveTypes O P env vs ps →
       bind_all (param_ids ps) vs = .Ok bs →
       ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hW hids herase herased hb hterm⟩
+  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hb hterm⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
@@ -375,33 +574,33 @@ theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Ex
 /-- Pi elimination: when an application of a function of a Pi type to arguments of its parameter
 types returns, its value has the result type, interpreted where the parameters are bound to the
 arguments. With partial function types, the application returning is a hypothesis. -/
-theorem hasType_app (hO : O.Sound) (hW : Founded O) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
+theorem hasType_app (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
     {vs : List Value} {ps : List Param} {to : Ty}
     (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps)
     (hr : Evals O P env (.Application callee args) r) :
     ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to := by
-  obtain ⟨_, _, _, _, _, hall, _⟩ := (hasType_pi hO hW).mp hpi
-  obtain ⟨bs, hbs⟩ := bind_all_ok hO hW hvs
+  obtain ⟨_, _, _, _, _, hall, _⟩ := hasType_pi.mp hpi
+  obtain ⟨bs, hbs⟩ := bind_all_ok hvs.may
   obtain ⟨k, hk⟩ := evals_app_inv hO hf hargs hr
-  exact ⟨bs, hbs, (hall vs k r bs hbs hk).2 hvs⟩
+  exact ⟨bs, hbs, (hall vs k r bs hbs hk).2 hvs.may⟩
 
 /-- Pi elimination with total function types: SystemFR's rule. Applying a function of a Pi type
 to arguments of its parameter types returns a value of the result type, interpreted where the
 parameters are bound to the arguments. -/
-theorem reduces_app (hO : O.Sound) (hW : Founded O) (hT : Total P) {env : Env} {callee : Expr} {args : List Expr}
+theorem reduces_app (hO : O.Sound) (hT : Total P) {env : Env} {callee : Expr} {args : List Expr}
     {f : Value} {vs : List Value} {ps : List Param} {to : Ty}
     (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps) :
     ∃ bs r, bind_all (param_ids ps) vs = .Ok bs ∧ Evals O P env (.Application callee args) r ∧
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to := by
-  obtain ⟨_, _, _, _, _, hall, hterm⟩ := (hasType_pi hO hW).mp hpi
-  obtain ⟨bs, hbs⟩ := bind_all_ok hO hW hvs
-  obtain ⟨k, r, hk⟩ := hterm hT vs hvs
+  obtain ⟨_, _, _, _, _, hall, hterm⟩ := hasType_pi.mp hpi
+  obtain ⟨bs, hbs⟩ := bind_all_ok hvs.may
+  obtain ⟨k, r, hk⟩ := hterm hT vs hvs.may
   obtain ⟨n, hn⟩ := hf
   obtain ⟨m, hm⟩ := hargs
-  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk).2 hvs⟩
+  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk).2 hvs.may⟩
   rw [eval, eval_mono hO (by omega) hn]
   dsimp only
   rw [eval_list_mono hO (by omega) hm]
