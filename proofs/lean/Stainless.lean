@@ -12,3 +12,5 @@ import Stainless.Typing.Base
 import Stainless.Typing.ADTs
 import Stainless.Typing.Match
 import Stainless.Typing.Judgment
+import Stainless.Instance
+import Stainless.Typing.Instances

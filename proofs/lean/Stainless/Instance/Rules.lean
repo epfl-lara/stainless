@@ -9,6 +9,8 @@ instantiation (`TER`), a type or an expression is the same in both as itself, wi
 variable in scope (`tr_refl`, `er_refl`).
 -/
 
+set_option linter.unusedVariables false
+
 namespace Stainless.Instance
 open Stainless.Semantics
 
