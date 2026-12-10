@@ -82,7 +82,7 @@ trait SameAsLowering extends ExtractionPipeline {
 
   /** The parameters that appear as arguments of the `sameAs` reference call (see `IsObservationallyEquivalent`). */
   private def sameAsParams(flags: Seq[Flag]): Set[Identifier] =
-    flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toSet }.getOrElse(Set.empty)
+    flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toOrderedSet }.getOrElse(OrderedSet.empty)
 
   /** Checks that every `sameAs(e)` in `fd` (including in its local functions) has as `e` a call to a top-level
     * function (already checked by the frontend).

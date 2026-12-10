@@ -381,7 +381,7 @@ trait EffectsChecker { self: EffectsAnalyzer =>
 
     def checkEnforcedPurity(fd: FunAbstraction, effs: Set[Effect], callsToImpure: Seq[(Identifier, Set[Variable])]): Unit = {
       val isPure = fd.flags.contains(IsPure)
-      val obsEquivParams = fd.flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toSet }
+      val obsEquivParams = fd.flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toOrderedSet }
       val isInv = fd.flags.contains(IsInvariant)
       // println(f"\nEffects of ${fd.id.asString} (annotated as pure: $isPure): ${effs.map(_.asString).mkString(", ")}\n")
       if ((isPure || isInv) && effs.nonEmpty) {

@@ -392,7 +392,7 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
 
     def ensureEnforcedPurity(fd: FunAbstraction, functionEffects: Set[Effect], callsToImpure: Seq[(Identifier, Set[Variable])]): Unit = {
       val isPure = fd.flags.contains(IsPure)
-      val observationallyEquivalentParams = fd.flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toSet }
+      val observationallyEquivalentParams = fd.flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toOrderedSet }
       val isInvariant = fd.flags.contains(IsInvariant)
 
       if ((isPure || isInvariant) && functionEffects.nonEmpty) {
