@@ -54,59 +54,59 @@ variable {O : Oracle} {P : Program}
 decrease the measure `m`. -/
 theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S : Sig}
     (hS : SigSound O P S) (m : Id → Value → Nat)
-    (hR : ∀ f A B, R f = some (A, B) → Prim A ∧ Prim B ∧ ∃ x body, Defines P f [] [x] body ∧
+    (hR : ∀ f tparams A B, R f = some (tparams, A, B) → ∃ x body,
+      Defines P f tparams [x] body ∧ NotFree x A ∧ NotFree x B ∧
       Typed O P (R.union S) (Decreases R m f) (Root x) [(x, A)] body B) :
     SigSound O P (R.union S) := by
-  have key : ∀ n f A B v, m f v = n → R f = some (A, B) → HasType O P (.Env [] []) v A →
-      ∀ tenv, ∃ r, (∃ fuel, call O P fuel f [] tenv [v] = .Ok r) ∧
-        HasType O P (.Env [] []) r B := by
+  have key : ∀ n f tparams A B v, m f v = n → R f = some (tparams, A, B) → ∀ tps tenv,
+      HasType O P (.Env (bind_types tparams tps tenv) []) v A →
+      ∃ r, (∃ fuel, call O P fuel f tps tenv [v] = .Ok r) ∧
+        HasType O P (.Env (bind_types tparams tps tenv) []) r B := by
     intro n
     induction n using Nat.strongRecOn with
     | ind n ih =>
-      intro f A B v hm hf hv tenv
-      obtain ⟨hA, hB, x, body, hdef, hb⟩ := hR f A B hf
+      intro f tparams A B v hm hf tps tenv hv
+      obtain ⟨x, body, hdef, hxA, hxB, hb⟩ := hR f tparams A B hf
       have hS' : SigSoundIn O P (R.union S) (fun env => lastArg env = some v)
           (Decreases R m f) := by
-        intro g A' B' hg
+        intro g tparams' A' B' hg
         cases hRg : R g with
         | some p =>
-          have hp : p = (A', B') := by simpa [Sig.union, hRg] using hg
+          have hp : p = (tparams', A', B') := by simpa [Sig.union, hRg] using hg
           subst hp
-          obtain ⟨hA', hB', -⟩ := hR g A' B' hRg
-          refine ⟨hA', hB', fun env w hI hC hw => ?_⟩
-          exact ih _ (hm ▸ hC (by simp [hRg]) v hI) g A' B' w rfl hRg hw _
+          intro env tps' w hI hC hw
+          exact ih _ (hm ▸ hC (by simp [hRg]) v hI) g tparams' A' B' w rfl hRg tps' _ hw
         | none =>
-          exact hS.in g A' B' (by simpa [Sig.union, hRg] using hg)
-      exact call_of_reduces hO hdef hB tenv
+          exact hS.in g tparams' A' B' (by simpa [Sig.union, hRg] using hg)
+      exact call_of_reduces hO hV hdef hxB tps tenv
         (hb.soundIn hO hV hT hS' (prepends_lastArg v) _
-          ⟨.Env [] [], v, rfl, trivial, hA.hasType_env hv⟩ ⟨⟨v, rfl⟩, by simp [lastArg, env_vars]⟩)
-  intro g A B hg
+          ⟨.Env _ [], v, rfl, trivial, hasType_bind hO hV hxA hv⟩
+          ⟨⟨_, v, rfl⟩, by simp [lastArg, env_vars]⟩)
+  intro g tparams A B hg
   cases hRg : R g with
   | some p =>
-    have hp : p = (A, B) := by simpa [Sig.union, hRg] using hg
+    have hp : p = (tparams, A, B) := by simpa [Sig.union, hRg] using hg
     subst hp
-    obtain ⟨hA, hB, -⟩ := hR g A B hRg
-    exact ⟨hA, hB, fun tenv v hv => key _ g A B v rfl hRg hv tenv⟩
-  | none => exact hS g A B (by simpa [Sig.union, hRg] using hg)
+    exact fun tps tenv v hv => key _ g tparams A B v rfl hRg tps tenv hv
+  | none => exact hS g tparams A B (by simpa [Sig.union, hRg] using hg)
 
 /-- A recursive function is total and typed: `f (x : Boolean) = if x then f(false) else 0`, by
 the measure that is 1 on `true` and 0 on `false`. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.IfExpr (.Variable x)
       (.FunctionInvocation f [] [.BooleanLiteral false]) (.IntegerLiteral 0))) :
-    SigSound O P ((Sig.empty.extend f .BooleanType .IntegerType).union Sig.empty) := by
-  let R := Sig.empty.extend f .BooleanType .IntegerType
+    SigSound O P ((Sig.empty.extend f [] .BooleanType .IntegerType).union Sig.empty) := by
   let m : Id → Value → Nat := fun _ v => match v with
     | .BoolV true => 1
     | _ => 0
-  refine sigSound_rec hO hV hT sigSound_empty m fun g A B hg => ?_
+  refine sigSound_rec hO hV hT sigSound_empty m fun g tparams A B hg => ?_
   by_cases hgf : g = f
   · subst hgf
     simp only [Sig.extend, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hg
-    obtain ⟨rfl, rfl⟩ := hg
-    refine ⟨.bool, .int, x, _, hdef, .ite (.var .head)
-      (.call (by simp [Sig.union, Sig.extend]) .bool ?_) .int⟩
-    rintro env - ⟨⟨w, rfl⟩, hx⟩ v hv - w' hw'
+    obtain ⟨rfl, rfl, rfl⟩ := hg
+    refine ⟨x, _, hdef, (Ground.prim .bool).notFree x, (Ground.prim .int).notFree x,
+      .ite (.var .head) (.callPrim (by simp [Sig.union, Sig.extend]) .bool .int .bool ?_) .int⟩
+    rintro env - ⟨⟨tys, w, rfl⟩, hx⟩ v hv - w' hw'
     have hw : w = .BoolV true := by
       simpa [lookup_var] using lookup_of_evals_var hx
     have hv' : v = .BoolV false := Evals.unique hO hv ⟨0, by rw [eval]⟩

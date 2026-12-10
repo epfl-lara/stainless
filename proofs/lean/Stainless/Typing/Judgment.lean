@@ -5,6 +5,7 @@ import Stainless.Typing.Base
 import Stainless.Typing.Arrows
 import Stainless.Typing.Erasure
 import Stainless.Typing.Calls
+import Stainless.Typing.Instances
 
 /-!
 # The typing judgment
@@ -93,9 +94,15 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → Value �
   | appFn {Φ Γ f a A B} : Typed O P S C Φ Γ f (.FunctionType [A] B) → Typed O P S C Φ Γ a A →
       Typed O P S C Φ Γ (.Application f [a]) B
   | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
-  | call {Φ Γ f a A B} : S f = some (A, B) → Typed O P S C Φ Γ a A →
+  | call {Φ Γ f tparams tps a A B A' B'} : S f = some (tparams, A, B) →
+      Typed O P S C Φ Γ a A' →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v, HasType O P env v A' →
+        HasType O P (.Env (bind_types tparams tps (env_types env)) []) v A) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ r,
+        HasType O P (.Env (bind_types tparams tps (env_types env)) []) r B →
+          HasType O P env r B') →
       (∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env a v → C env f v) →
-      Typed O P S C Φ Γ (.FunctionInvocation f [] [a]) B
+      Typed O P S C Φ Γ (.FunctionInvocation f tps [a]) B'
   | sub {Φ Γ e T U} : Typed O P S C Φ Γ e T →
       (∀ env, Sat O P Γ env → Φ env → Subtype O P env T U) → Typed O P S C Φ Γ e U
   | weaken {Φ Ψ Γ e T} : (∀ env, Sat O P Γ env → Ψ env → Φ env) → Typed O P S C Φ Γ e T →
@@ -161,8 +168,9 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
-  | call hf _ hc iha =>
-    exact semTyped_call hO hS (fun _ h => h.2) hf iha fun env hs h => hc env hs h.1
+  | call hf _ hA hB hc iha =>
+    exact semTyped_call hO hS (fun _ h => h.2) hf iha (fun env hs h => hA env hs h.1)
+      (fun env hs h => hB env hs h.1) fun env hs h => hc env hs h.1
   | sub _ hsub ih => exact fun env hs hφ => reduces_sub (ih env hs hφ) (hsub env hs hφ.1)
   | weaken hΦ _ ih => exact fun env hs hφ => ih env hs ⟨hΦ env hs hφ.1, hφ.2⟩
 
@@ -206,36 +214,87 @@ example {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop} {f x :
       (.appFn (.var .head) .int))
     (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)))
 
+/-- A call to a monomorphic function of primitive types has the signature's types. -/
+theorem Typed.callPrim {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {f : Id} {tps : List Ty} {a : Expr} {A B : Ty}
+    (hf : S f = some ([], A, B)) (hA : Prim A) (hB : Prim B) (ha : Typed O P S C Φ Γ a A)
+    (hc : ∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env a v → C env f v) :
+    Typed O P S C Φ Γ (.FunctionInvocation f tps [a]) B :=
+  .call hf ha (fun _ _ _ _ hv => hA.hasType_env hv) (fun _ _ _ _ hr => hB.hasType_env hr) hc
+
+/-- A call to a polymorphic function has the signature's types with the type arguments for the
+type parameters, as SystemFR's application of a type abstraction: the argument's type `A'` is the
+parameter type `A`, and the result type `B` is `B'`, up to that instantiation (`TR`). -/
+theorem Typed.callInst (hO : O.Sound) (hR : Instance.RespectsInstances O)
+    (hP : Instance.NoModel P) {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {f : Id} {tparams : List Id} {tps : List Ty} {a : Expr}
+    {A B A' B' : Ty} (hf : S f = some (tparams, A, B))
+    (hA : ∀ tenv, Instance.TR .none tenv A' (bind_types tparams tps tenv) A)
+    (hB : ∀ tenv, Instance.TR .none (bind_types tparams tps tenv) B tenv B')
+    (ha : Typed O P S C Φ Γ a A')
+    (hc : ∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env a v → C env f v) :
+    Typed O P S C Φ Γ (.FunctionInvocation f tps [a]) B' := by
+  refine .call hf ha (fun env _ _ v hv => ?_) (fun env _ _ r hr => ?_) hc
+  · obtain ⟨tys, vars⟩ := env
+    exact hasType_of_caller hO hR hP (hA tys) hv
+  · obtain ⟨tys, vars⟩ := env
+    exact Instance.hasType_instance hO hR hP (hB tys) (Instance.VRT.none _ _) hr
+
 /-- The environment of a function's body: its parameter bound to a value. -/
-def Root (x : Id) (env : Env) : Prop := ∃ v, env = .Env [] [.Binding x v]
+def Root (x : Id) (env : Env) : Prop := ∃ tys v, env = .Env tys [.Binding x v]
 
 /-- A function whose body the judgment types, under the signatures of the functions defined
 before it, is total at its signature: the table extended with it is sound. Functions that don't
 call each other recursively get their signatures this way, in the order of their definitions. -/
 theorem sigSound_extend (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
-    (hS : SigSound O P S) {f x : Id} {body : Expr} {A B : Ty}
-    (hdef : Defines P f [] [x] body) (hA : Prim A) (hB : Prim B)
-    {C : Env → Id → Value → Prop} (hb : Typed O P S C (Root x) [(x, A)] body B) :
-    SigSound O P (S.extend f A B) := by
-  intro g A' B' hg
+    (hS : SigSound O P S) {f x : Id} {tparams : List Id} {body : Expr} {A B : Ty}
+    (hdef : Defines P f tparams [x] body) (hxA : NotFree x A) (hx : NotFree x B)
+    {C : Env → Id → Value → Prop}
+    (hb : Typed O P S C (Root x) [(x, A)] body B) :
+    SigSound O P (S.extend f tparams A B) := by
+  intro g tparams' A' B' hg
   by_cases hgf : g = f
   · subst hgf
-    simp only [Sig.extend, if_true, Option.some.injEq, Prod.mk.injEq] at hg
-    obtain ⟨rfl, rfl⟩ := hg
-    exact ⟨hA, hB, fun tenv v hv => call_of_reduces hO hdef hB tenv
-      (hb.sound hO hV hT hS _ ⟨.Env [] [], v, rfl, trivial, hA.hasType_env hv⟩ ⟨v, rfl⟩)⟩
-  · simp only [Sig.extend, hgf, if_false] at hg
-    exact hS g A' B' hg
+    simp only [Sig.extend, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hg
+    obtain ⟨rfl, rfl, rfl⟩ := hg
+    exact fun tps tenv v hv => call_of_reduces hO hV hdef hx tps tenv
+      (hb.sound hO hV hT hS _ ⟨.Env _ [], v, rfl, trivial, hasType_bind hO hV hxA hv⟩
+        ⟨_, v, rfl⟩)
+  · simp only [Sig.extend, hgf, ↓reduceIte] at hg
+    exact hS g tparams' A' B' hg
 
 /-- The identity on integers, defined as a function of the program, is total, and a call to it
 is typed. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.Variable x)) :
-    SigSound O P (Sig.empty.extend f .IntegerType .IntegerType) ∧
-      Typed O P (Sig.empty.extend f .IntegerType .IntegerType) (fun _ _ _ => True)
+    SigSound O P (Sig.empty.extend f [] .IntegerType .IntegerType) ∧
+      Typed O P (Sig.empty.extend f [] .IntegerType .IntegerType) (fun _ _ _ => True)
         (fun _ => True) [] (.FunctionInvocation f [] [.IntegerLiteral 3]) .IntegerType :=
-  ⟨sigSound_extend hO hV hT sigSound_empty hdef .int .int (C := fun _ _ _ => True) (.var .head),
-    .call (by simp [Sig.extend]) .int fun _ _ _ _ _ => trivial⟩
+  ⟨sigSound_extend hO hV hT sigSound_empty hdef ((Ground.prim .int).notFree x)
+      ((Ground.prim .int).notFree x)
+      (C := fun _ _ _ => True) (.var .head),
+    .callPrim (by simp [Sig.extend]) .int .int .int fun _ _ _ _ _ => trivial⟩
+
+theorem notFree_typeParameter (x T : Id) : NotFree x (.TypeParameter T) := by
+  simpa [erase] using notFree_erase x (.TypeParameter T)
+
+/-- The polymorphic identity `id[T](x: T): T = x` is total, and its call on an integer, with the
+type argument `Int`, is typed at `Int`. -/
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    (hR : Instance.RespectsInstances O) (hP : Instance.NoModel P) {f x T : Id}
+    (hdef : Defines P f [T] [x] (.Variable x)) :
+    SigSound O P (Sig.empty.extend f [T] (.TypeParameter T) (.TypeParameter T)) ∧
+      Typed O P (Sig.empty.extend f [T] (.TypeParameter T) (.TypeParameter T))
+        (fun _ _ _ => True) (fun _ => True) []
+        (.FunctionInvocation f [.IntegerType] [.IntegerLiteral 3]) .IntegerType := by
+  refine ⟨sigSound_extend hO hV hT sigSound_empty hdef (notFree_typeParameter x T)
+      (notFree_typeParameter x T)
+      (C := fun _ _ _ => True) (.var .head),
+    .callInst hO hR hP (tparams := [T]) (A := .TypeParameter T) (B := .TypeParameter T)
+      (by simp [Sig.extend]) (fun tenv => ?_) (fun tenv => ?_) .int
+      fun _ _ _ _ _ => trivial⟩
+  · exact tr_to_arg (by simp [bind_types, lookup_type]) (by simp [erase]) _
+  · exact tr_of_arg (by simp [bind_types, lookup_type]) (by simp [erase]) _
 
 end
 
