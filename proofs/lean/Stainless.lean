@@ -13,6 +13,7 @@ import Stainless.Typing.ADTs
 import Stainless.Typing.Match
 import Stainless.Typing.Arrows
 import Stainless.Typing.Erasure
+import Stainless.Typing.Calls
 import Stainless.Typing.Judgment
 import Stainless.Instance
 import Stainless.Typing.Instances
