@@ -17,9 +17,14 @@ parameter and their applications, and subsumption, whose side condition is the i
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
-A call to a function of the program has the function's signature, from a table of signatures
-whose functions are total (`SigSound`, see `Typing/Calls.lean`). `sigSound_extend` proves it of
-a function whose body the judgment types under the signatures of the functions before it.
+The judgment types an expression in the environments of the context of which a condition `Φ`
+holds: the conditions of the `if`s around it and the values of its `let`s, SystemFR's path
+conditions. A call to a function of the program has the function's signature, from a table of
+signatures whose functions are total (`SigSound`, see `Typing/Calls.lean`), where the call is one
+that a condition `C` allows. `sigSound_extend` proves the table sound for a function whose body
+the judgment types under the signatures of the functions before it, and `sigSound_rec` (see
+`Typing/Recursion.lean`) for a group of recursive functions whose calls to the group decrease a
+measure, which the path conditions prove.
 
 The rule for lambdas takes a parameter of a type of `Ground` (the primitive types and the
 types of functions between such types) and a result type of `Erasable`, which may refer to the
@@ -44,34 +49,60 @@ inductive HasVar : List (Id × Ty) → Id → Ty → Prop
   | head {Γ x T} : HasVar ((x, T) :: Γ) x T
   | tail {Γ x y T U} : x ≠ y → NotFree y T → HasVar Γ x T → HasVar ((y, U) :: Γ) x T
 
-/-- The typing judgment. -/
-inductive Typed (O : Oracle) (P : Program) (S : Sig) : List (Id × Ty) → Expr → Ty → Prop
-  | var {Γ x T} : HasVar Γ x T → Typed O P S Γ (.Variable x) T
-  | int {Γ i} : Typed O P S Γ (.IntegerLiteral i) .IntegerType
-  | bool {Γ b} : Typed O P S Γ (.BooleanLiteral b) .BooleanType
-  | unit {Γ} : Typed O P S Γ .UnitLiteral .UnitType
-  | let_ {Γ x value body A B} : NotFree x A → NotFree x B → Typed O P S Γ value A →
-      Typed O P S ((x, A) :: Γ) body B → Typed O P S Γ (.Let x value body) B
-  | ite {Γ c t e T} : Typed O P S Γ c .BooleanType → Typed O P S Γ t T →
-      Typed O P S Γ e T →
-      Typed O P S Γ (.IfExpr c t e) T
-  | pair {Γ a b A B} : Typed O P S Γ a A → Typed O P S Γ b B →
-      Typed O P S Γ (.Tuple [a, b]) (.TupleType [A, B])
-  | select {Γ e ts} {i : Nat} {T} : Typed O P S Γ e (.TupleType ts) → ts[i]? = some T →
-      Typed O P S Γ (.TupleSelect e ((i : Int) + 1)) T
-  | lam {Γ x A B body} : Ground A → Erasable B → Typed O P S ((x, A) :: Γ) body B →
-      Typed O P S Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
-  | app {Γ f a x A B} : NotFree x B → Typed O P S Γ f (.PiType [.Param x A] B) →
-      Typed O P S Γ a A → Typed O P S Γ (.Application f [a]) B
-  | appVar {Γ f x z A B B'} : Renames x z B B' → Typed O P S Γ f (.PiType [.Param x A] B) →
-      Typed O P S Γ (.Variable z) A → Typed O P S Γ (.Application f [.Variable z]) B'
-  | appFn {Γ f a A B} : Typed O P S Γ f (.FunctionType [A] B) → Typed O P S Γ a A →
-      Typed O P S Γ (.Application f [a]) B
-  | erased {Γ e T} : Erasable T → Typed O P S Γ e T → Typed O P S Γ e (erase T)
-  | call {Γ f a A B} : S f = some (A, B) → Typed O P S Γ a A →
-      Typed O P S Γ (.FunctionInvocation f [] [a]) B
-  | sub {Γ e T U} : Typed O P S Γ e T → (∀ env, Sat O P Γ env → Subtype O P env T U) →
-      Typed O P S Γ e U
+/-- What is known of the environments of a `let`'s body: they bind `x` to the value of `value`
+in an environment of which `Φ` holds. -/
+def BindLet (Φ : Env → Prop) (O : Oracle) (P : Program) (x : Id) (value : Expr) (env : Env) :
+    Prop :=
+  ∃ env' a, env = env_bind env' x a ∧ Φ env' ∧ Evals O P env' value a
+
+/-- What is known of the environments of a lambda's body: they bind `x` in an environment of
+which `Φ` holds. -/
+def BindLam (Φ : Env → Prop) (x : Id) (env : Env) : Prop :=
+  ∃ env' v, env = env_bind env' x v ∧ Φ env'
+
+/-- The typing judgment. `Typed O P S C Φ Γ e T` types `e` in the environments of `Γ` of which
+`Φ` holds: `Φ` gathers the conditions of the `if`s and the bindings around `e`, as the path
+conditions of SystemFR's typing of recursive functions. A call to a function of the table `S`
+is one that `C` allows, from the environments where it is evaluated (the calls of a recursive
+function to the functions of its group must decrease a measure, see `Typing/Recursion.lean`). -/
+inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → Value → Prop) :
+    (Env → Prop) → List (Id × Ty) → Expr → Ty → Prop
+  | var {Φ Γ x T} : HasVar Γ x T → Typed O P S C Φ Γ (.Variable x) T
+  | int {Φ Γ i} : Typed O P S C Φ Γ (.IntegerLiteral i) .IntegerType
+  | bool {Φ Γ b} : Typed O P S C Φ Γ (.BooleanLiteral b) .BooleanType
+  | unit {Φ Γ} : Typed O P S C Φ Γ .UnitLiteral .UnitType
+  | let_ {Φ Γ x value body A B} : NotFree x A → NotFree x B → Typed O P S C Φ Γ value A →
+      Typed O P S C (BindLet Φ O P x value) ((x, A) :: Γ) body B →
+      Typed O P S C Φ Γ (.Let x value body) B
+  | ite {Φ Γ c t e T} : Typed O P S C Φ Γ c .BooleanType →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env c (.BoolV true)) Γ t T →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env c (.BoolV false)) Γ e T →
+      Typed O P S C Φ Γ (.IfExpr c t e) T
+  | pair {Φ Γ a b A B} : Typed O P S C Φ Γ a A → Typed O P S C Φ Γ b B →
+      Typed O P S C Φ Γ (.Tuple [a, b]) (.TupleType [A, B])
+  | select {Φ Γ e ts} {i : Nat} {T} : Typed O P S C Φ Γ e (.TupleType ts) → ts[i]? = some T →
+      Typed O P S C Φ Γ (.TupleSelect e ((i : Int) + 1)) T
+  | lam {Φ Γ x A B body} : Ground A → Erasable B →
+      Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+      Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
+  | app {Φ Γ f a x A B} : NotFree x B → Typed O P S C Φ Γ f (.PiType [.Param x A] B) →
+      Typed O P S C Φ Γ a A → Typed O P S C Φ Γ (.Application f [a]) B
+  | appVar {Φ Γ f x z A B B'} : Renames x z B B' →
+      Typed O P S C Φ Γ f (.PiType [.Param x A] B) → Typed O P S C Φ Γ (.Variable z) A →
+      Typed O P S C Φ Γ (.Application f [.Variable z]) B'
+  | appFn {Φ Γ f a A B} : Typed O P S C Φ Γ f (.FunctionType [A] B) → Typed O P S C Φ Γ a A →
+      Typed O P S C Φ Γ (.Application f [a]) B
+  | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
+  | call {Φ Γ f a A B} : S f = some (A, B) → Typed O P S C Φ Γ a A →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env a v → C env f v) →
+      Typed O P S C Φ Γ (.FunctionInvocation f [] [a]) B
+  | sub {Φ Γ e T U} : Typed O P S C Φ Γ e T →
+      (∀ env, Sat O P Γ env → Φ env → Subtype O P env T U) → Typed O P S C Φ Γ e U
+  | weaken {Φ Ψ Γ e T} : (∀ env, Sat O P Γ env → Ψ env → Φ env) → Typed O P S C Φ Γ e T →
+      Typed O P S C Ψ Γ e T
+
+/-- `I` holds of an environment's extensions. -/
+def Prepends (I : Env → Prop) : Prop := ∀ env x v, I env → I (env_bind env x v)
 
 section
 variable {O : Oracle} {P : Program}
@@ -92,60 +123,81 @@ theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) : ∀ {Γ : List (Id
     obtain ⟨w, hw, ht⟩ := semTyped_var hO hV h env' hs
     exact ⟨w, evals_var_tail hxy hw, hasType_bind hO hV hy ht⟩
 
-/-- Soundness: an expression that the judgment types evaluates, in every environment of the
-context, to a value of the type. -/
-theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
-    (hS : SigSound O P S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : Typed O P S Γ e T) :
-    SemTyped O P Γ e T := by
+/-- Soundness, relative to an invariant `I` of the environments under which the table's calls
+that `C` allows are sound: an expression that the judgment types evaluates, in every
+environment of the context of which `Φ` and `I` hold, to a value of the type. -/
+theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+    {I : Env → Prop} {C : Env → Id → Value → Prop} (hS : SigSoundIn O P S I C)
+    (hI : Prepends I) {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : Typed O P S C Φ Γ e T) : SemTypedIn O P (fun env => Φ env ∧ I env) Γ e T := by
   induction h with
-  | var h => exact semTyped_var hO hV h
-  | int => exact fun _ _ => reduces_int
-  | bool => exact fun _ _ => reduces_bool
-  | unit => exact fun _ _ => reduces_unit
+  | var h => exact fun env hs _ => semTyped_var hO hV h env hs
+  | int => exact fun _ _ _ => reduces_int
+  | bool => exact fun _ _ _ => reduces_bool
+  | unit => exact fun _ _ _ => reduces_unit
   | let_ hA hB _ _ ihv ihb =>
-    intro env hs
-    refine reduces_let_weak hO hV hB (ihv env hs) fun a _ ha => ?_
+    rintro env hs ⟨hφ, hi⟩
+    refine reduces_let_weak hO hV hB (ihv env hs ⟨hφ, hi⟩) fun a hav ha => ?_
     exact ihb _ ⟨env, a, rfl, hs, hasType_bind hO hV hA ha⟩
+      ⟨⟨env, a, rfl, hφ, hav⟩, hI env _ a hi⟩
   | ite _ _ _ ihc iht ihe =>
-    intro env hs
-    obtain ⟨v, hv, hb⟩ := ihc env hs
+    rintro env hs ⟨hφ, hi⟩
+    obtain ⟨v, hv, hb⟩ := ihc env hs ⟨hφ, hi⟩
     obtain ⟨b, rfl⟩ := hasType_bool.mp hb
-    exact reduces_if hO ⟨b, hv⟩ (fun _ => iht env hs) (fun _ => ihe env hs)
+    exact reduces_if hO ⟨b, hv⟩ (fun hc => iht env hs ⟨⟨hφ, hc⟩, hi⟩)
+      (fun hc => ihe env hs ⟨⟨hφ, hc⟩, hi⟩)
   | pair _ _ iha ihb =>
-    intro env hs
-    obtain ⟨va, ha, hA⟩ := iha env hs
-    obtain ⟨vb, hb, hB⟩ := ihb env hs
+    intro env hs hφ
+    obtain ⟨va, ha, hA⟩ := iha env hs hφ
+    obtain ⟨vb, hb, hB⟩ := ihb env hs hφ
     exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
       (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
-  | select _ hi ih => exact fun env hs => reduces_select (ih env hs) hi
+  | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
   | lam hA hB _ ih =>
-    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB) ih
+    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB)
+      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
   | erased hT' _ ih =>
-    exact fun env hs => (ih env hs).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
+    exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
-  | call hf _ iha => exact semTyped_call hO hS hf iha
-  | sub _ hsub ih => exact fun env hs => reduces_sub (ih env hs) (hsub env hs)
+  | call hf _ hc iha =>
+    exact semTyped_call hO hS (fun _ h => h.2) hf iha fun env hs h => hc env hs h.1
+  | sub _ hsub ih => exact fun env hs hφ => reduces_sub (ih env hs hφ) (hsub env hs hφ.1)
+  | weaken hΦ _ ih => exact fun env hs hφ => ih env hs ⟨hΦ env hs hφ.1, hφ.2⟩
+
+/-- Soundness: an expression that the judgment types evaluates, in every environment of the
+context of which `Φ` holds, to a value of the type. -/
+theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+    (hS : SigSound O P S) {C : Env → Id → Value → Prop} {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : Typed O P S C Φ Γ e T) :
+    SemTypedIn O P Φ Γ e T := fun env hs hφ =>
+  h.soundIn hO hV hT (I := fun _ => True) hS.in (fun _ _ _ _ => trivial) env hs ⟨hφ, trivial⟩
+
+/-- Soundness in every environment of the context. -/
+theorem Typed.sound' (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+    (hS : SigSound O P S) {C : Env → Id → Value → Prop} {Γ : List (Id × Ty)} {e : Expr}
+    {T : Ty} (h : Typed O P S C (fun _ => True) Γ e T) : SemTyped O P Γ e T :=
+  fun env hs => h.sound hO hV hT hS env hs trivial
 
 /-- The identity on integers, applied to a literal, is typed. -/
-example {S : Sig} {x : Id} {i : Int} :
-    Typed O P S [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
+example {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop} {x : Id} {i : Int} :
+    Typed O P S C Φ [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
   .app ((Ground.prim .int).notFree x)
     (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)) .int
 
 /-- A curried function is typed: the first projection of two integers. -/
-example {S : Sig} {x y : Id} (hxy : x ≠ y) :
-    Typed O P S [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
+example {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop} {x y : Id} (hxy : x ≠ y) :
+    Typed O P S C Φ [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
   .lam (.prim .int) (.pi (.prim .int))
     (.lam (.prim .int) (.same (Ground.prim .int).erase)
       (.var (.tail hxy ((Ground.prim .int).notFree y) .head)))
 
 /-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`. -/
-example {S : Sig} {f x : Id} :
-    Typed O P S [] (.Application
+example {S : Sig} {C : Env → Id → Value → Prop} {Φ : Env → Prop} {f x : Id} :
+    Typed O P S C Φ [] (.Application
       (.Lambda [.Param f (.FunctionType [.IntegerType] .IntegerType)]
         (.Application (.Variable f) [.IntegerLiteral 1]))
       [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
@@ -154,20 +206,24 @@ example {S : Sig} {f x : Id} :
       (.appFn (.var .head) .int))
     (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)))
 
+/-- The environment of a function's body: its parameter bound to a value. -/
+def Root (x : Id) (env : Env) : Prop := ∃ v, env = .Env [] [.Binding x v]
+
 /-- A function whose body the judgment types, under the signatures of the functions defined
 before it, is total at its signature: the table extended with it is sound. Functions that don't
 call each other recursively get their signatures this way, in the order of their definitions. -/
 theorem sigSound_extend (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
     (hS : SigSound O P S) {f x : Id} {body : Expr} {A B : Ty}
     (hdef : Defines P f [] [x] body) (hA : Prim A) (hB : Prim B)
-    (hb : Typed O P S [(x, A)] body B) : SigSound O P (S.extend f A B) := by
+    {C : Env → Id → Value → Prop} (hb : Typed O P S C (Root x) [(x, A)] body B) :
+    SigSound O P (S.extend f A B) := by
   intro g A' B' hg
   by_cases hgf : g = f
   · subst hgf
     simp only [Sig.extend, if_true, Option.some.injEq, Prod.mk.injEq] at hg
     obtain ⟨rfl, rfl⟩ := hg
-    exact ⟨hA, hB, fun tenv v hv =>
-      call_of_semTyped hO hdef hA hB (hb.sound hO hV hT hS) tenv hv⟩
+    exact ⟨hA, hB, fun tenv v hv => call_of_reduces hO hdef hB tenv
+      (hb.sound hO hV hT hS _ ⟨.Env [] [], v, rfl, trivial, hA.hasType_env hv⟩ ⟨v, rfl⟩)⟩
   · simp only [Sig.extend, hgf, if_false] at hg
     exact hS g A' B' hg
 
@@ -176,10 +232,10 @@ is typed. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.Variable x)) :
     SigSound O P (Sig.empty.extend f .IntegerType .IntegerType) ∧
-      Typed O P (Sig.empty.extend f .IntegerType .IntegerType) []
-        (.FunctionInvocation f [] [.IntegerLiteral 3]) .IntegerType :=
-  ⟨sigSound_extend hO hV hT sigSound_empty hdef .int .int (.var .head),
-    .call (by simp [Sig.extend]) .int⟩
+      Typed O P (Sig.empty.extend f .IntegerType .IntegerType) (fun _ _ _ => True)
+        (fun _ => True) [] (.FunctionInvocation f [] [.IntegerLiteral 3]) .IntegerType :=
+  ⟨sigSound_extend hO hV hT sigSound_empty hdef .int .int (C := fun _ _ _ => True) (.var .head),
+    .call (by simp [Sig.extend]) .int fun _ _ _ _ _ => trivial⟩
 
 end
 

@@ -22,6 +22,12 @@ the one for a result type that doesn't.
 namespace Stainless.Typing
 open Stainless.Semantics Stainless.Equivalent
 
+/-- The open judgment in the environments of which `Φ` holds: what the judgment knows of the
+environment where a subexpression is evaluated. -/
+def SemTypedIn (O : Oracle) (P : Program) (Φ : Env → Prop) (Γ : List (Id × Ty)) (e : Expr)
+    (T : Ty) : Prop :=
+  ∀ env, Sat O P Γ env → Φ env → Reduces O P env e T
+
 /-- The primitive types: a value has one by its shape. -/
 inductive Prim : Ty → Prop
   | int : Prim .IntegerType
@@ -154,14 +160,15 @@ theorem bind_all_single {x : Id} {v : Value} {bs : List Binding}
 
 /-- Pi introduction under a context, for a parameter of a type of `Ground` and a result type
 whose values are values of its erasure. The result type may refer to the parameter. -/
-theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty)} {x : Id}
-    {A B : Ty} {body : Expr} (hA : Ground A) (hx : NotFree x (erase B))
-    (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
-    (hb : SemTyped O P ((x, A) :: Γ) body B) :
-    SemTyped O P Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
-  intro env hs
+theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
+    {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hA : Ground A)
+    (hx : NotFree x (erase B)) (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
+    (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
+    (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) :
+    SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
+  intro env hs hφ
   have body_reduces : ∀ v, HasType O P env v A → Reduces O P (env_bind env x v) body B :=
-    fun v hv => hb _ ⟨env, v, rfl, hs, hasType_bind hO hV (hA.notFree x) hv⟩
+    fun v hv => hb _ ⟨env, v, rfl, hs, hasType_bind hO hV (hA.notFree x) hv⟩ (hΦ env v hφ)
   have henv : ∀ v, Env.Env (env_types env) (append_env [.Binding x v] (env_vars env)) =
       env_bind env x v := fun v => by cases env; rfl
   refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs hvs hbs => ?_)
@@ -184,12 +191,12 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty
 /-- Pi elimination under a context, for a function of one parameter whose result type doesn't
 refer to it. -/
 theorem semTyped_app (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
-    {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {f a : Expr} (hx : NotFree x B)
-    (hf : SemTyped O P Γ f (.PiType [.Param x A] B)) (ha : SemTyped O P Γ a A) :
-    SemTyped O P Γ (.Application f [a]) B := by
-  intro env hs
-  obtain ⟨fv, hfv, hpi⟩ := hf env hs
-  obtain ⟨av, hav, hA⟩ := ha env hs
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {f a : Expr} (hx : NotFree x B)
+    (hf : SemTypedIn O P Φ Γ f (.PiType [.Param x A] B)) (ha : SemTypedIn O P Φ Γ a A) :
+    SemTypedIn O P Φ Γ (.Application f [a]) B := by
+  intro env hs hφ
+  obtain ⟨fv, hfv, hpi⟩ := hf env hs hφ
+  obtain ⟨av, hav, hA⟩ := ha env hs hφ
   refine reduces_app_weak hO hV hT (fun y hy => ?_) hfv hpi
     (evalsList_cons hO hav evalsList_nil)
     (paramsHaveTypes_cons.mpr ⟨hA, paramsHaveTypes_nil⟩)
@@ -213,12 +220,13 @@ theorem lookup_of_evals_var {tys : List TypeBinding} {vars : List Binding} {z : 
 argument that is a variable: the result has the result type with the parameter read as the
 argument. -/
 theorem semTyped_app_var (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
-    {Γ : List (Id × Ty)} {x z : Id} {A B B' : Ty} {f : Expr} (hr : Renames x z B B')
-    (hf : SemTyped O P Γ f (.PiType [.Param x A] B)) (ha : SemTyped O P Γ (.Variable z) A) :
-    SemTyped O P Γ (.Application f [.Variable z]) B' := by
-  intro env hs
-  obtain ⟨fv, hfv, hpi⟩ := hf env hs
-  obtain ⟨av, hav, hA⟩ := ha env hs
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {x z : Id} {A B B' : Ty} {f : Expr}
+    (hr : Renames x z B B') (hf : SemTypedIn O P Φ Γ f (.PiType [.Param x A] B))
+    (ha : SemTypedIn O P Φ Γ (.Variable z) A) :
+    SemTypedIn O P Φ Γ (.Application f [.Variable z]) B' := by
+  intro env hs hφ
+  obtain ⟨fv, hfv, hpi⟩ := hf env hs hφ
+  obtain ⟨av, hav, hA⟩ := ha env hs hφ
   cases env with
   | Env tys vars =>
     refine reduces_app_match hO hV hT hfv hpi (evalsList_cons hO hav evalsList_nil)
@@ -272,12 +280,12 @@ theorem hasType_function_inv (hT : Total P) {env : Env} {f : Value} {A B : Ty}
       · exact ⟨fuel, r, hr, upper_has_type.mp h3⟩
 
 /-- The elimination of a type of functions under a context. -/
-theorem semTyped_app_fn (hO : O.Sound) (hT : Total P) {Γ : List (Id × Ty)} {A B : Ty}
-    {f a : Expr} (hf : SemTyped O P Γ f (.FunctionType [A] B)) (ha : SemTyped O P Γ a A) :
-    SemTyped O P Γ (.Application f [a]) B := by
-  intro env hs
-  obtain ⟨fv, ⟨n, hn⟩, hfn⟩ := hf env hs
-  obtain ⟨av, hav, hA⟩ := ha env hs
+theorem semTyped_app_fn (hO : O.Sound) (hT : Total P) {Φ : Env → Prop} {Γ : List (Id × Ty)}
+    {A B : Ty} {f a : Expr} (hf : SemTypedIn O P Φ Γ f (.FunctionType [A] B))
+    (ha : SemTypedIn O P Φ Γ a A) : SemTypedIn O P Φ Γ (.Application f [a]) B := by
+  intro env hs hφ
+  obtain ⟨fv, ⟨n, hn⟩, hfn⟩ := hf env hs hφ
+  obtain ⟨av, hav, hA⟩ := ha env hs hφ
   obtain ⟨m, hm⟩ := evalsList_cons hO hav evalsList_nil
   obtain ⟨k, r, hk, hr⟩ := hasType_function_inv hT hfn hA
   refine ⟨r, ⟨max (max n m) k, ?_⟩, hr⟩

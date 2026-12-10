@@ -40,6 +40,20 @@ def SigSound (O : Oracle) (P : Program) (S : Sig) : Prop :=
 theorem sigSound_empty {O : Oracle} {P : Program} : SigSound O P Sig.empty :=
   fun _ _ _ h => by cases h
 
+/-- The calls that `C` allows, from the environments of which `I` holds, return values of the
+result types on values of the parameter types. A recursive function assumes it of its calls on
+arguments of a smaller measure, from the environments of its body. -/
+def SigSoundIn (O : Oracle) (P : Program) (S : Sig) (I : Env → Prop)
+    (C : Env → Id → Value → Prop) : Prop :=
+  ∀ f A B, S f = some (A, B) → Prim A ∧ Prim B ∧
+    ∀ env v, I env → C env f v → HasType O P (.Env [] []) v A →
+      ∃ r, (∃ fuel, call O P fuel f [] (env_types env) [v] = .Ok r) ∧
+        HasType O P (.Env [] []) r B
+
+theorem SigSound.in {O : Oracle} {P : Program} {S : Sig} (h : SigSound O P S)
+    {I : Env → Prop} {C : Env → Id → Value → Prop} : SigSoundIn O P S I C :=
+  fun f A B hf => let ⟨hA, hB, hc⟩ := h f A B hf; ⟨hA, hB, fun _ v _ _ hv => hc _ v hv⟩
+
 section
 variable {O : Oracle} {P : Program}
 
@@ -54,25 +68,27 @@ theorem evals_call (hO : O.Sound) {env : Env} {f : Id} {tps : List Ty} {args : L
   rw [eval, eval_list_mono hO (by omega) hn]
   exact (call_mono_all hO (by omega) f tps (env_types env) vs).ok hk
 
-/-- A call under a context, by the signature of the function. -/
-theorem semTyped_call (hO : O.Sound) {S : Sig} (hS : SigSound O P S) {Γ : List (Id × Ty)}
-    {f : Id} {A B : Ty} {a : Expr} (hf : S f = some (A, B)) (ha : SemTyped O P Γ a A) :
-    SemTyped O P Γ (.FunctionInvocation f [] [a]) B := by
-  intro env hs
+/-- A call under a context, by the signature of the function, where the call is one that `C`
+allows. -/
+theorem semTyped_call (hO : O.Sound) {S : Sig} {I Φ : Env → Prop}
+    {C : Env → Id → Value → Prop} (hS : SigSoundIn O P S I C) (hI : ∀ env, Φ env → I env)
+    {Γ : List (Id × Ty)} {f : Id} {A B : Ty} {a : Expr} (hf : S f = some (A, B))
+    (ha : SemTypedIn O P Φ Γ a A)
+    (hc : ∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env a v → C env f v) :
+    SemTypedIn O P Φ Γ (.FunctionInvocation f [] [a]) B := by
+  intro env hs hφ
   obtain ⟨hA, hB, hcall⟩ := hS f A B hf
-  obtain ⟨av, hav, hav'⟩ := ha env hs
-  obtain ⟨r, hk, hr⟩ := hcall (env_types env) av (hA.hasType_env hav')
+  obtain ⟨av, hav, hav'⟩ := ha env hs hφ
+  obtain ⟨r, hk, hr⟩ := hcall env av (hI env hφ) (hc env hs hφ av hav) (hA.hasType_env hav')
   exact ⟨r, evals_call hO (evalsList_cons hO hav evalsList_nil) hk, hB.hasType_env hr⟩
 
-/-- The body of a function of one parameter, typed in the environment that binds the parameter
-to a value of its type, gives the function's calls on that value their result. -/
-theorem call_of_semTyped (hO : O.Sound) {f x : Id} {body : Expr} {A B : Ty}
-    (hdef : Defines P f [] [x] body) (hA : Prim A) (hB : Prim B)
-    (hb : SemTyped O P [(x, A)] body B) (tenv : List TypeBinding) {v : Value}
-    (hv : HasType O P (.Env [] []) v A) :
+/-- The body of a function of one parameter, reducing in the environment that binds the
+parameter to a value, gives the function's calls on that value their result. -/
+theorem call_of_reduces (hO : O.Sound) {f x : Id} {body : Expr} {B : Ty}
+    (hdef : Defines P f [] [x] body) (hB : Prim B) (tenv : List TypeBinding) {v : Value}
+    (hb : Reduces O P (.Env [] [.Binding x v]) body B) :
     ∃ r, (∃ fuel, call O P fuel f [] tenv [v] = .Ok r) ∧ HasType O P (.Env [] []) r B := by
-  obtain ⟨r, hr, ht⟩ := hb (.Env [] [.Binding x v])
-    ⟨.Env [] [], v, rfl, trivial, hA.hasType_env hv⟩
+  obtain ⟨r, hr, ht⟩ := hb
   refine ⟨r, call_of_body hO hdef (bs := [.Binding x v]) (by simp [bind_all]) ?_,
     hB.hasType_env ht⟩
   simpa [bind_types] using hr
