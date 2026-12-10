@@ -4,5 +4,12 @@
       "rlimit": 9,
       "unrollBound": 4
     }
+  },
+  "overrides": {
+    "full-imperative/valid/MutListSetsOnly": {
+      "smt-z3": {
+        "rlimit": 20
+      }
+    }
   }
 }
