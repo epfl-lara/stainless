@@ -75,6 +75,9 @@ theorem SigSound.in {O : Oracle} {P : Program} {S : Sig} (h : SigSound O P S)
     {I : Env → Prop} {C : Env → Id → List Value → Prop} : SigSoundIn O P S I C :=
   fun f tparams As B hf env tps vs _ _ hv => h f tparams As B hf tps (env_types env) vs hv
 
+/-- `I` holds of an environment's extensions. -/
+def Prepends (I : Env → Prop) : Prop := ∀ env x v, I env → I (env_bind env x v)
+
 theorem bind_all_cons_inv {x : Id} {xs : List Id} {vs : List Value} {bs : List Binding}
     (h : bind_all (x :: xs) vs = .Ok bs) :
     ∃ v vs' bs', vs = v :: vs' ∧ bs = .Binding x v :: bs' ∧ bind_all xs vs' = .Ok bs' := by

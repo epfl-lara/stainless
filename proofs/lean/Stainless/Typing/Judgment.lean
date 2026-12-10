@@ -6,6 +6,7 @@ import Stainless.Typing.Arrows
 import Stainless.Typing.Erasure
 import Stainless.Typing.Calls
 import Stainless.Typing.Instances
+import Stainless.Typing.Lambdas
 
 /-!
 # The typing judgment
@@ -13,8 +14,8 @@ import Stainless.Typing.Instances
 A typing judgment for a first fragment of Stainless's expressions, and its soundness: an
 expression that the judgment types evaluates, in every environment of the context, to a value
 of the type (`Typed.sound`). The judgment is SystemFR's, on the rules that hold of the
-semantics: variables, literals, `let`, `if`, pairs and their projections, lambdas of one
-parameter and their applications, and subsumption, whose side condition is the inclusion of the
+semantics: variables, literals, `let`, `if`, pairs and their projections, lambdas and their
+applications, calls to the program's functions, and subsumption, whose side condition is the inclusion of the
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
@@ -33,7 +34,9 @@ parameter and may be a type of functions: curried and higher-order functions are
 `Typing/Arrows.lean`). An application has the result type where it doesn't refer to the
 parameter (`app`), or with the parameter read as the argument where the argument is a variable
 (`appVar`), as SystemFR's substitution. A function typed by a lambda is one of the erased type
-(`erased`), which a parameter of a type of functions takes and `appFn` applies.
+(`erased`), which a parameter of a type of functions takes and `appFn` applies. Lambdas of several
+parameters of types of `Ground` (`lams`) and their applications (`apps`, where the result type
+doesn't refer to the parameters) are typed too (see `Typing/Lambdas.lean`).
 
 A context binds its variables most recent first, and a type is read in the environment of its
 binding and of the later ones that don't shadow its variables. So a variable has its type under
@@ -60,6 +63,12 @@ def BindLet (Φ : Env → Prop) (O : Oracle) (P : Program) (x : Id) (value : Exp
 which `Φ` holds. -/
 def BindLam (Φ : Env → Prop) (x : Id) (env : Env) : Prop :=
   ∃ env' v, env = env_bind env' x v ∧ Φ env'
+
+/-- What is known of the environments of the body of a lambda of several parameters: they bind
+the parameters in an environment of which `Φ` holds. -/
+def BindLams (Φ : Env → Prop) (ps : List Param) (env : Env) : Prop :=
+  ∃ tys vars vs bs, bind_all (param_ids ps) vs = .Ok bs ∧ env = .Env tys (append_env bs vars) ∧
+    Φ (.Env tys vars)
 
 /-- The typing judgment. `Typed O P S C Φ Γ e T` types `e` in the environments of `Γ` of which
 `Φ` holds: `Φ` gathers the conditions of the `if`s and the bindings around `e`, as the path
@@ -93,6 +102,13 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.Application f [.Variable z]) B'
   | appFn {Φ Γ f a A B} : Typed O P S C Φ Γ f (.FunctionType [A] B) → Typed O P S C Φ Γ a A →
       Typed O P S C Φ Γ (.Application f [a]) B
+  | lams {Φ Γ ps B body} : GroundParams ps → Erasable B →
+      Typed O P S C (BindLams Φ ps) (paramsCtx ps ++ Γ) body B →
+      Typed O P S C Φ Γ (.Lambda ps body) (.PiType ps B)
+  | apps {Φ Γ f args ps B} : GroundParams ps → (∀ x ∈ param_ids ps, NotFree x B) →
+      Typed O P S C Φ Γ f (.PiType ps B) → args.length = ps.length →
+      (∀ a A, (a, A) ∈ args.zip (param_types ps) → Typed O P S C Φ Γ a A) →
+      Typed O P S C Φ Γ (.Application f args) B
   | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
   | call {Φ Γ f tparams tps args As B As' B'} : S f = some (tparams, As, B) →
       args.length = As'.length → (∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A) →
@@ -107,9 +123,6 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       (∀ env, Sat O P Γ env → Φ env → Subtype O P env T U) → Typed O P S C Φ Γ e U
   | weaken {Φ Ψ Γ e T} : (∀ env, Sat O P Γ env → Ψ env → Φ env) → Typed O P S C Φ Γ e T →
       Typed O P S C Ψ Γ e T
-
-/-- `I` holds of an environment's extensions. -/
-def Prepends (I : Env → Prop) : Prop := ∀ env x v, I env → I (env_bind env x v)
 
 section
 variable {O : Oracle} {P : Program}
@@ -165,6 +178,10 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
+  | lams hg hB _ ih =>
+    exact semTyped_lams hO hV hg (fun x => notFree_erase x _) (fun _ _ => hasType_erase hO hB)
+      (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih
+  | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
@@ -274,6 +291,22 @@ theorem Typed.callInst (hO : O.Sound) (hR : Instance.RespectsInstances O)
 /-- The environment of a function's body: its parameters bound to values. -/
 def Root (params : List Id) (env : Env) : Prop :=
   ∃ tys vs bs, bind_all params vs = .Ok bs ∧ env = .Env tys bs
+
+/-- A lambda of two parameters, applied: `(λ(x: Int, y: Boolean). y)(1, true)`. -/
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hyx : y ≠ x) :
+    Typed O P S C Φ [] (.Application
+      (.Lambda [.Param x .IntegerType, .Param y .BooleanType] (.Variable y))
+      [.IntegerLiteral 1, .BooleanLiteral true]) .BooleanType := by
+  have hg : GroundParams [.Param x .IntegerType, .Param y .BooleanType] :=
+    .cons (.prim .int) (.cons (.prim .bool) .nil)
+  refine .apps hg (fun z _ => (Ground.prim .bool).notFree z)
+    (.lams hg (.same (Ground.prim .bool).erase)
+      (.var (.tail hyx ((Ground.prim .bool).notFree x) .head))) rfl ?_
+  simp only [param_types, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
+    List.not_mem_nil, or_false, Prod.mk.injEq]
+  rintro _ _ (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+  · exact .int
+  · exact .bool
 
 /-- A function whose body the judgment types, under the signatures of the functions defined
 before it, is total at its signature: the table extended with it is sound. Functions that don't
