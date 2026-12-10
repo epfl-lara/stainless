@@ -16,10 +16,13 @@ parameter and their applications, and subsumption, whose side condition is the i
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
-The rule for lambdas takes a parameter of a type of integers, Booleans or unit and a result
-type of `Erasable`, which may refer to the parameter and may be a type of functions: curried
-functions are typed (see `Typing/Arrows.lean` and `Typing/Erasure.lean`). The rule for
-applications is the one for a result type that doesn't refer to the parameter.
+The rule for lambdas takes a parameter of a type of `Ground` (integers, Booleans, unit and the
+types of functions between such types) and a result type of `Erasable`, which may refer to the
+parameter and may be a type of functions: curried and higher-order functions are typed (see
+`Typing/Arrows.lean`). An application has the result type where it doesn't refer to the
+parameter (`app`), or with the parameter read as the argument where the argument is a variable
+(`appVar`), as SystemFR's substitution. A function typed by a lambda is one of the erased type
+(`erased`), which a parameter of a type of functions takes and `appFn` applies.
 
 A context binds its variables most recent first, and a type is read in the environment of its
 binding and of the later ones that don't shadow its variables. So a variable has its type under
@@ -50,11 +53,15 @@ inductive Typed (O : Oracle) (P : Program) : List (Id × Ty) → Expr → Ty →
       Typed O P Γ (.Tuple [a, b]) (.TupleType [A, B])
   | select {Γ e ts} {i : Nat} {T} : Typed O P Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P Γ (.TupleSelect e ((i : Int) + 1)) T
-  | lam {Γ x A B body} : Ground A → Erasable B → NotFree x (erase B) →
-      Typed O P ((x, A) :: Γ) body B →
+  | lam {Γ x A B body} : Ground A → Erasable B → Typed O P ((x, A) :: Γ) body B →
       Typed O P Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Γ f a x A B} : NotFree x B → Typed O P Γ f (.PiType [.Param x A] B) →
       Typed O P Γ a A → Typed O P Γ (.Application f [a]) B
+  | appVar {Γ f x z A B B'} : Renames x z B B' → Typed O P Γ f (.PiType [.Param x A] B) →
+      Typed O P Γ (.Variable z) A → Typed O P Γ (.Application f [.Variable z]) B'
+  | appFn {Γ f a A B} : Typed O P Γ f (.FunctionType [A] B) → Typed O P Γ a A →
+      Typed O P Γ (.Application f [a]) B
+  | erased {Γ e T} : Erasable T → Typed O P Γ e T → Typed O P Γ e (erase T)
   | sub {Γ e T U} : Typed O P Γ e T → (∀ env, Sat O P Γ env → Subtype O P env T U) →
       Typed O P Γ e U
 
@@ -102,8 +109,12 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
       (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
   | select _ hi ih => exact fun env hs => reduces_select (ih env hs) hi
-  | lam hA hB hx _ ih =>
-    exact semTyped_lam hO hV hA hx (fun _ _ => hasType_erase hO hB) ih
+  | lam hA hB _ ih =>
+    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB) ih
+  | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
+  | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
+  | erased hT' _ ih =>
+    exact fun env hs => (ih env hs).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
   | sub _ hsub ih => exact fun env hs => reduces_sub (ih env hs) (hsub env hs)
 
@@ -111,21 +122,24 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 example {x : Id} {i : Int} :
     Typed O P [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
-  .app (Ground.int.notFree x)
-    (.lam .int (.same Ground.int.erase) (Ground.int.erase ▸ Ground.int.notFree x) (.var .head))
-    .int
+  .app (Ground.int.notFree x) (.lam .int (.same Ground.int.erase) (.var .head)) .int
 
 /-- A curried function is typed: the first projection of two integers. -/
 example {x y : Id} (hxy : x ≠ y) :
     Typed O P [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
   .lam .int (.pi .int)
-    (by
-      intro ps hps
-      simp [erase, erase_params, pair_type, pair_types, join_pairs] at hps
-      subst hps; simp)
-    (.lam .int (.same Ground.int.erase) (Ground.int.erase ▸ Ground.int.notFree y)
-      (.var (.tail hxy (Ground.int.notFree y) .head)))
+    (.lam .int (.same Ground.int.erase) (.var (.tail hxy (Ground.int.notFree y) .head)))
+
+/-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`. -/
+example {f x : Id} :
+    Typed O P [] (.Application
+      (.Lambda [.Param f (.FunctionType [.IntegerType] .IntegerType)]
+        (.Application (.Variable f) [.IntegerLiteral 1]))
+      [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
+  .app (Ground.int.notFree f)
+    (.lam (.fn .int .int) (.same Ground.int.erase) (.appFn (.var .head) .int))
+    (.erased (.pi .int) (.lam .int (.same Ground.int.erase) (.var .head)))
 
 end
 

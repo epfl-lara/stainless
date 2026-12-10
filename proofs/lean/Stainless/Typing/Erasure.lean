@@ -1,18 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Stainless.Typing.Arrows
+import Stainless.Typing.Weakening
 
 /-!
-# The values of a type are values of its erasure
+# Erased types
 
-The semantics types a closure at the erased result type as well as at the result type, so the
-rule for lambdas needs that the values of the result type are values of its erasure
-(`hasType_erase`). That holds of the types of `Erasable`: those that are their own erasure, the
-types of functions of one parameter of a type of `Ground`, whatever their result type, and the
-refinements of such types.
-
-It doesn't hold of every type. The erasure of a type of functions has the erased types of the
-parameters, which have more values than the parameters do, so a function of a refined parameter
-needn't be one of the erased parameter.
+Erasure is idempotent (`erase_erase`), and an erased type has no expressions, so no variable is
+free in it (`notFree_erase`).
 -/
 
 namespace Stainless.Typing
@@ -51,75 +44,103 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     simp [erase_all, erase_params, erase_erase t, erase_all_erase_params ps]
 end
 
-section
-variable {O : Oracle} {P : Program}
+/-! ## An erased type has no free variables -/
 
-/-- A function of one parameter of a type of `Ground` is a function of the erased type. -/
-theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : Ty}
-    (hA : Ground A) (h : HasType O P env f (.PiType [.Param y A] B)) :
-    HasType O P env f (.FunctionType [A] (erase B)) := by
-  obtain ⟨params, body, cenv, rfl, heq, hpart, hterm⟩ := hasType_pi.mp h
-  have hsingle : ∀ {vs}, ¬ O.Det (.have_types P env vs [A]) false →
-      ∃ v, vs = [v] ∧ HasType O P env v A := fun hd => mayHaveTypes_ground hA hd
-  -- whenever the closure returns on a value of `A`, the result is of the erased result type
-  have hres : ∀ vs fuel r, apply O P fuel (.ClosureV params body cenv) vs = .Ok r →
-      ¬ O.Det (.have_types P env vs [A]) false → HasType O P env r (erase B) := by
-    intro vs fuel r hr hd
-    obtain ⟨v, rfl, -⟩ := hsingle hd
-    refine (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).1 ?_
-    simp only [erase_params, hA.erase]
-    exact hd
-  have hfun : O.Det (.function_has_type P env (.ClosureV params body cenv) [A] (erase B))
-      true := by
-    refine Oracle.Det.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    intro vs fuel r
-    by_cases hr : apply O P fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
-    simp only [erase_all, hA.erase, erase_erase]
-    by_cases hd : O.Det (.have_types P env vs [A]) false
-    · simp [hqa _ _ hd]
-    · simp [hqa _ _ (hres vs fuel r hr hd)]
-  have hterm' : O.Det (.function_terminates P env (.ClosureV params body cenv) [A]) true := by
-    cases P with
-    | Program fs cs ss is eq ft =>
-      cases ft
-      · exact Oracle.Det.leaf fun _ _ => rfl
-      · refine Oracle.Det.step fun qa hqa => ?_
-        simp only [Oracle.rhsWith, decide_eq_true_eq]
-        intro vs
-        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hd : O.Det
-            (.have_types (.Program fs cs ss is eq .TotalFunctions) env vs [A]) false
-        · exact Or.inl (hqa _ _ hd)
-        · obtain ⟨v, rfl, hv⟩ := hsingle hd
-          exact Or.inr (hterm rfl [v]
-            (paramsHaveTypes_cons.mpr ⟨hv, paramsHaveTypes_nil⟩).may)
-  refine Oracle.Det.step fun qa hqa => ?_
-  simp only [Oracle.rhsWith]
-  rw [hqa _ _ hfun, hqa _ _ hterm']
-  simp only [Bool.and_true, decide_eq_true_eq]
-  rw [heq, resolve_params_cons hO, resolve_params_nil hO, resolve_cons hO, resolve_nil hO,
-    hA.resolve hO]
-  simp [erase_params, erase_all]
+/-- The type pairs no variables with itself: no expression of it has a free variable. -/
+def NoPairs (T : Ty) : Prop := ∀ rho ps, pair_type rho T T = some ps → ps = []
 
-/-- The types whose values are values of their erasure, as `hasType_erase` proves. -/
-inductive Erasable : Ty → Prop
-  | same {B} : erase B = B → Erasable B
-  | pi {y A B} : Ground A → Erasable (.PiType [.Param y A] B)
-  | refine {x u p} : Erasable u → Erasable (.RefinementType x u p)
+theorem join_nil {a b : Option (List IdPair)} {ps : List IdPair}
+    (ha : ∀ xs, a = some xs → xs = []) (hb : ∀ ys, b = some ys → ys = [])
+    (h : join_pairs a b = some ps) : ps = [] := by
+  cases a with
+  | none => simp [join_pairs] at h
+  | some xs =>
+    cases b with
+    | none => simp [join_pairs] at h
+    | some ys =>
+      simp only [join_pairs, Option.some.injEq] at h
+      rw [← h, ha xs rfl, hb ys rfl]; rfl
 
-/-- A value of a type of `Erasable` is a value of the erasure of the type. -/
-theorem hasType_erase (hO : O.Sound) {env : Env} {v : Value} {B : Ty} (hB : Erasable B)
-    (h : HasType O P env v B) : HasType O P env v (erase B) := by
-  induction hB with
-  | same he => rw [he]; exact h
-  | pi hA =>
-    simp only [erase, erase_params, hA.erase]
-    exact hasType_pi_erase hO hA h
-  | refine _ ih =>
-    simp only [erase]
-    exact ih (hasType_refinement.mp h).1
+theorem pairs_if_nil {c : Bool} : ∀ xs, pairs_if c = some xs → xs = [] := by
+  intro xs h
+  unfold pairs_if at h
+  split at h
+  · exact (Option.some.inj h).symm
+  · cases h
 
+/-- Types that pair no variables with themselves pair none as a list. -/
+theorem noPairs_list : ∀ {ts : List Ty}, (∀ t ∈ ts, NoPairs t) →
+    ∀ rho ps, pair_types rho ts ts = some ps → ps = []
+  | [], _, _, _, h => by simp only [pair_types, Option.some.injEq] at h; exact h.symm
+  | t :: ts, ht, rho, _, h => by
+    simp only [pair_types] at h
+    exact join_nil (ht t List.mem_cons_self rho)
+      (noPairs_list (fun u hu => ht u (List.mem_cons_of_mem _ hu)) rho) h
+
+theorem append_types_eq : ∀ xs ys : List Ty, append_types xs ys = xs ++ ys
+  | [], _ => rfl
+  | x :: xs, ys => by simp [append_types, append_types_eq xs ys]
+
+mutual
+theorem noPairs_erase : ∀ T : Ty, NoPairs (erase T)
+  | .TupleType ts => fun rho ps h => by
+    simp only [erase, pair_type] at h; exact noPairs_list (noPairsAll_erase_all ts) rho ps h
+  | .SetType u => fun rho ps h => by
+    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
+  | .BagType u => fun rho ps h => by
+    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
+  | .ArrayType u => fun rho ps h => by
+    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
+  | .MapType u w => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    exact join_nil (noPairs_erase u rho) (noPairs_erase w rho) h
+  | .FunctionType ts u => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    exact join_nil (noPairs_list (noPairsAll_erase_all ts) rho) (noPairs_erase u rho) h
+  | .ADTType _ ts => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    exact join_nil pairs_if_nil
+      (fun _ h' => join_nil pairs_if_nil (noPairs_list (noPairsAll_erase_all ts) rho) h') h
+  | .RefinementType _ u _ => fun rho ps h => by
+    simp only [erase] at h; exact noPairs_erase u rho ps h
+  | .PiType qs u => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    exact join_nil (noPairs_list (noPairsAll_erase_params qs) rho) (noPairs_erase u rho) h
+  | .SigmaType qs u => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    refine noPairs_list (fun t ht => ?_) rho ps h
+    rw [append_types_eq, List.mem_append, List.mem_singleton] at ht
+    rcases ht with ht | rfl
+    · exact noPairsAll_erase_params qs t ht
+    · exact noPairs_erase u
+  | .BVType _ _ | .FPType _ _ => fun rho ps h => by
+    simp only [erase, pair_type] at h
+    exact join_nil pairs_if_nil pairs_if_nil h
+  | .TypeParameter _ => fun rho ps h => by
+    simp only [erase, pair_type] at h; exact pairs_if_nil _ h
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .RoundingModeType | .PropType => fun rho ps h => by
+    simp only [erase, pair_type, Option.some.injEq] at h; exact h.symm
+
+theorem noPairsAll_erase_all : ∀ ts : List Ty, ∀ t ∈ erase_all ts, NoPairs t
+  | [], _, h => by simp [erase_all] at h
+  | u :: ts, t, h => by
+    simp only [erase_all, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact noPairs_erase u
+    · exact noPairsAll_erase_all ts t h
+
+theorem noPairsAll_erase_params : ∀ qs : List Param, ∀ t ∈ erase_params qs, NoPairs t
+  | [], _, h => by simp [erase_params] at h
+  | .Param _ u :: qs, t, h => by
+    simp only [erase_params, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact noPairs_erase u
+    · exact noPairsAll_erase_params qs t h
 end
+
+/-- No variable is free in an erased type. -/
+theorem notFree_erase (x : Id) (T : Ty) : NotFree x (erase T) := fun ps h => by
+  rw [noPairs_erase T [] ps h]; simp
 
 end Stainless.Typing
