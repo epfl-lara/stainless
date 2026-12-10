@@ -5361,8 +5361,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_all from_))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -5397,8 +5397,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         false)
     | (Ty.PiType ps to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_params ps))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -5558,7 +5558,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | FunctionEquality.NoFunctionEquality =>
             false
           | FunctionEquality.ExtensionalEquality =>
-            (decide (∀ (vs : List Value), ((!(qa (Question.have_types P cenv vs (erase_all (param_types params))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P fuel a vs) = (Result.Ok x))) && (decide ((apply O P fuel b vs) = (Result.Ok y)))) && (qa (Question.ext_equal P x y))) = true)))) = true))))
+            (decide (∀ (vs : List Value), ((!(qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P fuel a vs) = (Result.Ok x))) && (decide ((apply O P fuel b vs) = (Result.Ok y)))) && (qa (Question.ext_equal P x y))) = true)))) = true))))
       | _ =>
         false)
     | (Value.TupleV xs) =>
@@ -5839,7 +5839,25 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | Result.OutOfFuel => Result.OutOfFuel))
     )
   resolve : ∀ (tenv : List TypeBinding) (t : Ty), O.resolve tenv t = (
-    (match t with
+    match t with
+    | Ty.IntegerType =>
+      t
+    | Ty.BooleanType =>
+      t
+    | Ty.UnitType =>
+      t
+    | Ty.CharType =>
+      t
+    | Ty.RealType =>
+      t
+    | Ty.StringType =>
+      t
+    | (Ty.BVType _ _) =>
+      t
+    | (Ty.FPType _ _) =>
+      t
+    | Ty.RoundingModeType =>
+      t
     | (Ty.TypeParameter x) =>
       (match (lookup_type tenv x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
@@ -5860,12 +5878,14 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       (Ty.ADTType s (O.resolve_all tenv ts))
     | (Ty.RefinementType x u prop) =>
       (Ty.RefinementType x (O.resolve tenv u) prop)
+    | Ty.PropType =>
+      t
     | (Ty.PiType ps u) =>
       (Ty.PiType (O.resolve_params tenv ps) (O.resolve tenv u))
     | (Ty.SigmaType ps u) =>
       (Ty.SigmaType (O.resolve_params tenv ps) (O.resolve tenv u))
-    | _ =>
-      t)
+    | (Ty.ArrayType base) =>
+      (Ty.ArrayType (O.resolve tenv base))
     )
   resolve_params : ∀ (tenv : List TypeBinding) (ps : List Param), O.resolve_params tenv ps = (
     (match ps with
@@ -5941,8 +5961,8 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_all from_))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -5977,8 +5997,8 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         false)
     | (Ty.PiType ps to) =>
       (match v with
-      | (Value.ClosureV params _ _) =>
-        (((decide ((erase_all (param_types params)) = (erase_params ps))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
+      | (Value.ClosureV params _ cenv) =>
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -6154,7 +6174,7 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
           | FunctionEquality.NoFunctionEquality =>
             false
           | FunctionEquality.ExtensionalEquality =>
-            (decide (∀ (vs : List Value), ((!(O.have_types P cenv vs (erase_all (param_types params)))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P fuel a vs) = (Result.Ok x))) && (decide ((apply O P fuel b vs) = (Result.Ok y)))) && (O.ext_equal P x y)) = true)))) = true))))
+            (decide (∀ (vs : List Value), ((!(O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P fuel a vs) = (Result.Ok x))) && (decide ((apply O P fuel b vs) = (Result.Ok y)))) && (O.ext_equal P x y)) = true)))) = true))))
       | _ =>
         false)
     | (Value.TupleV xs) =>

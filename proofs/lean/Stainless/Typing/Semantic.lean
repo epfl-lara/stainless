@@ -20,8 +20,7 @@ and a typing rule is a lemma that preserves this meaning.
 - A sound oracle answers that a value of a type has it (`HasType.answer`), and it is no
   hypothesis of the meaning of types: no theorem here assumes that a question is well-founded.
 - The first rules: variables, `let`, `if`, `assume`, subsumption, refinements, and the
-  introduction and elimination of Pi types (`hasType_lambda`, `reduces_lambda`, `hasType_app`,
-  `reduces_app`).
+  introduction and elimination of Pi types (`hasType_lambda`, `reduces_lambda`, `reduces_app`).
 
 A value is determined not to have a type as well (`O.Det _ false`), and a type that refers to
 itself through a quantifier may leave a value undetermined. A function of a Pi type returns a
@@ -29,12 +28,12 @@ value of the result type on all arguments that aren't determined not to have the
 (`ParamsMayHaveTypes`): those of the parameter types, where the parameter types determine all
 values (`ParamsMayHaveTypes.of_wf`).
 
-A program's function types are partial or total (Inox's `function-types`). Under both, a closure
-has a Pi type when every call that returns returns a value of the result type (`PiPartial`).
-Under `TotalFunctions` (`Total`, Inox's `--assume-checked`), it must also return on all values of
-the parameter types (`PiTerminates`), as in SystemFR. So Pi elimination holds with SystemFR's
-statement under total function types (`reduces_app`), and under partial ones it takes the
-termination of the application as a premise (`hasType_app`).
+Stainless's function types are total, as SystemFR's: the rules are stated of programs whose
+function types are (`Total`, the semantics' `TotalFunctions`), and they prove it. A closure has a
+Pi type when it returns on all values of the parameter types (`PiTerminates`) and every call
+that returns returns a value of the result type (`PiPartial`). Pi introduction proves both from
+the body reducing at the result type on these values (`hasType_lambda`), and Pi elimination
+gives SystemFR's statement (`reduces_app`).
 -/
 
 namespace Stainless.Typing
@@ -97,7 +96,8 @@ def Sat : List (Id × Ty) → Env → Prop
 def SemTyped (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   ∀ env, Sat O P Γ env → Reduces O P env e T
 
-/-- The program's function types are total (`TotalFunctions`, Inox's `--assume-checked`). -/
+/-- The program's function types are total (`TotalFunctions`): the typing rules are stated of
+such programs, and Pi introduction proves that the functions it types are. -/
 def Total : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
@@ -359,7 +359,8 @@ values of the parameter types. -/
 theorem hasType_pi {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     HasType O P env f (.PiType ps to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
-        erase_all (param_types params) = erase_params ps ∧
+        erase_all (O.resolve_all (env_types cenv) (param_types params)) =
+          erase_params (O.resolve_params (env_types env) ps) ∧
         PiPartial O P env f ps to ∧ (Total P → PiTerminates O P env f ps) := by
   rw [← piPartial_iff, ← piTerminates_iff]
   constructor
@@ -519,44 +520,42 @@ theorem piTerminates_closure (hO : O.Sound) {env : Env} {params ps : List Param}
     rw [apply, dite_eq_right_of_eq_false (eq_false (by omega)), hids, hbs]
     simpa using eval_mono hO (by omega) hn
 
-/-- Pi introduction: a lambda whose body, whenever it returns, returns a value of the result
-type. The lambda's parameters and the type's are named alike, so that the body's environment
-is the one that interprets the result type. When the program's function types are partial,
-the body need not terminate; when they are total, it must, on the parameter types. -/
+/-- Pi introduction, SystemFR's rule: a lambda whose body reduces at the result type on all
+values of the parameter types. The lambda's parameters and the type's are named alike, so that
+the body's environment is the one that interprets the result type. The semantics also types the
+result at the erased types, on the values of the erased parameter types where the body
+returns. -/
 theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
-    (herase : erase_all (param_types params) = erase_params ps)
+    (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
+      erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hb : ∀ vs bs r, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
-      Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
-    (hterm : Total P → ∀ vs bs, ParamsMayHaveTypes O P env vs ps →
-      bind_all (param_ids ps) vs = .Ok bs →
-      ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
+    (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
+      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     HasType O P env (.ClosureV params body env) (.PiType ps to) := by
   refine hasType_pi.mpr ⟨params, body, env, rfl, herase, fun vs fuel r bs hbs hr => ?_,
-    fun hT => piTerminates_closure hO hids (hterm hT)⟩
+    fun _ => piTerminates_closure hO hids fun vs bs hvs hbs =>
+      (hb vs bs hvs hbs).imp fun _ h => h.1⟩
   have hev := evals_of_apply (hids ▸ hbs) hr
-  exact ⟨fun h => herased vs bs r h hbs hev, fun h => hb vs bs r h hbs hev⟩
+  refine ⟨fun h => herased vs bs r h hbs hev, fun h => ?_⟩
+  obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
+  exact Evals.unique hO hr' hev ▸ ht
 
 theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
-    (herase : erase_all (param_types params) = erase_params ps)
+    (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
+      erase_params (O.resolve_params (env_types env) ps))
     (herased : ∀ vs bs r, MayHaveTypes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hb : ∀ vs bs r, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
-      Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
-    (hterm : Total P → ∀ vs bs, ParamsMayHaveTypes O P env vs ps →
-      bind_all (param_ids ps) vs = .Ok bs →
-      ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
+    (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
+      Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hb hterm⟩
+  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hb⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
@@ -571,22 +570,7 @@ theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Ex
   dsimp only at hk'
   rwa [eval_list_mono hO (by omega) hm] at hk'
 
-/-- Pi elimination: when an application of a function of a Pi type to arguments of its parameter
-types returns, its value has the result type, interpreted where the parameters are bound to the
-arguments. With partial function types, the application returning is a hypothesis. -/
-theorem hasType_app (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
-    {vs : List Value} {ps : List Param} {to : Ty}
-    (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
-    (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps)
-    (hr : Evals O P env (.Application callee args) r) :
-    ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
-      HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to := by
-  obtain ⟨_, _, _, _, _, hall, _⟩ := hasType_pi.mp hpi
-  obtain ⟨bs, hbs⟩ := bind_all_ok hvs.may
-  obtain ⟨k, hk⟩ := evals_app_inv hO hf hargs hr
-  exact ⟨bs, hbs, (hall vs k r bs hbs hk).2 hvs.may⟩
-
-/-- Pi elimination with total function types: SystemFR's rule. Applying a function of a Pi type
+/-- Pi elimination, SystemFR's rule. Applying a function of a Pi type
 to arguments of its parameter types returns a value of the result type, interpreted where the
 parameters are bound to the arguments. -/
 theorem reduces_app (hO : O.Sound) (hT : Total P) {env : Env} {callee : Expr} {args : List Expr}

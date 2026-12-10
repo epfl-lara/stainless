@@ -56,7 +56,7 @@ theorem not_closure {b b' : Value} (h : EV b b') (hn : ∀ ps e env, b ≠ .Clos
 theorem band_not {p q : Prop} : (!(decide p) && !(decide q)) = true ↔ ¬ p ∧ ¬ q := by
   by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
 
-theorem sim_ext_equal (hV : RespectsValues O) {P : Program} {a b : Value} {q' : Question}
+theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b : Value} {q' : Question}
     (h : QE (.ext_equal P a b) q') : Sim O polN (.ext_equal P a b) q' := by
   cases q' <;> try exact h.elim
   rename_i P' a' b'
@@ -106,8 +106,10 @@ theorem sim_ext_equal (hV : RespectsValues O) {P : Program} {a b : Value} {q' : 
       · exact Imp.refl _ _
       · obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
         refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], G.closed (by
-            rw [erase_param_types, erase_param_types]; exact erase_params_closed hxs)⟩))
+          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], by
+            simp only [env_types]
+            rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs]
+            exact G.refl_nil (refl_types _ [] Diag.nil fun t _ rho hd => refl_type hd t)⟩))
             (Imp.or ?_ ?_)
         all_goals first
           | (refine Imp.dec ?_ ?_
