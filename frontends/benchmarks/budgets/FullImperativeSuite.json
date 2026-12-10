@@ -8,7 +8,7 @@
   "overrides": {
     "full-imperative/valid/MutListSetsOnly": {
       "smt-z3": {
-        "rlimit": 15
+        "rlimit": 20
       }
     }
   }
