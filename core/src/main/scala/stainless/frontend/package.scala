@@ -73,20 +73,6 @@ import inox.collections.*
     }
   }
 
-  /** Whether GenC runs: the frontend then also extracts the `@ignore` functions and the bodies of the `@extern`
-    * functions, which GenC compiles and verification ignores (see [[extraction.xlang.GencVisibleDefinitions]]). */
-  def runsGenC(using ctx: inox.Context): Boolean =
-    getActiveComponents(ctx).exists(c => c == genc.GenCComponent || c == testgen.GenCTestGenComponent)
-
-  /** Whether the definition is from the library of Stainless, or annotated with `@library`. GenC compiles what
-    * Stainless supports of the `@extern` and `@ignore` definitions of the library, while those of the user have to be
-    * supported. */
-  def isLibrary(id: Identifier, flags: Seq[xt.Flag]): Boolean =
-    flags.exists(_.name == "library") || (id match {
-      case si: ast.SymbolIdentifier => si.symbol.path.headOption.contains("stainless")
-      case _ => false
-    })
-
   /** Get one callback for all active components. */
   def getCallBack(using ctx: inox.Context): CallBack = {
     val activeComponents = getActiveComponents(ctx)

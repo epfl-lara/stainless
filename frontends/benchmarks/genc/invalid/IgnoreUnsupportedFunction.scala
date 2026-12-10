@@ -3,13 +3,13 @@ import stainless.io.*
 
 object IgnoreUnsupportedFunction:
 
-  // GenC compiles the @ignore functions: they have to be supported, and exceptions are not
-  @ignore
+  // GenC compiles the @ignore @gencVisible functions: they have to be supported, and exceptions are not
+  @ignore @gencVisible
   def parse(x: Int): Int =
     try x.toString.toInt
     catch case _: NumberFormatException => 0
 
-  @extern
+  @extern @gencVisible
   def same(x: Int): Int = {
     parse(x)
   }.ensuring(res => res == x)

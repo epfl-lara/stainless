@@ -1,0 +1,3 @@
+[ Error  ] GencVisibleFieldAccess.scala:7:21: Cannot access @ignore @gencVisible field `ticks` outside of @extern @gencVisible and @ignore @gencVisible functions.
+               def read: Int = ticks
+                               ^^^^^

@@ -3,9 +3,9 @@ import stainless.io.*
 
 object ExternUnknownClass:
 
-  // GenC compiles the body of an @extern function that has no @cCode.function implementation:
+  // GenC compiles the body of an @extern @gencVisible function:
   // it cannot use a class that Stainless does not know
-  @extern
+  @extern @gencVisible
   def count(x: Int): Int = {
     require(0 <= x)
     val seen = new java.util.ArrayList[String]()

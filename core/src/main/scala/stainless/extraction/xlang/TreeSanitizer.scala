@@ -252,9 +252,9 @@ trait TreeSanitizer { self =>
 
   /** Detects accesses to @ignored fields
     *
-    * The `@ignore` fields are removed for verification (see [[GencVisibleDefinitions]]), along with their arguments
-    * in the constructions of their class, which are thus allowed anywhere. Their accesses are only allowed in what
-    * verification never sees: the `@ignore` functions, the bodies of the `@extern` functions, and their own accessors.
+    * The `@ignore @gencVisible` fields are removed for verification (see [[GencVisibleDefinitions]]), along with
+    * their arguments in the constructions of their class, which are thus allowed anywhere. Their accesses are allowed
+    * in the `@gencVisible` functions, which are removed or erased for verification, and in their own accessors.
     */
   private class IgnoredFields(override val trees: self.trees.type, syms: Symbols, ctx: inox.Context)
     extends Sanitizer(syms, ctx) with OOSelfTreeTraverser {
@@ -266,26 +266,25 @@ trait TreeSanitizer { self =>
 
     override def sanitize(): Seq[MalformedStainlessCode] = {
       errors = ListBuffer.empty
-      symbols.functions.values.toSeq.filterNot(isRemoved).foreach { fd =>
-        if (fd.flags contains Extern) {
-          // Verification only sees the contract of an `@extern` function
-          val specced = exprOps.BodyWithSpecs(fd.fullBody)
-          traverse(fd.copy(fullBody = specced.withBody(NoTree(fd.returnType).copiedFrom(fd.fullBody)).reconstructed))
-        } else traverse(fd)
-      }
+      symbols.functions.values.toSeq.filterNot(isGencVisibleOnly).foreach(traverse)
       errors.toSeq
     }
 
-    /** Whether `fd` is removed for verification: it is `@ignore`, or the accessor of an `@ignore` field. */
-    private def isRemoved(fd: FunDef): Boolean =
-      (fd.flags contains Ignore) || (fd.flags.collectFirst { case IsAccessor(Some(id)) => id } match {
+    private def isGencVisibleField(field: ValDef): Boolean = (field.flags contains Ignore) && (field.flags contains GencVisible)
+
+    /** Whether verification never sees the body of `fd`, which only GenC compiles. */
+    private def isGencVisibleOnly(fd: FunDef): Boolean =
+      (fd.flags contains GencVisible) || (fd.flags.collectFirst { case IsAccessor(Some(id)) => id } match {
         case Some(id) => fd.flags.collectFirst { case IsMethodOf(cid) => cid }
-          .flatMap(symbols.lookupClass).exists(_.fields.exists(f => f.id == id && (f.flags contains Ignore)))
+          .flatMap(symbols.lookupClass).exists(_.fields.exists(f => f.id == id && isGencVisibleField(f)))
         case None => false
       })
 
     private def ignoredFieldError(e: Expr, field: ValDef): MalformedStainlessCode =
-      MalformedStainlessCode(e, s"Cannot access ignored field `${field.id.asString}` from non-extern context.")
+      if (isGencVisibleField(field))
+        MalformedStainlessCode(e, s"Cannot access @ignore @gencVisible field `${field.id.asString}` outside of " +
+          "@extern @gencVisible and @ignore @gencVisible functions.")
+      else MalformedStainlessCode(e, s"Cannot access ignored field `${field.id.asString}` from non-extern context.")
 
     private def isFieldAccessor(id: Identifier): Boolean =
       symbols.getFunction(id).isAccessor
@@ -322,6 +321,13 @@ trait TreeSanitizer { self =>
         ct.lookupClass match {
           case None =>
             errors += MalformedStainlessCode(e, s"Cannot find class for type `${ct.asString}`.")
+
+          case Some(tcd) if tcd.fields.exists(f => (f.flags contains Ignore) && !isGencVisibleField(f)) =>
+            val ignoredFields = tcd.fields.filter(f => (f.flags contains Ignore) && !isGencVisibleField(f)).map(_.id.asString).mkString(", ")
+            errors += MalformedStainlessCode(e,
+              s"Cannot build an instance of a class with ignored fields in non-extern context " +
+              s"(${ct.asString} has ignored fields: $ignoredFields)."
+            )
 
           case _ => super.traverse(e)
         }

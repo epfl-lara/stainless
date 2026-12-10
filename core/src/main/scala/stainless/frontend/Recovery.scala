@@ -34,10 +34,9 @@ class Recovery(symbols: xt.Symbols)(using val context: inox.Context) {
 
   private val strategy: RecoveryStrategy = RecoverExternTypes
 
-  /** Whether the frontend kept the body of this `@extern` or `@ignore` function of the user for GenC to compile it. */
+  /** Whether GenC compiles this `@gencVisible` function, whose dependencies thus have to be supported. */
   private def isCompiledByGenC(fd: xt.FunDef): Boolean =
-    runsGenC && (fd.flags.contains(xt.Extern) || fd.flags.contains(xt.Ignore)) &&
-    xt.exprOps.BodyWithSpecs(fd.fullBody).hasBody && !isLibrary(fd.id, fd.flags)
+    fd.flags.contains(xt.GencVisible) && !fd.flags.exists(f => f.name == "cCode.function" || f.name == "cCode.drop")
 
   def recover(missings: Map[Identifier, Set[Identifier]]): RecoveryResult = {
     val definitions = (
@@ -47,7 +46,7 @@ class Recovery(symbols: xt.Symbols)(using val context: inox.Context) {
     ).toSeq
 
     val recovered = definitions map {
-      // GenC compiles the body of this function, which is thus not dropped: its dependencies have to be supported
+      // GenC compiles this function, whose body is thus not dropped
       case fd: xt.FunDef if (missings contains fd.id) && isCompiledByGenC(fd) =>
         Left((fd, missings(fd.id)))
 
@@ -229,8 +228,7 @@ object RecoverExternTypes extends RecoveryStrategy {
   }
 
   override protected def recoverFunction(fd: xt.FunDef, missing: Set[Identifier]): Recovered[xt.FunDef] = {
-    // The `@ignore` functions, which are only extracted for GenC, are removed for verification
-    if (!fd.flags.contains(xt.Extern) && !fd.flags.contains(xt.Ignore))
+    if (!fd.flags.contains(xt.Extern))
       return Left(fd -> missing)
 
     val externTypes = fd.params.map(ExternType(_)) ++ Seq(ExternType(fd.returnType, fd.flags contains xt.IsPure))

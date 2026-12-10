@@ -11,6 +11,9 @@ trait Trees extends innerclasses.Trees { self =>
 
   case object Ignore extends Flag("ignore", Seq.empty)
 
+  /** Keeps an [[Ignore]]d or [[Extern]] definition for GenC (see [[GencVisibleDefinitions]]). */
+  case object GencVisible extends Flag("gencVisible", Seq.empty)
+
   /** Strictness flag for bitvector types that cannot be cast implicitly */
   case object StrictBV extends Flag("strict-bv", Seq.empty)
 
@@ -28,6 +31,7 @@ trait Trees extends innerclasses.Trees { self =>
 
   override def extractFlag(name: String, args: Seq[Expr]): Flag = (name, args) match {
     case ("ignore", Seq()) => Ignore
+    case ("gencVisible", Seq()) => GencVisible
     case _ => super.extractFlag(name, args)
   }
 
@@ -347,6 +351,7 @@ trait TreeDeconstructor extends innerclasses.TreeDeconstructor {
 
   override def deconstruct(f: s.Flag): DeconstructedFlag = f match {
     case s.Ignore => (Seq(), Seq(), Seq(), (_, _, _) => t.Ignore)
+    case s.GencVisible => (Seq(), Seq(), Seq(), (_, _, _) => t.GencVisible)
     case s.StrictBV => (Seq(), Seq(), Seq(), (_, _, _) => t.StrictBV)
     case s.IsMemberOf(id) => (Seq(id), Seq(), Seq(), (ids, _, _) => t.IsMemberOf(ids.head))
     case s.IsObject => (Seq(), Seq(), Seq(), (_, _, _) => t.IsObject)

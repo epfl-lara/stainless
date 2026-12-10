@@ -3,9 +3,9 @@ import stainless.io.*
 
 object ExternUnsupportedBody:
 
-  // GenC compiles the body of an @extern function that has no @cCode.function implementation:
+  // GenC compiles the body of an @extern @gencVisible function:
   // it has to be supported, and exceptions are not
-  @extern
+  @extern @gencVisible
   def parse(x: Int): Int = {
     require(0 <= x)
     try x.toString.toInt

@@ -1,3 +1,0 @@
-[ Error  ] IgnoredFieldAccess.scala:7:21: Cannot access ignored field `ticks` from non-extern context.
-               def read: Int = ticks
-                               ^^^^^

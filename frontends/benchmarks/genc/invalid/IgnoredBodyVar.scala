@@ -5,11 +5,10 @@ object IgnoredBodyVar:
 
   final case class Counter(start: Int):
 
-    // GenC compiles the @ignore definitions, but a mutable field has to be a constructor parameter:
-    // GenC rejects this one, instead of dropping it as verification does
-    @ignore var ticks: Int = 0
+    // GenC compiles the @ignore @gencVisible definitions, but a mutable field has to be a constructor parameter
+    @ignore @gencVisible var ticks: Int = 0
 
-    @extern
+    @extern @gencVisible
     def tick(): Unit =
       ticks = ticks + 1
 

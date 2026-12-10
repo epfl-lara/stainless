@@ -113,6 +113,12 @@ which instruct Stainless to handle some functions or objects in a specialized wa
 |                           | does not understand.                                           |
 |                           | See the corresponding :doc:`documentation page <wrap>`.        |
 +---------------------------+----------------------------------------------------------------+
+| ``@gencVisible``          | Keep an ``@ignore`` or ``@extern`` definition for GenC:        |
+|                           | verification removes ``@ignore @gencVisible`` functions and    |
+|                           | constructor fields, and only uses the contracts of             |
+|                           | ``@extern @gencVisible`` functions, while GenC compiles them.  |
+|                           | See :ref:`genc-visible`.                                       |
++---------------------------+----------------------------------------------------------------+
 | ``@inline``               | Inline this function. Stainless will refuse to inline          |
 |                           | (mutually) recursive functions.                                |
 +---------------------------+----------------------------------------------------------------+

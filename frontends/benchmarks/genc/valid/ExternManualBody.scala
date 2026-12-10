@@ -27,10 +27,10 @@ object ExternManualBody:
       case _: NumberFormatException => 0
   }.ensuring(res => 0 <= res && res <= 1000)
 
-  /** The Scala body is extracted by Stainless, which would however reject it if it were not ignored: it tests
-   *  functions for equality.
+  /** The Scala body would be rejected if it were not ignored: it tests functions for equality. The function is
+   *  `@gencVisible`, but its C implementation prevails.
    */
-  @extern
+  @extern @gencVisible
   @cCode.function(
     code = """
       |int32_t __FUNCTION__(int32_t x) {
