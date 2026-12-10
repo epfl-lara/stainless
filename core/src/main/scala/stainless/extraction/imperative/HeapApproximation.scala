@@ -206,9 +206,13 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
       case HeapOriginalValue(slot) => slot.tpe
     }
 
-    /** Whether this value may be of type `target`, as far as its type tells: unless both are classes, neither deriving from the other. */
-    def canBe(target: Type)(using Symbols): Boolean = (resolveType.getType, target.getType) match {
-      case (own: ClassType, other: ClassType) => own.id == other.id || own.tcd.ancestors.exists(_.id == other.id) || other.tcd.ancestors.exists(_.id == own.id)
+    /** Whether this value may be of type `target`, as far as its type tells: unless both are classes that no class derives from,
+     * such as two traits that a case class extends both.
+     */
+    def canBe(target: Type)(using symbols: Symbols): Boolean = (resolveType.getType, target.getType) match {
+      case (own: ClassType, other: ClassType) =>
+        val ownCd = symbols.getClass(own.id)
+        (ownCd +: ownCd.descendants).exists(cd => cd.id == other.id || cd.ancestors.exists(_.id == other.id))
       case _ => true
     }
   }
