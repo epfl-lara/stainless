@@ -3,6 +3,7 @@ import Stainless.Typing.Weakening
 import Stainless.Typing.Tuples
 import Stainless.Typing.Base
 import Stainless.Typing.Arrows
+import Stainless.Typing.Erasure
 
 /-!
 # The typing judgment
@@ -16,7 +17,9 @@ types' values. Function types are total, so soundness is stated of programs whos
 are (`Total`).
 
 The rule for lambdas takes a parameter of a type of integers, Booleans or unit and a result
-type that is its own erasure and doesn't refer to the parameter (see `Typing/Arrows.lean`).
+type of `Erasable`, which may refer to the parameter and may be a type of functions: curried
+functions are typed (see `Typing/Arrows.lean` and `Typing/Erasure.lean`). The rule for
+applications is the one for a result type that doesn't refer to the parameter.
 
 A context binds its variables most recent first, and a type is read in the environment of its
 binding and of the later ones that don't shadow its variables. So a variable has its type under
@@ -47,7 +50,7 @@ inductive Typed (O : Oracle) (P : Program) : List (Id × Ty) → Expr → Ty →
       Typed O P Γ (.Tuple [a, b]) (.TupleType [A, B])
   | select {Γ e ts} {i : Nat} {T} : Typed O P Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P Γ (.TupleSelect e ((i : Int) + 1)) T
-  | lam {Γ x A B body} : Ground A → NotFree x B → erase B = B →
+  | lam {Γ x A B body} : Ground A → Erasable B → NotFree x (erase B) →
       Typed O P ((x, A) :: Γ) body B →
       Typed O P Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Γ f a x A B} : NotFree x B → Typed O P Γ f (.PiType [.Param x A] B) →
@@ -99,7 +102,8 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
       (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
   | select _ hi ih => exact fun env hs => reduces_select (ih env hs) hi
-  | lam hA hx hB _ ih => exact semTyped_lam hO hV hA hx hB ih
+  | lam hA hB hx _ ih =>
+    exact semTyped_lam hO hV hA hx (fun _ _ => hasType_erase hO hB) ih
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
   | sub _ hsub ih => exact fun env hs => reduces_sub (ih env hs) (hsub env hs)
 
@@ -107,7 +111,21 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 example {x : Id} {i : Int} :
     Typed O P [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
-  .app (Ground.int.notFree x) (.lam .int (Ground.int.notFree x) Ground.int.erase (.var .head)) .int
+  .app (Ground.int.notFree x)
+    (.lam .int (.same Ground.int.erase) (Ground.int.erase ▸ Ground.int.notFree x) (.var .head))
+    .int
+
+/-- A curried function is typed: the first projection of two integers. -/
+example {x y : Id} (hxy : x ≠ y) :
+    Typed O P [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
+      (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
+  .lam .int (.pi .int)
+    (by
+      intro ps hps
+      simp [erase, erase_params, pair_type, pair_types, join_pairs] at hps
+      subst hps; simp)
+    (.lam .int (.same Ground.int.erase) (Ground.int.erase ▸ Ground.int.notFree y)
+      (.var (.tail hxy (Ground.int.notFree y) .head)))
 
 end
 

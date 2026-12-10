@@ -14,8 +14,9 @@ The semantics types a closure on the values that aren't determined not to have t
 of its parameters, at the erased result type, as well as on those of the parameter types. So the
 rule for lambdas is stated where the two agree: the parameter is of a type whose values the
 semantics decides and that is its own erasure (`Ground`: integers, Booleans, unit), and the
-result type is its own erasure. The result type doesn't refer to the parameter: the function
-types of this fragment aren't dependent.
+values of the result type are values of its erasure, which `Typing/Erasure.lean` proves of the
+types of `Erasable`. The result type may refer to the parameter. The rule for applications is
+the one for a result type that doesn't.
 -/
 
 namespace Stainless.Typing
@@ -94,9 +95,10 @@ theorem bind_all_single {x : Id} {v : Value} {bs : List Binding}
   exact h.symm
 
 /-- Pi introduction under a context, for a parameter of a type of `Ground` and a result type
-that is its own erasure and doesn't refer to the parameter. -/
+whose values are values of its erasure. The result type may refer to the parameter. -/
 theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty)} {x : Id}
-    {A B : Ty} {body : Expr} (hA : Ground A) (hx : NotFree x B) (hB : erase B = B)
+    {A B : Ty} {body : Expr} (hA : Ground A) (hx : NotFree x (erase B))
+    (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
     (hb : SemTyped O P ((x, A) :: Γ) body B) :
     SemTyped O P Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
   intro env hs
@@ -114,8 +116,8 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv] at hr
     obtain ⟨r', hr', ht⟩ := body_reduces v hv
-    rw [hB, Evals.unique hO hr hr']
-    exact hasType_of_bind hO hV hx ht
+    rw [Evals.unique hO hr hr']
+    exact hasType_of_bind hO hV hx (hB _ _ ht)
   · obtain ⟨v, rfl, hv⟩ := paramsMayHaveTypes_ground hA hvs
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv]
