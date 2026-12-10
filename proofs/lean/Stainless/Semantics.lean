@@ -5623,29 +5623,65 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
   value_eq : ∀ (P : Program) (fuel : Int) (a : Value) (b : Value), O.value_eq P fuel a b = (
     match a with
     | (Value.IntV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.IntV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.BoolV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.BoolV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | Value.UnitV =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | Value.UnitV =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.CharV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.CharV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.RealV _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.RealV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.StringV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.StringV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.BVV _ _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.BVV _ _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.FPV _ _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.FPV _ _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.RoundingModeV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.RoundingModeV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
         (O.values_eq P fuel xs ys)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.ClosureV _ _ _) =>
       Result.Stuck
     | (Value.SetV _ xs) =>
@@ -5660,7 +5696,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
@@ -5673,7 +5709,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.MapV _ _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
@@ -5693,7 +5729,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.ADTV c tps xs) =>
       (match b with
       | (Value.ADTV d _ ys) =>
@@ -5714,7 +5750,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
           else
             (Result.Ok false)))
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.PropV _ _) =>
       Result.Stuck
     | (Value.ArrayV xs) =>
@@ -5722,7 +5758,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | (Value.ArrayV ys) =>
         (O.values_eq P fuel xs ys)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     )
   values_eq : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value), O.values_eq P fuel xs ys = (
     (match xs with

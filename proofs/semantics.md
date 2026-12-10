@@ -385,8 +385,9 @@ agree on amounts from `0` to the width.
 An array is a value that holds its elements, indexed from `0` by `Int`s. At
 this layer, arrays are values: updating one gives a new array. Reading or
 updating out of bounds gets stuck, as does a negative size. Two arrays are
-equal when their elements are, and a value of `(ArrayType base)` is an array
-of fewer than `2^31` values of `base`.
+equal when their elements are, comparing an array with a value of another kind
+gets stuck, as Inox's equality does, and a value of `(ArrayType base)` is an
+array of fewer than `2^31` values of `base`.
 
 ```inox-sem
 (case eval (FiniteArray elems)
@@ -470,7 +471,7 @@ of fewer than `2^31` values of `base`.
 (case value-eq (ArrayV xs)
   (match b
     ((ArrayV ys) (values-eq P fuel xs ys))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (case has-type (ArrayType base)
   (match v
