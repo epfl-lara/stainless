@@ -1,0 +1,18 @@
+[ Error  ] SameAsNoEq.scala:24:26: Cannot use `sameAs`: it compares the final states of the mutable argument `h`, of type `Handle`, with `==`: the class `Handle` is annotated `@noeq`
+             }.ensuring(sameAs(bump(h)))
+                                    ^
+[ Error  ] SameAsNoEq.scala:29:30: Cannot use `sameAs`: it compares the final states of the mutable argument `c`, of type `Cell`, with `==`: `Cell` is not a case class, so its values are compared by reference on the JVM
+             }.ensuring(sameAs(bumpCell(c)))
+                                        ^
+[ Error  ] SameAsNoEq.scala:34:29: Cannot use `sameAs`: it compares the final states of the mutable argument `t`, of type `T @noeq @mutable`, with `==`: the type parameter `T` is annotated `@noeq`
+             }.ensuring(sameAs(bumpAny(t, b)))
+                                       ^
+[ Error  ] SameAsNoEq.scala:40:26: Cannot use `sameAs`: it compares the final states of the mutable argument `a`, of type `Array[BigInt]`, with `==`: arrays are compared by reference on the JVM
+             }.ensuring(sameAs(fill(a)))
+                                    ^
+[ Error  ] SameAsNoEq.scala:45:27: Cannot use `sameAs`: it compares the final states of the mutable argument `b`, of type `Buffer`, with `==`: the field `data` of `Buffer` is of type `Array[BigInt]`, and arrays are compared by reference on the JVM
+             }.ensuring(sameAs(clear(b)))
+                                     ^
+[ Error  ] SameAsNoEq.scala:49:14: Cannot use `sameAs`: it compares the results, of type `Handle`, with `==`: the class `Handle` is annotated `@noeq`
+             }.ensuring(sameAs(make(x)))
+                        ^^^^^^^^^^^^^^^

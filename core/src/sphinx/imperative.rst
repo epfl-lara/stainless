@@ -358,7 +358,10 @@ but none on ``c``.
 * Its argument must be a call to a top-level function ``f`` (not a method or a local function). ``f``
   can be pure, or have effects on its arguments.
 * The arguments of ``f`` that have a mutable type must be distinct parameters of the observationally
-  equivalent method (``this`` is not allowed), and their type cannot contain arrays or mutable maps.
+  equivalent method (``this`` is not allowed).
+* The result of ``f``, and its arguments that have a mutable type, are compared with ``==`` to verify the
+  equivalence. Their types can thus not be ``@noeq`` types, such as a class annotated ``@noeq``, a class
+  that is not a case class, an array, or a ``@noeq`` type parameter.
 * The precondition of the observationally equivalent method must imply the precondition of ``f``, since
   ``f(args)`` is evaluated in the postcondition. It can be stronger: callers must then establish it.
 * Other conjuncts of the postcondition are verified, but are not visible to callers, who only see

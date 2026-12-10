@@ -22,7 +22,9 @@ import inox.collections.*
   * `res == f(old(x), ..., old(z))`. The `IsObservationallyEquivalent` flag is kept on the function.
   *
   * The mutable arguments of `f` must be distinct parameters of the function (recorded in the flag by the
-  * frontend, so `this` is excluded). Their types must not contain arrays, whose equality is not structural.
+  * frontend, so `this` is excluded). Neither their types nor the type of the result can be `@noeq` types (which
+  * include arrays), as they are compared with `==`: this is checked by `methods.EqualityCheck`, which removes
+  * the `@noeq` annotations before this phase.
   * `EffectsCheck` (or `EffectsChecker` with the old aliasing) then ensures that the function only has effects
   * on these parameters and on `@internallyMutable` fields.
   *
@@ -115,12 +117,7 @@ trait SameAsLowering extends ExtractionPipeline {
   private def lowerSameAs(params: Seq[ValDef], sameAsParams: Set[Identifier], res: Variable, call: FunctionInvocation)
                          (using symbols: s.Symbols): Expr = {
     val mutableArgs: Seq[Variable] = call.args.filter(arg => symbols.isMutableType(arg.getType)).map {
-      case v: Variable if sameAsParams(v.id) =>
-        if (mayContainArray(v.getType, Set()))
-          throw ImperativeEliminationException(v,
-            s"Mutable arguments of the function in `sameAs` cannot contain arrays, " +
-            s"but ${v.asString} has type ${v.getType.asString}")
-        v
+      case v: Variable if sameAsParams(v.id) => v
       case arg =>
         throw ImperativeEliminationException(arg,
           s"Mutable arguments of the function in `sameAs` must be parameters of the function, " +
@@ -147,20 +144,6 @@ trait SameAsLowering extends ExtractionPipeline {
         Let(copies(v), FreshCopy(Old(v).copiedFrom(v)).copiedFrom(v), e)
       }
     }
-  }
-
-  /** Whether values of type `tpe` may contain an array (or a mutable map), whose equality is not structural. */
-  private def mayContainArray(tpe: Type, visited: Set[Identifier])(using symbols: s.Symbols): Boolean = tpe match {
-    case _: ArrayType | _: MutableMapType => true
-    case tp: TypeParameter => tp.flags.contains(IsMutable)
-    case ct: ClassType =>
-      !visited(ct.id) && ct.tcd.fields.exists(vd => mayContainArray(vd.getType, visited + ct.id))
-    case adt: ADTType =>
-      !visited(adt.id) && adt.getSort.constructors.exists(_.fields.exists(vd => mayContainArray(vd.getType, visited + adt.id)))
-    // The base type of a RefinementType is hidden inside its ValDef, so the
-    // generic NAryType case would not see it (RefinementType deconstructs with no sub-types).
-    case RefinementType(vd, _) => mayContainArray(vd.tpe, visited)
-    case NAryType(tps, _) => tps.exists(mayContainArray(_, visited))
   }
 
   /** Wraps every occurrence of the given parameters in `e` with `old(...)`, leaving existing `old`s untouched. */
