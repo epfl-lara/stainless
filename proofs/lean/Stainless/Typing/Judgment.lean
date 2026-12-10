@@ -16,7 +16,7 @@ parameter and their applications, and subsumption, whose side condition is the i
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
-The rule for lambdas takes a parameter of a type of `Ground` (integers, Booleans, unit and the
+The rule for lambdas takes a parameter of a type of `Ground` (the primitive types and the
 types of functions between such types) and a result type of `Erasable`, which may refer to the
 parameter and may be a type of functions: curried and higher-order functions are typed (see
 `Typing/Arrows.lean`). An application has the result type where it doesn't refer to the
@@ -122,14 +122,14 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 example {x : Id} {i : Int} :
     Typed O P [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
-  .app (Ground.int.notFree x) (.lam .int (.same Ground.int.erase) (.var .head)) .int
+  .app ((Ground.prim .int).notFree x) (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)) .int
 
 /-- A curried function is typed: the first projection of two integers. -/
 example {x y : Id} (hxy : x ≠ y) :
     Typed O P [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
-  .lam .int (.pi .int)
-    (.lam .int (.same Ground.int.erase) (.var (.tail hxy (Ground.int.notFree y) .head)))
+  .lam (.prim .int) (.pi (.prim .int))
+    (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var (.tail hxy ((Ground.prim .int).notFree y) .head)))
 
 /-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`. -/
 example {f x : Id} :
@@ -137,9 +137,9 @@ example {f x : Id} :
       (.Lambda [.Param f (.FunctionType [.IntegerType] .IntegerType)]
         (.Application (.Variable f) [.IntegerLiteral 1]))
       [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
-  .app (Ground.int.notFree f)
-    (.lam (.fn .int .int) (.same Ground.int.erase) (.appFn (.var .head) .int))
-    (.erased (.pi .int) (.lam .int (.same Ground.int.erase) (.var .head)))
+  .app ((Ground.prim .int).notFree f)
+    (.lam (.fn (.prim .int) (.prim .int)) (.same (Ground.prim .int).erase) (.appFn (.var .head) .int))
+    (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)))
 
 end
 

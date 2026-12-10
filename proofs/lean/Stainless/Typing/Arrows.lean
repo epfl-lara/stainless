@@ -13,7 +13,7 @@ uses them.
 The semantics types a closure on the values that aren't determined not to have the erased types
 of its parameters, at the erased result type, as well as on those of the parameter types. So the
 rule for lambdas is stated where the two agree: the parameter is of a type whose values the
-semantics decides and that is its own erasure (`Ground`: integers, Booleans, unit), and the
+semantics decides and that is its own erasure (`Ground`), and the
 values of the result type are values of its erasure, which `Typing/Erasure.lean` proves of the
 types of `Erasable`. The result type may refer to the parameter. The rule for applications is
 the one for a result type that doesn't.
@@ -22,14 +22,30 @@ the one for a result type that doesn't.
 namespace Stainless.Typing
 open Stainless.Semantics Stainless.Equivalent
 
-/-- The types of integers, Booleans and unit, and the types of functions of one parameter from
-such a type to such a type. The semantics decides their values, and they are their own
-erasure. -/
+/-- The primitive types: a value has one by its shape. -/
+inductive Prim : Ty → Prop
+  | int : Prim .IntegerType
+  | bool : Prim .BooleanType
+  | unit : Prim .UnitType
+  | char : Prim .CharType
+  | real : Prim .RealType
+  | string : Prim .StringType
+  | bv {s w} : Prim (.BVType s w)
+  | fp {e s} : Prim (.FPType e s)
+  | rounding : Prim .RoundingModeType
+
+/-- The primitive types, and the types of functions of one parameter from such a type to such a
+type. The semantics decides their values, and they are their own erasure. -/
 inductive Ground : Ty → Prop
-  | int : Ground .IntegerType
-  | bool : Ground .BooleanType
-  | unit : Ground .UnitType
+  | prim {A} : Prim A → Ground A
   | fn {A B} : Ground A → Ground B → Ground (.FunctionType [A] B)
+
+/-- A value has a primitive type by its shape, whatever the environment. -/
+theorem Prim.hasType_env {O : Oracle} {P : Program} {A : Ty} (h : Prim A) {env env' : Env}
+    {v : Value} (hv : HasType O P env v A) : HasType O P env' v A := by
+  have := hv.rhs (Oracle.consistent_fill fun _ => false)
+  refine Oracle.Det.leaf fun _ _ => ?_
+  cases h <;> simpa only [Oracle.rhsWith] using this
 
 section
 variable {O : Oracle} {P : Program}
@@ -37,7 +53,7 @@ variable {O : Oracle} {P : Program}
 theorem Ground.erase {A : Ty} (h : Ground A) : erase A = A := by
   induction h with
   | fn _ _ ihA ihB => simp [Stainless.Semantics.erase, erase_all, ihA, ihB]
-  | _ => simp [Stainless.Semantics.erase]
+  | prim h => cases h <;> simp [Stainless.Semantics.erase]
 
 theorem Ground.notFree {A : Ty} (h : Ground A) (x : Id) : NotFree x A :=
   h.erase ▸ notFree_erase x A
@@ -46,7 +62,7 @@ theorem Ground.resolve (hO : O.Sound) {A : Ty} (h : Ground A) (tenv : List TypeB
     O.resolve tenv A = A := by
   induction h with
   | fn _ _ ihA ihB => rw [resolve_function hO, resolve_cons hO, resolve_nil hO, ihA, ihB]
-  | _ => rw [hO.resolve]
+  | prim h => cases h <;> rw [hO.resolve]
 
 /-- The semantics decides whether values have one type whose values it decides. -/
 theorem wf_haveTypes_single {A : Ty} {env : Env}
@@ -61,7 +77,7 @@ asks only whether values have the parameter type and the result type, which it d
 theorem Ground.wf {A : Ty} (h : Ground A) : ∀ (env : Env) (v : Value),
     O.WF (.has_type P env v A) := by
   induction h with
-  | int | bool | unit => intro env v; wf_leaf
+  | prim h => intro env v; cases h <;> wf_leaf
   | @fn A B hA hB ihA ihB =>
     intro env v
     have eA : erase_all [A] = [A] := by simp [erase_all, hA.erase]
