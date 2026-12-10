@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Stainless.Typing.Judgment
+import Stainless.Typing.Programs
 
 /-!
 # Recursive functions
@@ -73,65 +73,66 @@ theorem EvalsList.unique (hO : O.Sound) {env : Env} {es : List Expr} {vs ws : Li
 decrease the measure `m`. -/
 theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S : Sig}
     (hS : SigSound O P S) (m : Id → List Value → Nat)
-    (hR : ∀ f tparams As B, R f = some (tparams, As, B) → ∃ params body,
-      Defines P f tparams params body ∧ params.length = As.length ∧
-      (∀ x ∈ params, ∀ A ∈ As, NotFree x A) ∧ (∀ x ∈ params, NotFree x B) ∧
-      Typed O P (R.union S) (Decreases R m f params.length) (Root params) (params.zip As)
-        body B) :
+    (hR : ∀ f s, R f = some s → ∃ body, Defines P f s.tparams s.params body ∧
+      s.params.length = s.types.length ∧ (∀ x ∈ s.params, ∀ A ∈ s.types, NotFree x A) ∧
+      Typed O P (R.union S) (Decreases R m f s.params.length) (Root s.tparams s.params)
+        (s.params.zip s.types) body s.result) :
     SigSound O P (R.union S) := by
-  have key : ∀ n f tparams As B vs, m f vs = n → R f = some (tparams, As, B) → ∀ tps tenv,
-      ArgsHaveTypes O P (.Env (bind_types tparams tps tenv) []) vs As →
-      ∃ r, (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
-        HasType O P (.Env (bind_types tparams tps tenv) []) r B := by
+  have key : ∀ n f s vs, m f vs = n → R f = some s → ∀ tps tenv,
+      ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+        HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result := by
     intro n
     induction n using Nat.strongRecOn with
     | ind n ih =>
-      intro f tparams As B vs hm hf tps tenv hv
-      obtain ⟨params, body, hdef, hl, hxA, hxB, hb⟩ := hR f tparams As B hf
-      have hS' : SigSoundIn O P (R.union S) (Frame params.length vs)
-          (Decreases R m f params.length) := by
-        intro g tparams' As' B' hg
+      intro f s vs hm hf tps tenv hv
+      obtain ⟨body, hdef, hl, hxA, hb⟩ := hR f s hf
+      have hS' : SigSoundIn O P (R.union S) (Frame s.params.length vs)
+          (Decreases R m f s.params.length) := by
+        intro g s' hg
         cases hRg : R g with
         | some p =>
-          have hp : p = (tparams', As', B') := by simpa [Sig.union, hRg] using hg
+          have hp : p = s' := by simpa [Sig.union, hRg] using hg
           subst hp
           intro env tps' ws hI hC hw
           have hlt := hC (by simp [hRg])
           rw [hI.2, hm] at hlt
-          exact ih _ hlt g tparams' As' B' ws rfl hRg tps' _ hw
+          exact ih _ hlt g p ws rfl hRg tps' _ hw
         | none =>
-          exact hS.in g tparams' As' B' (by simpa [Sig.union, hRg] using hg)
+          exact hS.in g s' (by simpa [Sig.union, hRg] using hg)
       obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans hv.length_eq.symm)
-      exact call_of_reduces hO hV hdef hxB hbs tps tenv
+      exact call_of_reduces hO hdef hbs tps tenv
         (hb.soundIn hO hV hT hS' (prepends_frame _ vs) _ (sat_of_bind_all hO hV hbs hxA hv)
-          ⟨⟨_, vs, bs, hbs, rfl⟩, frame_root hbs _⟩)
-  intro g tparams As B hg
+          ⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, frame_root hbs _⟩)
+  intro g s hg
   cases hRg : R g with
   | some p =>
-    have hp : p = (tparams, As, B) := by simpa [Sig.union, hRg] using hg
+    have hp : p = s := by simpa [Sig.union, hRg] using hg
     subst hp
-    exact fun tps tenv vs hv => key _ g tparams As B vs rfl hRg tps tenv hv
-  | none => exact hS g tparams As B (by simpa [Sig.union, hRg] using hg)
+    obtain ⟨-, -, hl, -⟩ := hR g p hRg
+    exact ⟨hl, fun tps tenv vs hv => key _ g p vs rfl hRg tps tenv hv⟩
+  | none => exact hS g s (by simpa [Sig.union, hRg] using hg)
 
 /-- A recursive function is total and typed: `f (x : Boolean) = if x then f(false) else 0`, by
 the measure that is 1 on `true` and 0 on `false`. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.IfExpr (.Variable x)
       (.FunctionInvocation f [] [.BooleanLiteral false]) (.IntegerLiteral 0))) :
-    SigSound O P ((Sig.empty.extend f [] [.BooleanType] .IntegerType).union Sig.empty) := by
+    SigSound O P ((Sig.empty.extend f ⟨[], [x], [.BooleanType], .IntegerType⟩).union
+      Sig.empty) := by
   let m : Id → List Value → Nat := fun _ vs => match vs with
     | [.BoolV true] => 1
     | _ => 0
-  refine sigSound_rec hO hV hT sigSound_empty m fun g tparams As B hg => ?_
+  refine sigSound_rec hO hV hT sigSound_empty m fun g s hg => ?_
   by_cases hgf : g = f
   · subst hgf
-    simp only [Sig.extend, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hg
-    obtain ⟨rfl, rfl, rfl⟩ := hg
-    refine ⟨[x], _, hdef, rfl, by simp [(Ground.prim .bool).notFree x],
-      by simp [(Ground.prim .int).notFree x],
-      .ite (.var .head) (.callPrim (by simp [Sig.union, Sig.extend]) (by simp; exact .bool) .int
+    simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg
+    subst hg
+    refine ⟨_, hdef, rfl, by simp [(Ground.prim .bool).notFree x],
+      .ite (.var .head) (.callPrim (s := ⟨[], [x], [.BooleanType], .IntegerType⟩)
+        (by simp [Sig.union, Sig.extend]) (by simp; exact .bool) .int
         rfl (Typed.single .bool) ?_) .int⟩
-    rintro env - ⟨⟨tys, vs, bs, hbs, rfl⟩, hx⟩ ws hws -
+    rintro env - ⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, hx⟩ ws hws -
     obtain ⟨v, vs', bs', rfl, rfl, hbs'⟩ := bind_all_cons_inv hbs
     cases vs' <;> simp [bind_all] at hbs'
     subst hbs'

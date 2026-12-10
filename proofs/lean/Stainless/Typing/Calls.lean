@@ -6,33 +6,41 @@ import Stainless.Typing.Functions
 # Calls to the functions of a program
 
 The judgment types a call to a function of the program by the function's signature, from a
-table of signatures (`Sig`). The table is sound (`SigSound`) when every call of a function of
-the table on a value of its parameter type returns a value of its result type, in the
-environment of the body, which binds the type parameters to the call's type arguments. That is
-the totality of the function. `sigSound_extend` in `Typing/Judgment.lean` proves it of a
-function whose body the judgment types under the signatures of the functions defined before it,
-and `sigSound_rec` in `Typing/Recursion.lean` of a group of recursive functions.
+table of signatures (`Sig`). A signature names the parameters, and its result type may refer to
+them (a postcondition). The table is sound (`SigSound`) when every call of a function of the
+table on values of its parameter types returns a value of its result type, in the environment of
+the body, which binds the type parameters to the call's type arguments and the parameters to the
+arguments. That is the totality of the function. `sigSound_extend` in `Typing/Programs.lean`
+proves it of a function whose body the judgment types under the signatures of the functions
+defined before it, and `sigSound_rec` in `Typing/Recursion.lean` of a group of recursive
+functions.
 
 The parameters' types don't refer to the parameters. The call rule (`semTyped_call`) relates
-the arguments' types and the call's type to the signature's types in the environment of the body:
-for primitive types they are the same (`Typed.callPrim`), and for a polymorphic function they
-are the same up to the instantiation of the type parameters (`Typed.callInst`, by
-`Typing/Instances.lean`).
+the arguments' types and the call's type to the signature's types in the environment of the
+body, and `Typing/Programs.lean` gives its forms for primitive types, polymorphic functions and
+postconditions.
 -/
 
 namespace Stainless.Typing
 open Stainless.Semantics Stainless.Equivalent
 
-/-- A table of signatures: the type parameters, the types of the parameters and the type of the
-result of the functions of the program that it types. -/
-abbrev Sig := Id → Option (List Id × List Ty × Ty)
+/-- The signature of a function: its type parameters, its parameters and their types, and the
+type of its result, which may refer to the parameters (a postcondition). -/
+structure Signature where
+  tparams : List Id
+  params : List Id
+  types : List Ty
+  result : Ty
+
+/-- A table of signatures of the functions of the program that it types. -/
+abbrev Sig := Id → Option Signature
 
 /-- The empty table. -/
 def Sig.empty : Sig := fun _ => none
 
 /-- The table with the signature of `f`. -/
-def Sig.extend (S : Sig) (f : Id) (tparams : List Id) (As : List Ty) (B : Ty) : Sig := fun g =>
-  if g = f then some (tparams, As, B) else S g
+def Sig.extend (S : Sig) (f : Id) (s : Signature) : Sig := fun g =>
+  if g = f then some s else S g
 
 /-- The values `vs` have the types `As`, one by one. -/
 inductive ArgsHaveTypes (O : Oracle) (P : Program) (env : Env) : List Value → List Ty → Prop
@@ -50,30 +58,31 @@ def Binding.value : Binding → Value
   | .Binding _ v => v
 
 /-- The functions of the table are total at their signatures: a call on values of the parameter
-types returns a value of the result type, where the type parameters are bound to the type
-arguments of the call. -/
+types returns a value of the result type, in the environment of the body, which binds the type
+parameters to the type arguments of the call and the parameters to the arguments. -/
 def SigSound (O : Oracle) (P : Program) (S : Sig) : Prop :=
-  ∀ f tparams As B, S f = some (tparams, As, B) → ∀ tps tenv vs,
-    ArgsHaveTypes O P (.Env (bind_types tparams tps tenv) []) vs As →
-      ∃ r, (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
-        HasType O P (.Env (bind_types tparams tps tenv) []) r B
+  ∀ f s, S f = some s → s.params.length = s.types.length ∧ ∀ tps tenv vs,
+    ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+        HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result
 
 theorem sigSound_empty {O : Oracle} {P : Program} : SigSound O P Sig.empty :=
-  fun _ _ _ _ h => by cases h
+  fun _ _ h => by cases h
 
 /-- The calls that `C` allows, from the environments of which `I` holds, return values of the
 result types on values of the parameter types. A recursive function assumes it of its calls on
 arguments of a smaller measure, from the environments of its body. -/
 def SigSoundIn (O : Oracle) (P : Program) (S : Sig) (I : Env → Prop)
     (C : Env → Id → List Value → Prop) : Prop :=
-  ∀ f tparams As B, S f = some (tparams, As, B) → ∀ env tps vs, I env → C env f vs →
-    ArgsHaveTypes O P (.Env (bind_types tparams tps (env_types env)) []) vs As →
-      ∃ r, (∃ fuel, call O P fuel f tps (env_types env) vs = .Ok r) ∧
-        HasType O P (.Env (bind_types tparams tps (env_types env)) []) r B
+  ∀ f s, S f = some s → ∀ env tps vs, I env → C env f vs →
+    ArgsHaveTypes O P (.Env (bind_types s.tparams tps (env_types env)) []) vs s.types →
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧
+        (∃ fuel, call O P fuel f tps (env_types env) vs = .Ok r) ∧
+        HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result
 
 theorem SigSound.in {O : Oracle} {P : Program} {S : Sig} (h : SigSound O P S)
     {I : Env → Prop} {C : Env → Id → List Value → Prop} : SigSoundIn O P S I C :=
-  fun f tparams As B hf env tps vs _ _ hv => h f tparams As B hf tps (env_types env) vs hv
+  fun f s hf env tps vs _ _ hv => (h f s hf).2 tps (env_types env) vs hv
 
 /-- `I` holds of an environment's extensions. -/
 def Prepends (I : Env → Prop) : Prop := ∀ env x v, I env → I (env_bind env x v)
@@ -169,39 +178,38 @@ theorem evals_call (hO : O.Sound) {env : Env} {f : Id} {tps : List Ty} {args : L
   exact (call_mono_all hO (by omega) f tps (env_types env) vs).ok hk
 
 /-- A call under a context, by the signature of the function, where the call is one that `C`
-allows: the arguments' types `As'` give the values of the parameter types `As` in the
-environment of the body (where the type parameters are bound to the type arguments), and those
-of the result type `B` there have the type `B'`. -/
+allows: the arguments' types `As'` give the values of the parameter types in the environment of
+the body (where the type parameters are bound to the type arguments), and those of the result
+type there, where the parameters are bound to the arguments, have the type `B'`. -/
 theorem semTyped_call (hO : O.Sound) {S : Sig} {I Φ : Env → Prop}
     {C : Env → Id → List Value → Prop} (hS : SigSoundIn O P S I C) (hI : ∀ env, Φ env → I env)
-    {Γ : List (Id × Ty)} {f : Id} {tparams : List Id} {tps : List Ty} {As As' : List Ty}
-    {B B' : Ty} {args : List Expr} (hf : S f = some (tparams, As, B))
-    (hl : args.length = As'.length)
+    {Γ : List (Id × Ty)} {f : Id} {s : Signature} {tps : List Ty} {As' : List Ty} {B' : Ty}
+    {args : List Expr} (hf : S f = some s) (hl : args.length = As'.length)
     (ha : ∀ a A, (a, A) ∈ args.zip As' → SemTypedIn O P Φ Γ a A)
     (hA : ∀ env, Sat O P Γ env → Φ env → ∀ vs, ArgsHaveTypes O P env vs As' →
-      ArgsHaveTypes O P (.Env (bind_types tparams tps (env_types env)) []) vs As)
-    (hB : ∀ env, Sat O P Γ env → Φ env → ∀ r,
-      HasType O P (.Env (bind_types tparams tps (env_types env)) []) r B → HasType O P env r B')
+      ArgsHaveTypes O P (.Env (bind_types s.tparams tps (env_types env)) []) vs s.types)
+    (hB : ∀ env, Sat O P Γ env → Φ env → ∀ vs bs r, EvalsList O P env args vs →
+      bind_all s.params vs = .Ok bs →
+      HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result →
+      HasType O P env r B')
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
     SemTypedIn O P Φ Γ (.FunctionInvocation f tps args) B' := by
   intro env hs hφ
   obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ha a A h env hs hφ
-  obtain ⟨r, hk, hr⟩ :=
-    hS f tparams As B hf env tps vs (hI env hφ) (hc env hs hφ vs hvs) (hA env hs hφ vs hts)
-  exact ⟨r, evals_call hO hvs hk, hB env hs hφ r hr⟩
+  obtain ⟨bs, r, hbs, hk, hr⟩ :=
+    hS f s hf env tps vs (hI env hφ) (hc env hs hφ vs hvs) (hA env hs hφ vs hts)
+  exact ⟨r, evals_call hO hvs hk, hB env hs hφ vs bs r hvs hbs hr⟩
 
 /-- The body of a function, reducing in the environment that binds the parameters to values,
 gives the function's calls on these values their result. -/
-theorem call_of_reduces (hO : O.Sound) (hV : RespectsValues O) {f : Id}
-    {tparams params : List Id} {body : Expr} {B : Ty} (hdef : Defines P f tparams params body)
-    (hx : ∀ x ∈ params, NotFree x B) {vs : List Value} {bs : List Binding}
+theorem call_of_reduces (hO : O.Sound) {f : Id} {tparams params : List Id} {body : Expr} {B : Ty}
+    (hdef : Defines P f tparams params body) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) (tps : List Ty) (tenv : List TypeBinding)
     (hb : Reduces O P (.Env (bind_types tparams tps tenv) bs) body B) :
-    ∃ r, (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
-      HasType O P (.Env (bind_types tparams tps tenv) []) r B := by
+    ∃ bs r, bind_all params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+      HasType O P (.Env (bind_types tparams tps tenv) bs) r B := by
   obtain ⟨r, hr, ht⟩ := hb
-  exact ⟨r, call_of_body hO hdef hbs hr,
-    (hasType_binds hO hV fun y w hm => hx y (bind_all_mem hbs y w hm)).mp ht⟩
+  exact ⟨bs, r, hbs, call_of_body hO hdef hbs hr, ht⟩
 
 end
 
