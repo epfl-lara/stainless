@@ -4,7 +4,6 @@ package stainless.collection
 
 
 import scala.reflect.ClassTag
-import scala.compiletime.uninitialized
 import stainless.lang.{ghost => ghostExpr, *}
 import stainless.annotation.*
 import stainless.collection.{List, Cons, Nil}
@@ -14,22 +13,21 @@ import stainless.lang.StaticChecks.*
 object LArray {
   @opaque @pure def apply[T: ClassTag](size: BigInt, default: T): LArray[T] = {
     require(0 <= size && size <= BigInt(Int.MaxValue))
-    ghostExpr(LArrayUtils.lemmaConversionBackForth(size))
-    ghostExpr({
-      assert(List.fill(BigInt(size.toInt))(default) == List.fill(size)(default))
-    })
-    apply(size.toInt, default)
+    new LArray[T](Array.fill[T](size.toInt)(default), List.fill(size)(default))
   }.ensuring(res =>
     res.size == size && res.toList() == List.fill(size)(default)
   )
 
-  /** Trusted (`@extern`), as it creates the array; `LArrayUtils.lemmaArrayToListFill` proves the list part. */
-  @extern @pure
+  /** Creates the array along with its list, which is all that verification sees (the array is `@ignore @gencVisible`).
+    *
+    * GenC inlines it (it is `@cCode.inline`), so that the array is created in the caller: GenC does not support
+    * returning an array, but supports allocating it in the function that uses it. For verification, it is a function
+    * as any other.
+    */
+  @cCode.inline
   def apply[T: ClassTag](size: Int, default: T): LArray[T] = {
     require(0 <= size)
-    val res = new LArray[T](List.fill(BigInt(size))(default))
-    res.data = Array.fill[T](size)(default)
-    res
+    new LArray[T](Array.fill[T](size)(default), List.fill(BigInt(size))(default))
   }.ensuring(res =>
     res.isize == size && res.size == BigInt(size) && res.toList() == List.fill(BigInt(size))(default)
   )
@@ -49,25 +47,24 @@ object LArray {
 /** A mutable array, backed by a native `Array` at runtime, whose specification
   * is a `List`.
   *
-  * Stainless does not see the array (it is `@ignore`d), as in `IArray`, so that `equals(other: Any)` can be visible:
-  * with a visible `Array` field, its type test makes Stainless reject the program with "ADT Object must appear only
-  * in strictly positive positions of Object".
+  * Verification does not see the array (it is `@ignore @gencVisible`), as in `IArray`, so that `equals(other: Any)` can be
+  * visible: with a visible `Array` field, its type test makes Stainless reject the program with "ADT Object must
+  * appear only in strictly positive positions of Object". GenC however sees it, and compiles
+  * `LArray` into a structure holding the array, without the ghost list.
   *
   * The specification is therefore the ghost field `_toList`, returned by `toList()`, rather than a `toList()` computed
   * from the array. Without a field visible to Stainless, all `LArray`s would be equal for Stainless, and the
   * postcondition of `update` would make it unsound.
   *
   * The methods that use the array are trusted (`@extern`): their postconditions, which relate the array to the list,
-  * are axioms. The lemmas of `LArrayUtils` prove the list part of these axioms on arrays. The constructor is private,
-  * so that the array and the list are only created together, by the companion object.
+  * are axioms. The lemmas of `LArrayUtils` prove the list part of these axioms on arrays. GenC compiles the bodies of
+  * those on `Int` indices, which are `@gencVisible`. The constructor is private, so that the array and the list are
+  * only created together, by the companion object.
   */
 @mutable
 @library
-case class LArray[T] private (@ghost private var _toList: List[T]) {
+case class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
   require(_toList.size <= BigInt(Int.MaxValue))
-
-  @ignore
-  private var data: Array[T] = uninitialized
 
   /** The abstraction of this array: its elements, in order. */
   @ghost @pure
@@ -100,7 +97,7 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
     BigInt(data.length)
   }.ensuring(res => res == toList().size && 0 <= res && res <= BigInt(Int.MaxValue))
 
-  @extern @pure
+  @extern @gencVisible @pure
   def isize: Int = {
     data.length
   }.ensuring(res => res == size.toInt && BigInt(res) == size && BigInt(res) == toList().size && 0 <= res)
@@ -111,7 +108,7 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
     data(i.toInt)
   }.ensuring(res => res == toList()(i))
 
-  @extern @pure
+  @extern @gencVisible @pure
   def apply(i: Int): T = {
     require(0 <= i && i < isize)
     data(i)
@@ -127,11 +124,11 @@ case class LArray[T] private (@ghost private var _toList: List[T]) {
     _toList = _toList.updated(i, v)
   }.ensuring(_ => toList() == old(this).toList().updated(i, v))
 
-  @extern
+  @extern @gencVisible
   def update(i: Int, v: T): Unit = {
     require(0 <= i && i < isize)
     data(i) = v
-    _toList = _toList.updated(BigInt(i), v)
+    ghostExpr { _toList = _toList.updated(BigInt(i), v) }
   }.ensuring(_ => {
     LArrayUtils.compareIntPreservedByToBigInt(i, old(this).isize)
     assert(BigInt(old(this).isize) == old(this).toList().size)

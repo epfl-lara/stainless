@@ -108,6 +108,7 @@ class EquivalenceCheckingRun private(override val component: EquivalenceChecking
   given givenDebugSection: DebugSectionEquivChk.type = DebugSectionEquivChk
 
   private val tracePrePipeline: ExtractionPipeline { val s: xlang.trees.type; val t: trace.trees.type } =
+    xlang.GencVisibleDefinitions(xlang.trees, forGenC = false) `andThen`
     xlang.extractor `andThen`
     innerclasses.extractor `andThen`
     methods.extractor `andThen`

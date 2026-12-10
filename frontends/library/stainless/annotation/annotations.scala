@@ -30,6 +30,19 @@ class mkTest extends Annotation
 @ignore @field @getter @setter @param
 class extern extends Annotation
 
+/** Keeps the annotated definition for GenC, which verification ignores or treats as `@extern`.
+  *
+  *  - `@ignore @gencVisible`: the definition is removed for verification, but compiled by GenC. On a constructor
+  *    parameter, verification removes the field, along with its argument in each construction of the class.
+  *  - `@extern @gencVisible`: verification only uses the contract of the function, as for `@extern`, while GenC
+  *    compiles its body, which is therefore extracted as any other body.
+  *
+  * The definitions removed for verification can only be used in other such definitions and in the bodies of
+  * `@extern @gencVisible` functions.
+  */
+@ignore @field @getter @setter @param
+class gencVisible extends Annotation
+
 /** Do not generate verification conditions for the annotated function. */
 @ignore
 class dropVCs extends Annotation

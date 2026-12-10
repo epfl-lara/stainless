@@ -137,6 +137,10 @@ class GhostElimination(override val s: tt.type, // to use `isExported` from `gen
 
     case s.Assert(s.Annotated(_, flags), _, body) if flags.contains(s.Ghost) => transform(body, env)
 
+    // Assumptions are never evaluated (`Scala2IRPhase` drops them), and may use ghost code, such as the postcondition of
+    // a function inlined by Scala
+    case s.Assume(_, body) => transform(body, env)
+
     case s.LetRec(lfds, body) =>
       val nonGhostLfds = lfds.filterNot(_.flags.contains(s.Ghost))
       val newEnv = env.copy(lfds = env.lfds ++ nonGhostLfds.map(lfd => lfd.id -> lfd))

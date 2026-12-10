@@ -1,0 +1,3 @@
+[ Error  ] GencVisibleAlone.scala:6:7: @gencVisible function twice must also be @ignore or @extern
+             def twice(x: Int): Int =
+                 ^

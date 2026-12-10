@@ -42,6 +42,7 @@ object GenCRun {
   case class Result(fd: xt.FunDef, status: GenCReport.Status, time: Long)
 
   def pipelineBegin(using inox.Context): ExtractionPipeline{val s: xt.type; val t: tt.type} =
+    utils.NamedPipeline("GencVisibleDefinitions", xlang.GencVisibleDefinitions(xt, forGenC = true)) `andThen`
     xlang.extractor        `andThen`
       innerclasses.extractor `andThen`
       utils.NamedPipeline("NoEqPropagation", methods.NoEqPropagation(methods.trees)) `andThen`

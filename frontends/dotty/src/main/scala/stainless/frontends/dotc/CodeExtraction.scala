@@ -64,6 +64,14 @@ class CodeExtraction(inoxCtx: inox.Context,
     }
   }
 
+  /** Whether the definition is not extracted at all: it is `@ignore`, and not kept for GenC with `@gencVisible`
+    * (see [[xt.GencVisible]]), in which case it is extracted as any other definition, whether GenC runs or not, and
+    * removed for verification only (see [[extraction.xlang.GencVisibleDefinitions]]). */
+  private def isIgnoredDefinition(sym: Symbol): Boolean = {
+    val flags = annotationsOf(sym)
+    flags.contains(xt.Ignore) && !flags.contains(xt.GencVisible)
+  }
+
   def outOfSubsetError(pos: inox.utils.Position, msg: String): Nothing =
     throw frontend.UnsupportedCodeException(pos, msg)
 
@@ -283,7 +291,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       case tpd.EmptyTree =>
         // ignore
 
-      case t if annotationsOf(t.symbol).contains(xt.Ignore) =>
+      case t if isIgnoredDefinition(t.symbol) =>
         // ignore
 
       case vd@ExFancyObjectCreation(sym, tpe) =>
@@ -675,7 +683,14 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fields = filteredVds map { case vd =>
       val vdSym = vd.symbol
       val id = getIdentifier(vdSym)
-      val ownFlags = annotationsOf(vdSym, ignoreOwner = true)
+      val ownFlags0 = annotationsOf(vdSym, ignoreOwner = true)
+      // Scala keeps the `@ignore` of a constructor parameter on the parameter only, as `ignore` has no meta-annotation,
+      // while `@gencVisible` is also on the field: an `@ignore @gencVisible` field is removed for verification only
+      val ownFlags =
+        if (ownFlags0.contains(xt.GencVisible) && !ownFlags0.contains(xt.Ignore) &&
+            sym.primaryConstructor.paramSymss.flatten.exists(p => p.name == vdSym.name && annotationsOf(p, ignoreOwner = true).contains(xt.Ignore)))
+          ownFlags0 :+ xt.Ignore
+        else ownFlags0
       val flags = ownFlags ++ inheritedFieldFlags.filterNot(ownFlags.contains)
       if (flags.contains(xt.IsInternallyMutable) && !(vdSym `is` Private))
         outOfSubsetError(vd, "Fields annotated with @internallyMutable must be private")
@@ -691,6 +706,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     }.toOrderedMap
 
     val hasExternFields = fields.exists(_.flags.contains(xt.Extern))
+    val hasGencVisibleFields = fields.exists(f => f.flags.contains(xt.Ignore) && f.flags.contains(xt.GencVisible))
 
     val classType = extractType(td.tpe)(using tpCtx, td.sourcePos).stripToplevelRefinement match {
       case ct: (xt.ClassType | xt.LocalClassType) => ct
@@ -752,7 +768,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       case t if t.symbol.is(Synthetic) && !canExtractSynthetic(t.symbol) =>
         // ignore
 
-      case t if annotationsOf(t.symbol).contains(xt.Ignore) && !(t.symbol `is` CaseAccessor) =>
+      case t if isIgnoredDefinition(t.symbol) && !(t.symbol `is` CaseAccessor) =>
         // ignore
 
       case DefDef(nme.CONSTRUCTOR, _, _, _) =>
@@ -768,9 +784,10 @@ class CodeExtraction(inoxCtx: inox.Context,
 
       // We cannot extract copy method if the class has extern fields as
       // the type of copy and the getters mention what might be a type we
-      // cannot extract.
+      // cannot extract. Nor if it has @ignore @gencVisible fields, which
+      // verification removes, as the getters access them.
       case ExFunctionDef(fsym, _, _, _, _)
-        if hasExternFields && (isCopyMethod(fsym) || isDefaultGetter(fsym)) =>
+        if (hasExternFields || hasGencVisibleFields) && (isCopyMethod(fsym) || isDefaultGetter(fsym)) =>
           () // ignore
 
       // We also need to ignore copy methods for ignored parameter types
@@ -956,6 +973,11 @@ class CodeExtraction(inoxCtx: inox.Context,
         ).setPos(vdSym.sourcePos)
         Seq(accessorFnDef)
 
+      // GenC compiles the @ignore @gencVisible definitions, but not the mutable fields of the bodies of classes
+      case ExNonCtorMutableFieldDef(_, _, _) if annotationsOf(vdSym).contains(xt.GencVisible) =>
+        outOfSubsetError(vd, s"GenC cannot compile the @gencVisible variable ${vd.name.show}, as it is declared in the body of " +
+          s"${vdSym.owner.name.show}. Make ${vd.name.show} a constructor parameter: `@ignore @gencVisible var ${vd.name.show}` is then a field for GenC, which verification does not see.")
+
       case ExNonCtorMutableFieldDef(_, _, _) if annotationsOf(vdSym).contains(xt.Ignore) =>
         Seq.empty // ignore such field. This helps build wrappers
 
@@ -965,9 +987,12 @@ class CodeExtraction(inoxCtx: inox.Context,
       case ExNonCtorMutableFieldDef(_, _, rhs) if rhs != tpd.EmptyTree =>
         outOfSubsetError(vd, "Mutable fields in traits or abstract classes cannot have default values")
 
+      // GenC compiles the @ignore @gencVisible fields, which verification removes
+      case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree && isIgnoredDefinition(vdSym) =>
+        Seq.empty // ignore such field. This helps build wrappers
+
       case ExNonCtorFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
-        if annotationsOf(vdSym).contains(xt.Ignore) then Seq.empty // ignore such field. This helps build wrappers
-        else
+        {
           // Non-constructor fields are not mapped to an xt.Field
           // Instead, they are mapped to a @field-annotated function, which holds their initialiser.
           // This is the case for abstract classes and traits too: a subclass may override the accessor,
@@ -994,6 +1019,7 @@ class CodeExtraction(inoxCtx: inox.Context,
             flags ++ Seq(xt.IsAccessor(Some(fieldId)))
           ).setPos(vdSym.sourcePos)
           Seq(fieldFnDef, accessorFnDef)
+        }
 
       case ExLazyFieldDef(_, _, _) if vd.rhs != tpd.EmptyTree =>
         // Lazy fields follow a special treatment. We blindly follow what is done by the Scalac frontend.
@@ -1109,6 +1135,11 @@ class CodeExtraction(inoxCtx: inox.Context,
     val id = getIdentifier(sym)
     val isAbstract = rhs == tpd.EmptyTree
     val flags = commonFunctionFlags(sym, isAbstract)
+    // GenC compiles the @gencVisible functions, whose bodies are thus extracted as any other body: they have to be
+    // supported. Unless they are implemented in C with @cCode.function or dropped with @cCode.drop: their bodies are
+    // then ignored, as those of the other @extern functions, and can use any feature of Scala.
+    val isManual = flags.exists(flag => flag.name == "cCode.function" || flag.name == "cCode.drop")
+    val isCompiledByGenC = (flags contains xt.GencVisible) && !isManual
 
     assert(filteredVParams.length == newParams.length)
     val paramsMap = (filteredVParams zip newParams).map { case (param, vd) =>
@@ -1118,7 +1149,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val fctx = nctx
       .withNewVars(paramsMap)
       .copy(tparams = dctx.tparams ++ (tparams.map(_.symbol) zip ntparams))
-      .copy(isExtern = dctx.isExtern || (flags contains xt.Extern))
+      .copy(isExtern = dctx.isExtern || ((flags contains xt.Extern) && !isCompiledByGenC))
 
     lazy val retType = extractType(tree.tpt)(using nctx)
     val (finalBody, returnType) = if (isAbstract) {
