@@ -1,0 +1,299 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Stainless.Respects.Props
+
+/-!
+# Simulation: the truth and the failure of propositional terms
+
+The definitions of `prop-holds` and `prop-fails` simulate those of equivalent questions, by the
+shape of the term.
+-/
+
+namespace Stainless.Equivalent
+open Stainless.Semantics
+
+/-- The propositional terms, by their shape. -/
+def ptag : Expr → Nat
+  | .Forall .. => 1
+  | .PropAnd _ => 2
+  | .PropOr _ => 3
+  | .PropImplies .. => 4
+  | .PropNot _ => 5
+  | .PropEquals .. => 6
+  | .PropIf .. => 7
+  | .ExtEquals .. => 8
+  | _ => 0
+
+theorem pair_ptag {rho : List IdPair} {e f : Expr} {ps : List IdPair}
+    (h : pair_expr rho e f = some ps) : ptag e = ptag f := by
+  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | cases h
+
+section
+variable {O : Oracle}
+
+theorem rhs_holds_tag0 {qa : Question → Bool} {P : Program} {env : Env} {f : Expr}
+    (h : ptag f = 0) : O.rhsWith qa (.prop_holds P env f) = false := by
+  cases f <;> simp [ptag] at h <;> rfl
+
+theorem rhs_fails_tag0 {qa : Question → Bool} {P : Program} {env : Env} {f : Expr}
+    (h : ptag f = 0) : O.rhsWith qa (.prop_fails P env f) = false := by
+  cases f <;> simp [ptag] at h <;> rfl
+
+variable {d : Bool} {qa qa' : Question → Bool} {pol : Question → Bool} {P : Program}
+  {tys : List TypeBinding} {rho : List IdPair} {v1 v2 : List Binding}
+
+theorem all_hold_imp (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true) : ∀ (es fs : List Expr),
+    G rho v1 v2 (pair_exprs rho es fs) →
+    Imp d (all_hold_with O qa P (.Env tys v1) es) (all_hold_with O qa' P (.Env tys v2) fs)
+  | [], [], _ => by simp only [all_hold_with]; exact Imp.refl _ _
+  | [], _ :: _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    simp only [all_hold_with]
+    exact Imp.and (Hp H (hh _ _ _) ⟨rfl, rfl, rho, h.1⟩) (all_hold_imp H hh es fs h.2)
+
+theorem all_fail_imp (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hf : ∀ P env t, pol (.fails P env t) = true) : ∀ (es fs : List Expr),
+    G rho v1 v2 (pair_exprs rho es fs) →
+    Imp d (all_fail_with O qa P (.Env tys v1) es) (all_fail_with O qa' P (.Env tys v2) fs)
+  | [], [], _ => by simp only [all_fail_with]; exact Imp.refl _ _
+  | [], _ :: _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    simp only [all_fail_with]
+    exact Imp.and (Hp H (hf _ _ _) ⟨rfl, rfl, rho, h.1⟩) (all_fail_imp H hf es fs h.2)
+
+theorem some_holds_imp (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true)
+    (hf : ∀ P env t, pol (.fails P env t) = true) : ∀ (es fs : List Expr),
+    G rho v1 v2 (pair_exprs rho es fs) →
+    Imp d (some_holds_with O qa P (.Env tys v1) es) (some_holds_with O qa' P (.Env tys v2) fs)
+  | [], [], _ => by simp only [some_holds_with]; exact Imp.refl _ _
+  | [], _ :: _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    simp only [some_holds_with]
+    exact Imp.or (Hp H (hh _ _ _) ⟨rfl, rfl, rho, h.1⟩)
+      (Imp.and (Hp H (hf _ _ _) ⟨rfl, rfl, rho, h.1⟩) (some_holds_imp H hh hf es fs h.2))
+
+theorem some_fails_imp (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
+    (hh : ∀ P env t, pol (.holds P env t) = true)
+    (hf : ∀ P env t, pol (.fails P env t) = true) : ∀ (es fs : List Expr),
+    G rho v1 v2 (pair_exprs rho es fs) →
+    Imp d (some_fails_with O qa P (.Env tys v1) es) (some_fails_with O qa' P (.Env tys v2) fs)
+  | [], [], _ => by simp only [some_fails_with]; exact Imp.refl _ _
+  | [], _ :: _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    simp only [some_fails_with]
+    exact Imp.or (Hp H (hf _ _ _) ⟨rfl, rfl, rho, h.1⟩)
+      (Imp.and (Hp H (hh _ _ _) ⟨rfl, rfl, rho, h.1⟩) (some_fails_imp H hh hf es fs h.2))
+
+/-- The bodies of two quantifiers that match, on the same values of their parameters. -/
+theorem body_imp {ps qs : List Param} {b c : Expr} {vs : List Value} {k : Env → Expr → Question}
+    (hp : G rho v1 v2 (pair_params rho ps qs))
+    (hb : G rho v1 v2 (pair_expr (bind_pairs ps qs rho) b c))
+    (hk : ∀ w1 w2, GE w1 w2 b c → Imp d (qa (k (.Env tys w1) b)) (qa' (k (.Env tys w2) c))) :
+    Imp d
+      (match bind_all (param_ids ps) vs with
+        | .Ok bs => qa (k (.Env tys (append_env bs v1)) b)
+        | _ => false)
+      (match bind_all (param_ids qs) vs with
+        | .Ok bs => qa' (k (.Env tys (append_env bs v2)) c)
+        | _ => false) := by
+  obtain ⟨xs, hxs, -⟩ := hp
+  have hl := params_length hxs
+  obtain ⟨ys, hys, hrel⟩ := hb
+  rcases bind_cases (param_ids ps) vs with ⟨bs, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
+    rcases bind_cases (param_ids qs) vs with ⟨bs', hb2, hl2⟩ | ⟨hb2, hl2⟩ <;>
+    simp only [hb1, hb2]
+  · exact hk _ _ ⟨_, ys, hys, hrel.binds ps qs vs vs bs bs' hb1 hb2 (values_refl' vs)⟩
+  · exact (hl2 (by omega)).elim
+  · exact (hl1 (by omega)).elim
+  · exact Imp.refl _ _
+
+theorem sim_prop_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr}
+    {q' : Question} (h : QE (.prop_holds P env e) q') : Sim O polH (.prop_holds P env e) q' := by
+  obtain ⟨tys, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨tys', v2⟩ := env'
+  obtain ⟨rfl, rfl, rho, hg⟩ := h
+  intro d qa qa' H
+  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg; exact pair_ptag hps
+  cases e
+  case Forall ps b =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
+        exact Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rho, hg.1⟩))
+          (body_imp (k := fun env b => .holds P env b) hg.1 hg.2
+            fun w1 w2 hw => Hp H rfl ⟨rfl, rfl, hw⟩)
+    · exact (G.not_none hg).elim
+  case PropAnd es =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact all_hold_imp H (fun _ _ _ => rfl) _ _ hg
+    · exact (G.not_none hg).elim
+  case PropOr es =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact some_holds_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) _ _ hg
+    · exact (G.not_none hg).elim
+  case PropImplies l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.or (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩)
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩))
+    · exact (G.not_none hg).elim
+  case PropNot a =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact Hp H rfl ⟨rfl, rfl, rho, hg⟩
+    · exact (G.not_none hg).elim
+  case PropEquals l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.or
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩))
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩))
+    · exact (G.not_none hg).elim
+  case PropIf c a b =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.or
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2.1⟩))
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2.2⟩))
+    · exact (G.not_none hg).elim
+  case ExtEquals l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      refine Imp.dec ?_ ?_
+      · rintro rfl ⟨fuel, a, b, hh⟩
+        obtain ⟨hab, hh⟩ := band_dec'.mp hh
+        obtain ⟨a', ha', haa⟩ := (eval_rr hV fuel tys hg.1).ok hab.1
+        obtain ⟨b', hb', hbb⟩ := (eval_rr hV fuel tys hg.2).ok hab.2
+        exact ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩, (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).fw hh⟩⟩
+      · rintro rfl ⟨fuel, a', b', hh⟩
+        obtain ⟨hab, hh⟩ := band_dec'.mp hh
+        obtain ⟨a, ha, haa⟩ := (eval_rr hV fuel tys hg.1).ok' hab.1
+        obtain ⟨b, hb, hbb⟩ := (eval_rr hV fuel tys hg.2).ok' hab.2
+        exact ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩, (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).bw hh⟩⟩
+    · exact (G.not_none hg).elim
+  all_goals
+    rw [rhs_holds_tag0 (f := f) (by rw [← htag]; rfl)]
+    exact Imp.of_eq rfl
+
+
+theorem sim_prop_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr}
+    {q' : Question} (h : QE (.prop_fails P env e) q') : Sim O polF (.prop_fails P env e) q' := by
+  obtain ⟨tys, v1⟩ := env
+  cases q' <;> try exact h.elim
+  rename_i P' env' f
+  obtain ⟨tys', v2⟩ := env'
+  obtain ⟨rfl, rfl, rho, hg⟩ := h
+  intro d qa qa' H
+  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg; exact pair_ptag hps
+  cases e
+  case Forall ps b =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      refine Imp.ex (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
+        exact Imp.and (Hp H rfl ⟨rfl, rfl, values_refl' vs, rho, hg.1⟩)
+          (body_imp (k := fun env b => .fails P env b) hg.1 hg.2
+            fun w1 w2 hw => Hp H rfl ⟨rfl, rfl, hw⟩)
+    · exact (G.not_none hg).elim
+  case PropAnd es =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact some_fails_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) _ _ hg
+    · exact (G.not_none hg).elim
+  case PropOr es =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact all_fail_imp H (fun _ _ _ => rfl) _ _ hg
+    · exact (G.not_none hg).elim
+  case PropImplies l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩)
+    · exact (G.not_none hg).elim
+  case PropNot a =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [Oracle.rhsWith]
+      exact Hp H rfl ⟨rfl, rfl, rho, hg⟩
+    · exact (G.not_none hg).elim
+  case PropEquals l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.or
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩))
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2⟩))
+    · exact (G.not_none hg).elim
+  case PropIf c a b =>
+    unfold pair_expr at hg
+    split at hg
+    · simp only [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      exact Imp.or
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2.1⟩))
+        (Imp.and (Hp H rfl ⟨rfl, rfl, rho, hg.1⟩) (Hp H rfl ⟨rfl, rfl, rho, hg.2.2⟩))
+    · exact (G.not_none hg).elim
+  case ExtEquals l r =>
+    unfold pair_expr at hg
+    split at hg
+    · rw [G.join_iff] at hg
+      simp only [Oracle.rhsWith]
+      refine Imp.dec ?_ ?_
+      · rintro rfl ⟨fuel, a, b, hh⟩
+        obtain ⟨hab, hh⟩ := band_dec'.mp hh
+        obtain ⟨a', ha', haa⟩ := (eval_rr hV fuel tys hg.1).ok hab.1
+        obtain ⟨b', hb', hbb⟩ := (eval_rr hV fuel tys hg.2).ok hab.2
+        have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).bw
+        refine ⟨fuel, a', b', band_dec'.mpr ⟨⟨ha', hb'⟩, ?_⟩⟩
+        cases hq : qa' (.ext_equal P a' b')
+        · rfl
+        · rw [hn hq] at hh; cases hh
+      · rintro rfl ⟨fuel, a', b', hh⟩
+        obtain ⟨hab, hh⟩ := band_dec'.mp hh
+        obtain ⟨a, ha, haa⟩ := (eval_rr hV fuel tys hg.1).ok' hab.1
+        obtain ⟨b, hb, hbb⟩ := (eval_rr hV fuel tys hg.2).ok' hab.2
+        have hn := (Hn H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl ⟨rfl, haa, hbb⟩).fw
+        refine ⟨fuel, a, b, band_dec'.mpr ⟨⟨ha, hb⟩, ?_⟩⟩
+        cases hq : qa (.ext_equal P a b)
+        · rfl
+        · rw [hn hq] at hh; cases hh
+    · exact (G.not_none hg).elim
+  all_goals
+    rw [rhs_fails_tag0 (f := f) (by rw [← htag]; rfl)]
+    exact Imp.of_eq rfl
+
+end
+
+end Stainless.Equivalent
