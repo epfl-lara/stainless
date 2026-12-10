@@ -530,9 +530,9 @@ project lives in ``core`` while the Scala 3 frontend can be found in
 transparent, and the build command should take care of everything.
 
 On x86_64 Linux with `Nix <https://nixos.org>`__ (flakes enabled), the
-repository provides a development shell with the exact JDK, sbt and solver
-versions (Z3, cvc5, CVC4) of the CI, and the Java options of the CI in
-``JAVA_OPTS``. It also works on NixOS:
+repository provides a development shell with the exact JDK and sbt versions of
+the CI, the solvers that Inox pins in ``inox/solvers.json``, and the Java
+options of the CI in ``JAVA_OPTS``. It also works on NixOS:
 
 .. code-block:: bash
 

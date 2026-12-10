@@ -19,7 +19,7 @@ Usage: stainless-ci.sh [options]
   --skip-bolts             Do not run the Bolts benchmarks.
   --skip-sbt-plugin        Do not run the sbt plugin tests.
   --skip-tests             Do not run the unit and integration tests.
-  --install-solvers <DIR>  Install the solvers required for the tests (cvc5, CVC4, and z3) FOR LINUX.
+  --install-solvers <DIR>  Install the solvers pinned in inox/solvers.json, for the tests (Linux x86_64, macOS ARM64).
 
 EOM
 }
@@ -140,33 +140,9 @@ else
   done
 fi
 
-# Download the solvers
+# Download the solvers that Inox pins in inox/solvers.json, checked against their SHA-256
 if [ -n "$SOLVERS_DIR" ]; then
-  TEMP_DIR="temp"
-  rm -rf "$TEMP_DIR"
-  mkdir -p "$SOLVERS_DIR"
-  mkdir -p "$TEMP_DIR"
-  # cvc5
-  wget https://github.com/cvc5/cvc5/releases/download/cvc5-1.4.2/cvc5-Linux-x86_64-static.zip -O "$TEMP_DIR/downloaded.zip" -q
-  unzip "$TEMP_DIR/downloaded.zip" -d "$TEMP_DIR"
-  CVC5_DIR=$(ls "$TEMP_DIR" | grep cvc5)
-  mv "$TEMP_DIR/$CVC5_DIR/bin/cvc5" "$SOLVERS_DIR/cvc5"
-  chmod +x "$SOLVERS_DIR/cvc5"
-  rm -rf "$TEMP_DIR"
-  
-  # CVC4
-  wget https://github.com/CVC4/CVC4-archived/releases/download/1.8/cvc4-1.8-x86_64-linux-opt -O "$SOLVERS_DIR/cvc4" -q
-  chmod +x "$SOLVERS_DIR/cvc4"
-
-  # z3
-  mkdir -p "$TEMP_DIR"
-  wget https://github.com/Z3Prover/z3/releases/download/z3-5.4.1/z3-5.4.1-x64-glibc-2.39.zip -O "$TEMP_DIR/downloaded.zip" -q
-  unzip "$TEMP_DIR/downloaded.zip" -d "$TEMP_DIR"
-  Z3_DIR=$(ls "$TEMP_DIR" | grep z3)
-  mv "$TEMP_DIR/$Z3_DIR/bin/z3" "$SOLVERS_DIR/z3"
-  chmod +x "$SOLVERS_DIR/z3"
-  rm -rf "$TEMP_DIR"
-
+  "$(dirname "$0")/inox/scripts/fetch-solvers.sh" "$SOLVERS_DIR" || exit 1
   echo "************** Solvers Installed **************"
   exit 0
 fi

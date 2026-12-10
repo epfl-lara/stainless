@@ -7,12 +7,14 @@
 # The versions are pinned to the ones of the CI, and must be kept in sync with:
 #   - JDK:     .github/workflows/stainless-CI.yml (Temurin, `java-version`)
 #   - sbt:     project/build.properties
-#   - solvers: stainless-ci.sh (`--install-solvers`)
-# The solvers are the upstream release binaries that the CI downloads, patched to run on NixOS.
+# The solvers are those pinned by Inox, in inox/solvers.json: the upstream release binaries, patched
+# to run on NixOS.
 {
   description = "Stainless development environment, with the JDK, sbt and solvers of the CI";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # The solver pins are in the inox submodule.
+  inputs.self.submodules = true;
 
   outputs = { self, nixpkgs }:
     let
@@ -55,56 +57,29 @@
         '';
       };
 
-      # A solver binary out of an upstream release, patched to run on NixOS.
-      solver = { pname, version, src, binary, unpack ? true }:
+      # The solvers pinned by Inox, out of their upstream releases, patched to run on NixOS.
+      solvers = lib.mapAttrs (name: solver:
+        let pin = solver.platforms.linux-x86_64; in
         stdenv.mkDerivation {
-          inherit pname version src;
-          nativeBuildInputs = [ pkgs.autoPatchelfHook ] ++ lib.optional unpack pkgs.unzip;
-          buildInputs = [ (lib.getLib stdenv.cc.cc) ];
-          dontUnpack = !unpack;
-          sourceRoot = ".";
+          pname = name;
+          inherit (solver) version;
+          src = fetchurl { inherit (pin) url sha256; };
+          nativeBuildInputs = [ pkgs.autoPatchelfHook pkgs.unzip ];
+          # Bitwuzla's "static" release still links GMP and libstdc++ dynamically.
+          buildInputs = [ (lib.getLib stdenv.cc.cc) pkgs.gmp ];
+          dontUnpack = true;
           dontStrip = true;
-          installPhase = ''
-            install -Dm755 ${binary} $out/bin/${pname}
-          '';
-        };
-
-      z3 = solver rec {
-        pname = "z3";
-        version = "5.4.1";
-        src = fetchurl {
-          url = "https://github.com/Z3Prover/z3/releases/download/z3-${version}/z3-${version}-x64-glibc-2.39.zip";
-          hash = "sha256-tUi6xI7yRStOCeopRc9LAR1fQ/zznkeZ3yaO5+B2nYU=";
-        };
-        binary = "z3-${version}-x64-glibc-2.39/bin/z3";
-      };
-
-      cvc5 = solver rec {
-        pname = "cvc5";
-        version = "1.4.2";
-        src = fetchurl {
-          url = "https://github.com/cvc5/cvc5/releases/download/cvc5-${version}/cvc5-Linux-x86_64-static.zip";
-          hash = "sha256-frGPjIFMNqRsWn0AOYPpz7xLCpgo1t1ZYjkpG9TMYdg=";
-        };
-        binary = "cvc5-Linux-x86_64-static/bin/cvc5";
-      };
-
-      cvc4 = solver rec {
-        pname = "cvc4";
-        version = "1.8";
-        src = fetchurl {
-          url = "https://github.com/CVC4/CVC4-archived/releases/download/${version}/cvc4-${version}-x86_64-linux-opt";
-          hash = "sha256-04p5z5hFknhe2kHsiI2UyhB6wfEwWHQCOAQeKMhHLlE=";
-        };
-        binary = "$src";
-        unpack = false;
-      };
+          installPhase = if pin.member == null
+            then "install -Dm755 $src $out/bin/${name}"
+            else "mkdir -p $out/bin && unzip -p $src '${pin.member}' > $out/bin/${name} && chmod +x $out/bin/${name}";
+        }) (builtins.fromJSON (builtins.readFile ./inox/solvers.json));
     in
     {
-      packages.${system} = { inherit jdk sbt z3 cvc5 cvc4; };
+      packages.${system} = { inherit jdk sbt; } // solvers;
 
       devShells.${system}.default = pkgs.mkShell {
-        packages = [ jdk sbt z3 cvc5 cvc4 pkgs.git pkgs.wget pkgs.unzip ];
+        # curl, jq, unzip and shasum (in perl) for inox/scripts/fetch-solvers.sh, as stainless-ci.sh uses it.
+        packages = [ jdk sbt pkgs.git pkgs.wget pkgs.curl pkgs.jq pkgs.unzip pkgs.perl ] ++ lib.attrValues solvers;
 
         JAVA_HOME = "${jdk}";
 
