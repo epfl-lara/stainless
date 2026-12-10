@@ -2,6 +2,7 @@
 import Stainless.Typing.Weakening
 import Stainless.Typing.Tuples
 import Stainless.Typing.Base
+import Stainless.Typing.Arrows
 
 /-!
 # The typing judgment
@@ -9,8 +10,13 @@ import Stainless.Typing.Base
 A typing judgment for a first fragment of Stainless's expressions, and its soundness: an
 expression that the judgment types evaluates, in every environment of the context, to a value
 of the type (`Typed.sound`). The judgment is SystemFR's, on the rules that hold of the
-semantics: variables, literals, `let`, `if`, pairs and their projections, and subsumption, whose
-side condition is the inclusion of the types' values.
+semantics: variables, literals, `let`, `if`, pairs and their projections, lambdas of one
+parameter and their applications, and subsumption, whose side condition is the inclusion of the
+types' values. Function types are total, so soundness is stated of programs whose function types
+are (`Total`).
+
+The rule for lambdas takes a parameter of a type of integers, Booleans or unit and a result
+type that is its own erasure and doesn't refer to the parameter (see `Typing/Arrows.lean`).
 
 A context binds its variables most recent first, and a type is read in the environment of its
 binding and of the later ones that don't shadow its variables. So a variable has its type under
@@ -41,20 +47,16 @@ inductive Typed (O : Oracle) (P : Program) : List (Id × Ty) → Expr → Ty →
       Typed O P Γ (.Tuple [a, b]) (.TupleType [A, B])
   | select {Γ e ts} {i : Nat} {T} : Typed O P Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P Γ (.TupleSelect e ((i : Int) + 1)) T
+  | lam {Γ x A B body} : Ground A → NotFree x B → erase B = B →
+      Typed O P ((x, A) :: Γ) body B →
+      Typed O P Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
+  | app {Γ f a x A B} : NotFree x B → Typed O P Γ f (.PiType [.Param x A] B) →
+      Typed O P Γ a A → Typed O P Γ (.Application f [a]) B
   | sub {Γ e T U} : Typed O P Γ e T → (∀ env, Sat O P Γ env → Subtype O P env T U) →
       Typed O P Γ e U
 
 section
 variable {O : Oracle} {P : Program}
-
-/-- A value keeps its type under the binding of a variable that isn't free in the type. -/
-theorem hasType_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value} {T : Ty}
-    (hx : NotFree x T) (ht : HasType O P env v T) : HasType O P (env_bind env x w) v T := by
-  cases env with
-  | Env tys vars =>
-    refine hasType_agree hO hV (fun ps y hps hm => (lookup_cons_ne ?_).symm) ht
-    rintro rfl
-    exact hx ps hps hm
 
 theorem evals_var_tail {env : Env} {x y : Id} {v w : Value} (hxy : x ≠ y)
     (h : Evals O P env (.Variable x) w) : Evals O P (env_bind env y v) (.Variable x) w := by
@@ -74,8 +76,8 @@ theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) : ∀ {Γ : List (Id
 
 /-- Soundness: an expression that the judgment types evaluates, in every environment of the
 context, to a value of the type. -/
-theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty)} {e : Expr}
-    {T : Ty} (h : Typed O P Γ e T) : SemTyped O P Γ e T := by
+theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : Typed O P Γ e T) : SemTyped O P Γ e T := by
   induction h with
   | var h => exact semTyped_var hO hV h
   | int => exact fun _ _ => reduces_int
@@ -97,7 +99,15 @@ theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) {Γ : List (Id × Ty)
     exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
       (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
   | select _ hi ih => exact fun env hs => reduces_select (ih env hs) hi
+  | lam hA hx hB _ ih => exact semTyped_lam hO hV hA hx hB ih
+  | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
   | sub _ hsub ih => exact fun env hs => reduces_sub (ih env hs) (hsub env hs)
+
+/-- The identity on integers, applied to a literal, is typed. -/
+example {x : Id} {i : Int} :
+    Typed O P [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
+      [.IntegerLiteral i]) .IntegerType :=
+  .app (Ground.int.notFree x) (.lam .int (Ground.int.notFree x) Ground.int.erase (.var .head)) .int
 
 end
 
