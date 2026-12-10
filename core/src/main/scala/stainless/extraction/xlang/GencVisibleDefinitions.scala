@@ -159,8 +159,10 @@ class GencVisibleDefinitions(override val s: Trees)(override val t: s.type, forG
       }
     }
 
+    // Nothing is `@gencVisible` after this phase: the functions that remain no longer have the flag
     val functions = symbols.functions.values.filterNot(fd => removedFunIds(fd.id)).map { fd =>
-      new Remover(fd).transform(erase(fd))
+      val erased = erase(fd)
+      new Remover(fd).transform(erased.copy(flags = erased.flags.filterNot(_ == GencVisible)).copiedFrom(erased))
     }
 
     val classes = symbols.classes.values.map { cd =>
