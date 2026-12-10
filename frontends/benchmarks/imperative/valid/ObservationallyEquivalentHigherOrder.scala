@@ -3,7 +3,7 @@ import stainless.lang._
 import stainless.lang.StaticChecks._
 import stainless.collection._
 
-object ObservationallyPureHigherOrder {
+object ObservationallyEquivalentHigherOrder {
   @pure
   def fact(x: BigInt): BigInt = {
     decreases(if (x <= 0) BigInt(0) else x)
@@ -25,7 +25,7 @@ object ObservationallyPureHigherOrder {
       }
     }.ensuring(sameAs(fact(x)))
 
-    // Calls on `this` within an observationally pure method keep their effects on the cache
+    // Calls on `this` within an observationally equivalent method keep their effects on the cache
     def applyTwice(x: BigInt): BigInt = {
       apply(x) + apply(x)
     }.ensuring(sameAs(twoFacts(x)))

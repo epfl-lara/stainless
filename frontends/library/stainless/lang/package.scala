@@ -331,11 +331,12 @@ package object lang {
   def objectId[T <: AnyHeapRef](x: T): BigInt = ???
 
   /**
-  * Used to mark functions observationally pure, meaning that they can have side effects but must be equivalent to a pure function. 
-  * The argument must be a call to a pure function that is observationally equivalent to the annotated function, with the same arguments.
-  * The observationally pure function is allowed to have effects only on internally mutable fields.
+  * Used to mark functions observationally equivalent to a reference function: `ensuring(sameAs(f(args)))`
+  * states that the function returns the same result as `f(args)`, and has the same effects on its parameters.
+  * The argument must be a call to a top-level function `f`, which may be pure or have effects on its arguments.
+  * Besides these effects, the observationally equivalent function may only modify internally mutable fields.
   *
-  * @param toPureFunction
+  * @param v the call to the reference function
   */
   @ghost @library @pure @inlineOnce
   def sameAs[B](v: B): B => Boolean = {

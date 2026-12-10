@@ -2,7 +2,7 @@ import stainless.annotation._
 import stainless.lang._
 import stainless.lang.StaticChecks._
 
-object ObservationallyPureMissingInvariant {
+object ObservationallyEquivalentMissingInvariant {
   @pure
   def pureDouble(x: BigInt): BigInt = 2 * x
 

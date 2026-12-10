@@ -2,7 +2,7 @@ import stainless.annotation._
 import stainless.lang._
 import stainless.lang.StaticChecks._
 
-object ObservationallyPureWeakerPrecondition {
+object ObservationallyEquivalentWeakerPrecondition {
   @pure
   def pred(x: BigInt): BigInt = {
     require(x > 0)

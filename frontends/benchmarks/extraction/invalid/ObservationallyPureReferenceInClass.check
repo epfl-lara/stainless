@@ -1,3 +1,0 @@
-[ Error  ] ObservationallyPureReferenceInClass.scala:14:23: `sameAs` must be applied to a call to a top-level function, not a method or a local function
-               }.ensuring(sameAs(pureId(x)))
-                                 ^^^^^^^^^

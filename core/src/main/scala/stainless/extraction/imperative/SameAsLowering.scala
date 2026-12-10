@@ -23,13 +23,13 @@ import inox.collections.*
   *
   * The mutable arguments of `f` must be distinct parameters of the function (recorded in the flag by the
   * frontend, so `this` is excluded). Their types must not contain arrays, whose equality is not structural.
-  * `EffectsChecker` then ensures that the function only has effects on these parameters and on
-  * `@internallyMutable` fields.
+  * `EffectsCheck` (or `EffectsChecker` with the old aliasing) then ensures that the function only has effects
+  * on these parameters and on `@internallyMutable` fields.
   *
   * This runs first in both imperative pipelines, so that the existing elimination of `old` on
   * parameters (in `AntiAliasing`/`ImperativeCodeElimination`) applies. Local functions are lowered with
   * their own parameters only. `sameAs` and `@internallyMutable` are not supported with `--full-imperative`,
-  * which does not run `EffectsChecker`.
+  * which runs neither.
   */
 trait SameAsLowering extends ExtractionPipeline {
   val s: Trees

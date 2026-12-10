@@ -99,8 +99,8 @@ which instruct Stainless to handle some functions or objects in a specialized wa
 +---------------------------+----------------------------------------------------------------+
 | ``@internallyMutable``    | Mark a private constructor field whose mutation is not         |
 |                           | observable from outside its class, e.g. a cache, so that       |
-|                           | methods with a ``sameAs`` postcondition can be used as pure    |
-|                           | functions. See :ref:`internally-mutable-objects`.              |
+|                           | methods with a ``sameAs`` postcondition can be used as their   |
+|                           | reference function. See :ref:`internally-mutable-objects`.     |
 +---------------------------+----------------------------------------------------------------+
 | ``@ignore``               | Ignore this definition when extracting Stainless trees.        |
 |                           | This annotation is useful to define functions                  |

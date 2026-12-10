@@ -3,7 +3,7 @@ import stainless.lang._
 import stainless.lang.StaticChecks._
 import stainless.collection._
 
-object ObservationallyPureReferencePrecondition {
+object ObservationallyEquivalentReferencePrecondition {
   @pure
   def pureFactorial(x: BigInt): BigInt = {
     require(x >= 0)
