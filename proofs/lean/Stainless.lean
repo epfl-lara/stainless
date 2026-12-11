@@ -20,5 +20,7 @@ import Stainless.Typing.Operators
 import Stainless.Typing.Judgment
 import Stainless.Typing.Programs
 import Stainless.Typing.Recursion
+import Stainless.Typing.Primitives
+import Stainless.Typing.Arith
 import Stainless.Instance
 import Stainless.Typing.Instances

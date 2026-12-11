@@ -204,6 +204,11 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
           HasType O P env r B') →
       (∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) →
       Typed O P S C Φ Γ (.FunctionInvocation f tps args) B'
+  | op {Φ Γ e args As T} : args.length = As.length →
+      (∀ a A, (a, A) ∈ args.zip As → Typed O P S C Φ Γ a A) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs →
+        ArgsHaveTypes O P env vs As → Reduces O P env e T) →
+      Typed O P S C Φ Γ e T
   | sub {Φ Γ e T U} : Typed O P S C Φ Γ e T →
       (∀ env, Sat O P Γ env → Φ env → Subtype O P env T U) → Typed O P S C Φ Γ e U
   | absurd {Φ Γ e T} : (∀ env, Sat O P Γ env → Φ env → False) → Typed O P S C Φ Γ e T
@@ -342,6 +347,10 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | call hf hl _ hA hB hc iha =>
     exact semTyped_call hO hS (fun _ h => h.2) hf hl iha (fun env hs h => hA env hs h.1)
       (fun env hs h => hB env hs h.1) fun env hs h => hc env hs h.1
+  | op hl _ hr ih =>
+    intro env hs hφ
+    obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ih a A h env hs hφ
+    exact hr env hs hφ.1 vs hvs hts
   | sub _ hsub ih => exact fun env hs hφ => reduces_sub (ih env hs hφ) (hsub env hs hφ.1)
   | absurd h => exact fun env hs hφ => (h env hs hφ.1).elim
   | weaken hΦ _ ih => exact fun env hs hφ => ih env hs ⟨hΦ env hs hφ.1, hφ.2⟩
