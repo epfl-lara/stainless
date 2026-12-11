@@ -3518,29 +3518,6 @@ object Semantics {
         case Cons(t, rest) => Cons(t, append_types(rest, us))
       })
 
-    def shape_program(v_P: Program): Program =
-      ((v_P) match {
-        case Program(fs, cs, ss, is, eq, ft) => Program(fs, shape_ctors(cs), shape_sorts(ss), is, eq, ft)
-      })
-
-    def shape_ctors(cs: List[Constructor]): List[Constructor] =
-      ((cs) match {
-        case Nil() => Nil()
-        case Cons(Constructor(c, s, fields), rest) => Cons(Constructor(c, s, shape_params(fields)), shape_ctors(rest))
-      })
-
-    def shape_params(ps: List[Param]): List[Param] =
-      ((ps) match {
-        case Nil() => Nil()
-        case Cons(Param(x, t), rest) => Cons(Param(x, erase(t)), shape_params(rest))
-      })
-
-    def shape_sorts(ss: List[Sort]): List[Sort] =
-      ((ss) match {
-        case Nil() => Nil()
-        case Cons(Sort(s, tparams, _, eq), rest) => Cons(Sort(s, tparams, None(), eq), shape_sorts(rest))
-      })
-
     def lookup_interpretation(is: List[Interpretation], f: Id, tps: List[Type]): Result[Interpretation] =
       ((is) match {
         case Nil() => Stuck()
@@ -3705,6 +3682,42 @@ object Semantics {
       ((xs) match {
         case Nil() => Nil()
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
+      })
+
+    /** `has-shape` in the semantics, which quantifies over values: an oracle gives it. */
+    def has_shape(v_P: Program, env: Env, v: Value, t: Type): Boolean
+
+    /** `function-has-shape` in the semantics, which quantifies over values: an oracle gives it. */
+    def function_has_shape(v_P: Program, env: Env, f: Value, from: List[Type], to: Type): Boolean
+
+    def have_shapes(v_P: Program, env: Env, vs: List[Value], ts: List[Type]): Boolean =
+      ((vs) match {
+        case Nil() => ((ts) match {
+            case Nil() => true
+            case _ => false
+          })
+        case Cons(v, rest) => ((ts) match {
+            case Nil() => false
+            case Cons(t, more) => (has_shape(v_P, env, v, t) && have_shapes(v_P, env, rest, more))
+          })
+      })
+
+    def all_have_shape(v_P: Program, env: Env, vs: List[Value], t: Type): Boolean =
+      ((vs) match {
+        case Nil() => true
+        case Cons(v, rest) => (has_shape(v_P, env, v, t) && all_have_shape(v_P, env, rest, t))
+      })
+
+    def bag_has_shape(v_P: Program, env: Env, xs: List[BagEntry], t: Type): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(BagEntry(x, n), rest) => (((BigInt(0) < n) && has_shape(v_P, env, x, t)) && bag_has_shape(v_P, env, rest, t))
+      })
+
+    def map_has_shape(v_P: Program, env: Env, xs: List[MapEntry], t: Type, u: Type): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(MapEntry(k, v), rest) => ((has_shape(v_P, env, k, t) && has_shape(v_P, env, v, u)) && map_has_shape(v_P, env, rest, t, u))
       })
 
     def value_holds(v_P: Program, v: Value): Boolean =

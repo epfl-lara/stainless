@@ -202,9 +202,9 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
     (herase : ∀ vs, MayHaveTypes O P env vs (erase_params ps2) →
       MayHaveTypes O P env vs (erase_params ps1))
     (hto' : Subtype O P env (erase to1) (erase to2))
-    (hshape : ∀ vs, MayHaveTypes O (shape_program P) env vs (erase_params ps2) →
-      MayHaveTypes O (shape_program P) env vs (erase_params ps1))
-    (htoS : Subtype O (shape_program P) env (erase to1) (erase to2))
+    (hshape : ∀ vs, MayHaveShapes O P env vs (erase_params ps2) →
+      MayHaveShapes O P env vs (erase_params ps1))
+    (htoS : ∀ r, HasShape O P env r (erase to1) → HasShape O P env r (erase to2))
     (hps : ∀ vs, ParamsMayHaveTypes O P env vs ps2 → ParamsMayHaveTypes O P env vs ps1)
     (hto : ∀ vs bs1 bs2 r, ParamsMayHaveTypes O P env vs ps2 →
       bind_all (param_ids ps1) vs = .Ok bs1 → bind_all (param_ids ps2) vs = .Ok bs2 →
@@ -227,8 +227,7 @@ value of the result type, both at the erased types and at the given ones. -/
 def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) :
     Prop :=
   ∀ vs fuel r, apply O P fuel f vs = .Ok r →
-    (MayHaveTypes O (shape_program P) env vs (erase_all from_) →
-      HasType O (shape_program P) env r (erase to)) ∧
+    (MayHaveShapes O P env vs (erase_all from_) → HasShape O P env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_all from_) → HasType O P env r (erase to)) ∧
     (MayHaveTypes O P env vs from_ → HasType O P env r to)
 
@@ -247,8 +246,8 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
       Bool.or_eq_true, Bool.not_eq_true'] at this
     refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
-      · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
-      · exact upper_has_type.mp h1
+      · exact absurd (upper_have_shapes.mpr hm) (upper_ne h1)
+      · exact upper_has_shape.mp h1
     · rcases this.2.1 with h1 | h1
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
@@ -262,7 +261,7 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h2]
     obtain ⟨hs, ha, hb⟩ := h vs fuel r h2
     refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.Det (.have_types (shape_program P) env vs (erase_all from_)) false
+    · by_cases hd : O.Det (.have_shapes P env vs (erase_all from_)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hs hd))
     · by_cases hd : O.Det (.have_types P env vs (erase_all from_)) false
@@ -330,9 +329,9 @@ theorem subtype_function {env : Env} {from1 from2 : List Ty} {to1 to2 : Ty}
     (herase : ∀ vs, MayHaveTypes O P env vs (erase_all from2) →
       MayHaveTypes O P env vs (erase_all from1))
     (hto' : Subtype O P env (erase to1) (erase to2))
-    (hshape : ∀ vs, MayHaveTypes O (shape_program P) env vs (erase_all from2) →
-      MayHaveTypes O (shape_program P) env vs (erase_all from1))
-    (htoS : Subtype O (shape_program P) env (erase to1) (erase to2))
+    (hshape : ∀ vs, MayHaveShapes O P env vs (erase_all from2) →
+      MayHaveShapes O P env vs (erase_all from1))
+    (htoS : ∀ r, HasShape O P env r (erase to1) → HasShape O P env r (erase to2))
     (hfrom : ∀ vs, MayHaveTypes O P env vs from2 → MayHaveTypes O P env vs from1)
     (hto : Subtype O P env to1 to2) :
     Subtype O P env (.FunctionType from1 to1) (.FunctionType from2 to2) := fun f hf => by
@@ -407,7 +406,7 @@ theorem Typed.lamRefined (hO : O.Sound) {S : Sig} {C : Env → Id → List Value
       ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
     (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, HasType O P env v A →
       Evals O P (env_bind env x v) body r → HasType O P env r (erase B))
-    (hsA : ShapeStable O P A) (hsB : ShapeStable O P (erase B))
+    (hsA : ShapeTyped O P A) (hsB : TypedShape O P (erase B))
     (hb : Typed O P S C (BindLam Φ x) ((x, .RefinementType y A p) :: Γ) body B) :
     Typed O P S C Φ Γ (.Lambda [.Param x (.RefinementType y A p)] body)
       (.PiType [.Param x (.RefinementType y A p)] B) := by
@@ -421,9 +420,45 @@ theorem Typed.lamRefined (hO : O.Sound) {S : Sig} {C : Env → Id → List Value
     subst hw
     exact herased env hs hφ _ r hwA hr
   · rw [he] at hv
-    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground (P := shape_program P) hA hv
+    obtain ⟨w, hw, hwA⟩ := mayHaveShapes_ground hA hv
     simp only [List.cons.injEq, and_true] at hw
     subst hw
-    exact (hsB env r).mp (herased env hs hφ _ r ((hsA env _).mpr hwA) hr)
+    exact hsB env r (herased env hs hφ _ r (hsA env _ hwA) hr)
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- The values of a type of `Ground` have its shape: a function of the type returns values of the
+shape of its result type on arguments of the shape of its parameter type. -/
+theorem Ground.typedShape {A : Ty} (h : Ground A) : TypedShape O P A := by
+  cases h with
+  | prim h => exact h.typedShape
+  | @fn A B hA hB =>
+    intro env f hf
+    obtain ⟨params, body, cenv, rfl, he, hpart, -⟩ := hasType_function.mp hf
+    have hfs : O.Det (.function_has_shape P env (.ClosureV params body cenv) [A] B) true := by
+      refine Oracle.Det.step fun qa hqa => ?_
+      simp only [Oracle.rhsWith, decide_eq_true_eq]
+      intro vs fuel r
+      by_cases hr : apply O P fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
+      by_cases hd : O.Det (.have_shapes P env vs [A]) false
+      · simp [hqa _ _ hd]
+      · have := (hpart vs fuel r hr).1 (by simp only [erase_all, hA.erase]; exact hd)
+        rw [hB.erase] at this
+        simp [hqa _ _ this]
+    refine Oracle.Det.step fun qa hqa => ?_
+    simp only [Oracle.rhsWith, he, decide_true, Bool.true_and, hqa _ _ hfs]
+
+/-- A curried function is typed: the first projection of two integers. -/
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hxy : x ≠ y) :
+    Typed O P S C Φ []
+      (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
+      (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
+  .lam (.prim .int) (.pi (.prim .int)) Prim.int.shapeTyped
+    (Ground.fn (.prim .int) (.prim .int)).typedShape
+    (.lam (.prim .int) (.same (Ground.prim .int).erase) Prim.int.shapeTyped Prim.int.typedShape
+      (.var (.tail hxy ((Ground.prim .int).notFree y) .head)))
+
+end
 
 end Stainless.Typing

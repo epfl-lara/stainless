@@ -13,8 +13,9 @@ to the variables in scope.
 Determination gives such questions the same answers (`det_of_steps`) where the definitions of
 two such questions take one of three steps (`Steps`). Either each simulates the other, as for
 equivalent questions (`SimS`), or the definition of one is the answer to a question that is the
-same as the other: so do the questions of the type of a value at a type parameter that only one
-of the environments binds. Such a step on the right unfolds a type parameter, to a type in a
+same as the other: so do the questions of the type or the shape of a value at a type parameter
+that only one of the environments binds. Shapes ignore the values of variables, so questions of
+shapes relate types only. Such a step on the right unfolds a type parameter, to a type in a
 smaller type environment (`tsize`).
 -/
 
@@ -61,6 +62,18 @@ def QS : Question → Question → Prop
   | .fails P (.Env t1 v1) e, .fails P' (.Env t2 v2) f =>
     PE P P' ∧ ∃ S, ER S t1 e t2 f ∧ VRT S v1 v2
   | .ext_equal P a b, .ext_equal P' a' b' => PE P P' ∧ EV a a' ∧ EV b b'
+  | .has_shape P (.Env t1 _) v t, .has_shape P' (.Env t2 _) w u =>
+    PE P P' ∧ EV v w ∧ ∃ S, TR S t1 t t2 u
+  | .function_has_shape P (.Env t1 _) f ts t, .function_has_shape P' (.Env t2 _) g us u =>
+    PE P P' ∧ EV f g ∧ ∃ S, TRs S t1 ts t2 us ∧ TR S t1 t t2 u
+  | .have_shapes P (.Env t1 _) vs ts, .have_shapes P' (.Env t2 _) ws us =>
+    PE P P' ∧ EVs vs ws ∧ ∃ S, TRs S t1 ts t2 us
+  | .all_have_shape P (.Env t1 _) vs t, .all_have_shape P' (.Env t2 _) ws u =>
+    PE P P' ∧ EVs vs ws ∧ ∃ S, TR S t1 t t2 u
+  | .bag_has_shape P (.Env t1 _) xs t, .bag_has_shape P' (.Env t2 _) ys u =>
+    PE P P' ∧ EB xs ys ∧ ∃ S, TR S t1 t t2 u
+  | .map_has_shape P (.Env t1 _) xs t u, .map_has_shape P' (.Env t2 _) ys t' u' =>
+    PE P P' ∧ EM xs ys ∧ ∃ S, TR S t1 t t2 t' ∧ TR S t1 u t2 u'
   | _, _ => False
 
 /-- The definition of `q` simulates that of `q'`: with answers ordered on the questions that are
@@ -71,9 +84,10 @@ def SimS (O : Oracle) (pol : Question → Bool) (q q' : Question) : Prop :=
     (∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r')) →
     Imp d (O.rhsWith qa q) (O.rhsWith qa' q')
 
-/-- The size of the type environment of a question of the type of a value. -/
+/-- The size of the type environment of a question of the type or the shape of a value. -/
 noncomputable def tsize : Question → Nat
   | .has_type _ (.Env tys _) _ _ => sizeOf tys
+  | .has_shape _ (.Env tys _) _ _ => sizeOf tys
   | _ => 0
 
 /-- The steps that the definitions of two questions take. -/

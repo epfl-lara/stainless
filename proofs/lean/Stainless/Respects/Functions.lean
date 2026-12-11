@@ -15,6 +15,7 @@ open Classical
 /-- The questions that the typing of a function consults positively. -/
 def polN : Question → Bool
   | .have_types .. => false
+  | .have_shapes .. => false
   | .params_have_types .. => false
   | _ => true
 
@@ -75,8 +76,8 @@ theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} 
     (fun vs fuel r r' hrr => ?_)
   exact Imp.and
     (Imp.or
-      (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], G.closed (erase_all_closed hxs)⟩))
-      (Hp H rfl ⟨rfl, rfl, hrr, [], G.closed (erase_closed hys)⟩))
+      (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, erase_all_eq hxs⟩))
+      (Hp H rfl ⟨rfl, rfl, hrr, erase_eq hys⟩))
     (Imp.and
     (Imp.or
       (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], G.closed (erase_all_closed hxs)⟩))
@@ -135,14 +136,14 @@ theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : V
   have core : ∀ (vs : List Value) (r r' : Value) (bs bs' : List Binding), EV r r' →
       bind_all (param_ids ps) vs = .Ok bs → bind_all (param_ids qs) vs = .Ok bs' →
       Imp d
-        (((!qa (.have_types (shape_program P) (.Env tys v1) vs (erase_params ps))) ||
-            qa (.has_type (shape_program P) (.Env tys v1) r (erase to))) &&
+        (((!qa (.have_shapes P (.Env tys v1) vs (erase_params ps))) ||
+            qa (.has_shape P (.Env tys v1) r (erase to))) &&
           (((!qa (.have_types P (.Env tys v1) vs (erase_params ps))) ||
             qa (.has_type P (.Env tys v1) r (erase to))) &&
           ((!qa (.params_have_types P (.Env tys v1) vs ps)) ||
             qa (.has_type P (.Env tys (append_env bs v1)) r to))))
-        (((!qa' (.have_types (shape_program P) (.Env tys v2) vs (erase_params qs))) ||
-            qa' (.has_type (shape_program P) (.Env tys v2) r' (erase to'))) &&
+        (((!qa' (.have_shapes P (.Env tys v2) vs (erase_params qs))) ||
+            qa' (.has_shape P (.Env tys v2) r' (erase to'))) &&
           (((!qa' (.have_types P (.Env tys v2) vs (erase_params qs))) ||
             qa' (.has_type P (.Env tys v2) r' (erase to'))) &&
           ((!qa' (.params_have_types P (.Env tys v2) vs qs)) ||
@@ -150,8 +151,8 @@ theorem sim_pi_has_type (hV : RespectsValues O) {P : Program} {env : Env} {f : V
     intro vs r r' bs bs' hrr hb1 hb2
     exact Imp.and
       (Imp.or
-        (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], G.closed (erase_params_closed hxs)⟩))
-        (Hp H rfl ⟨rfl, rfl, hrr, [], G.closed (erase_closed hys)⟩))
+        (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, erase_params_eq hxs⟩))
+        (Hp H rfl ⟨rfl, rfl, hrr, erase_eq hys⟩))
       (Imp.and
       (Imp.or
         (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], G.closed (erase_params_closed hxs)⟩))
