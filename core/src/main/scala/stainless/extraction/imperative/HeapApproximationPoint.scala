@@ -348,6 +348,20 @@ trait HeapApproximationPoints extends HeapApproximations {
     /** Throws why `dependency` is ambiguous, if it is. */
     def ensureNotAmbiguous(dependency: HeapTargetDependency): Unit = ambiguityOf(dependency).foreach(error => throw error)
 
+    /** The paths to the values of `targets`, each under its own condition and one under which `targets` holds the value it ends at. */
+    def dependenciesOn(targets: HeapTargetSet): Seq[HeapTargetDependency] =
+      dependencies.toSeq.flatMap { dependency =>
+        dependency.target match {
+          case value: HeapValue =>
+            targets.conditionsOf(value).toSeq
+              .filterNot(dependency.condition.isDisjoint)
+              .map(condition => dependency.copy(condition = dependency.condition.and(condition)))
+
+          case _ =>
+            Seq.empty
+        }
+      }
+
     private def ambiguityOf(dependency: HeapTargetDependency): Option[AmbiguityError] = {
       val holders = HeapVariable(dependency.variable) +: dependency.slots
       val held = dependency.slots.map(_.owner) :+ dependency.target
@@ -1147,17 +1161,23 @@ trait HeapApproximationPoints extends HeapApproximations {
     def resolveDependencyGraph(graph: HeapObjectGraph): HeapObjectDependencyGraph =
       new HeapObjectDependencyGraph(this, graph)
 
+    /** The paths from the variables to what `source` points to and to each value inside it, under the conditions both hold. Throws as
+     * `HeapObjectDependencyGraph.dependencies` does.
+     */
+    def resolvePathsTo(source: HeapObject): Seq[HeapTargetDependency] = {
+      val graph = resolveObjectGraph(source)
+
+      resolveDependencyGraph(graph).dependenciesOn(graph.targets)
+    }
+
     /** Whether every variable path reaching what `source` points to goes through `source`, none of it being hidden behind an opaque location. */
     def isFresh(source: HeapObject): Boolean = {
-      val graph = resolveObjectGraph(source)
-      val targets: Set[HeapObject] = graph.targets.values.toOrderedSet
-
-      if (graph.isOpaque) {
+      if (resolveObjectGraph(source).isOpaque) {
         return false
       }
 
       try {
-        resolveDependencyGraph(graph).dependencies.filter(dependency => targets(dependency.target)).forall(_.isReachable(source))
+        resolvePathsTo(source).forall(_.isReachable(source))
       } catch {
         case _: HeapError => false
       }

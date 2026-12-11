@@ -380,7 +380,6 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
           case _ =>
         }
 
-        val graph = heap.resolveObjectGraph(slot)
         lazy val currentValue = heap.dereference(contents)
         lazy val writtenValue = heap.dereference(written)
 
@@ -389,8 +388,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
         try {
           // Another slot of the same collection can keep the old contents alive after this slot is overwritten.
-          val dependencies = heap.resolveDependencyGraph(graph).dependencies
-          dependenciesOn(dependencies, graph.targets).exists { dependency =>
+          heap.resolvePathsTo(slot).exists { dependency =>
             !dependency.isReachable(slot) && !preservesContents(dependency.condition)
           }
         } catch {
@@ -418,16 +416,11 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       val mutableArgs = args.filter(arg => symbols.isMutableType(arg.getType))
       val dependencies = mutableArgs.map { arg =>
-        val graph = heap.resolveObjectGraph(context.analysis.resolveLocation(heap, arg))
-        val targets: Set[HeapObject] = graph.targets.values.toOrderedSet
-
-        val found = try {
-          heap.resolveDependencyGraph(graph).dependencies
+        try {
+          heap.resolvePathsTo(context.analysis.resolveLocation(heap, arg))
         } catch {
           case error: HeapError => throw SharedArgumentException(tree, error.facts)
         }
-
-        found.toSeq.filter(dependency => targets(dependency.target))
       }
 
       val differences = for {
@@ -449,32 +442,18 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       Refresh(holder, HeapAccessor.updated(holder, accessors, value), HeapTargetCondition.toExpression(condition, tree))
     }
 
-    private def dependenciesOn(dependencies: HeapTargetDependencySet, targets: HeapTargetSet): Seq[HeapTargetDependency] =
-      dependencies.toSeq.flatMap { dependency =>
-        dependency.target match {
-          case value: HeapValue =>
-            targets.conditionsOf(value).toSeq
-              .filterNot(dependency.condition.isDisjoint)
-              .map(condition => dependency.copy(condition = dependency.condition.and(condition)))
-
-          case _ =>
-            Seq.empty
-        }
-      }
-
-    private def elementRefreshes(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, dependencies: HeapTargetDependencySet, targets: HeapTargetSet): Seq[Refresh] = {
+    private def elementRefreshes(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, dependencyGraph: HeapObjectDependencyGraph, targets: HeapTargetSet): Seq[Refresh] = {
       def firstHeld(dependency: HeapTargetDependency): HeapObject =
         dependency.slots.headOption.fold(dependency.target)(_.owner)
 
       val mutated = targets.values
-      val traversed = mutated ++ dependenciesOn(dependencies, targets).flatMap(_.values)
+      val traversed = mutated ++ dependencyGraph.dependenciesOn(targets).flatMap(_.values)
       val collections: Set[HeapValue] = (traversed -- mutated).filter(value => heap.contains(value.elements))
       val reachable = HeapTargetSet.from(collections.flatMap(heap.resolveObjectGraph(_).targets.targets))
       val bound = reachable.filter(target => !traversed(target.value))
 
       bound.targets.toSeq.flatMap { target =>
-        val dependencyGraph = heap.resolveDependencyGraph(heap.resolveObjectGraph(target.value))
-        val dependencies = dependenciesOn(dependencyGraph.dependencies, HeapTargetSet(OrderedSet(target)))
+        val dependencies = heap.resolveDependencyGraph(heap.resolveObjectGraph(target.value)).dependenciesOn(HeapTargetSet(OrderedSet(target)))
           .filterNot(dependency => context.pendingResults(dependency.variable))
         val source = dependencies.find(_.values.exists(collections))
         val sourceConditions = source.toSeq
@@ -504,7 +483,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       }
     }
 
-    private def aliasRefreshes(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, dependencyGraph: HeapObjectDependencyGraph, dependencies: HeapTargetDependencySet, receiver: Expr, ownPath: VariablePath, sharing: Seq[HeapTargetDependency], targets: HeapTargetSet, excluded: Set[Identifier]): Seq[Refresh] = {
+    private def aliasRefreshes(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, dependencyGraph: HeapObjectDependencyGraph, receiver: Expr, ownPath: VariablePath, sharing: Seq[HeapTargetDependency], targets: HeapTargetSet, excluded: Set[Identifier]): Seq[Refresh] = {
       def isCyclic(accessors: Seq[HeapAccessor]): Boolean = targets.targets.exists { target =>
         accessors.exists(_.isInstanceOf[ElementAccessor]) || heap.resolveObjectGraph(target.value).resolvePath(accessors).values.contains(target.value)
       }
@@ -519,7 +498,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         shared.variable == dependency.variable && shared.accessors == dependency.accessors && dependency.condition.implies(shared.condition)
       }
 
-      val aliases = dependenciesOn(dependencies, targets)
+      val aliases = dependencyGraph.dependenciesOn(targets)
         .filterNot(ownPath.isPathOf)
         .filterNot(dependency => excluded(dependency.variable))
         .filterNot(isInfeasible)
@@ -561,7 +540,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         .sortBy { case ((identifier, accessors), _) => (identifier.uniqueName, accessors.toString) }
         .map { case ((identifier, accessors), conditions) => pathRefresh(context, tree, identifier, accessors, receiver, conditions) }
 
-      ownRefresh +: (aliasRefreshes(context, tree, heap, dependencyGraph, dependencies, receiver, path, sharing, targets, OrderedSet.empty) ++ sharedRefreshes ++ elementRefreshes(context, tree, heap, dependencies, targets))
+      ownRefresh +: (aliasRefreshes(context, tree, heap, dependencyGraph, receiver, path, sharing, targets, OrderedSet.empty) ++ sharedRefreshes ++ elementRefreshes(context, tree, heap, dependencyGraph, targets))
     } catch {
       case error: HeapError => throw AmbiguousAliasException(tree, error.facts)
     }
@@ -581,11 +560,10 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       val holderHeap = before.getOrElse(heap)
       val graph = holderHeap.resolveObjectGraph(HeapVariable(path.root.id))
       val dependencyGraph = holderHeap.resolveDependencyGraph(graph)
-      val dependencies = dependencyGraph.dependencies
       val roots = graph.resolvePath(path.accessors)
       val inner = roots.flatMap(holderHeap.resolveObjectGraph(_).targets).filter(reached => !roots.values(reached.value))
-      val rootDependencies = dependenciesOn(dependencies, roots)
-      val holders = dependenciesOn(dependencies, inner)
+      val rootDependencies = dependencyGraph.dependenciesOn(roots)
+      val holders = dependencyGraph.dependenciesOn(inner)
         .filterNot(path.isPrefixOf)
         .filterNot(dependency => excluded(dependency.variable))
         .filterNot(dependency => rootDependencies.exists(_.isPrefixOf(dependency)))
@@ -628,9 +606,8 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       val targets = graph.resolvePath(path.accessors)
       val receiver = HeapAccessor.toExpression(path.root, path.accessors)
       val dependencyGraph = heap.resolveDependencyGraph(graph)
-      val dependencies = dependencyGraph.dependencies
 
-      (aliasRefreshes(context, tree, heap, dependencyGraph, dependencies, receiver, path, Seq.empty, targets, excluded) ++ elementRefreshes(context, tree, heap, dependencies, targets)).filterNot(refresh => excluded(refresh.holder.id)) ++
+      (aliasRefreshes(context, tree, heap, dependencyGraph, receiver, path, Seq.empty, targets, excluded) ++ elementRefreshes(context, tree, heap, dependencyGraph, targets)).filterNot(refresh => excluded(refresh.holder.id)) ++
         innerRefreshes(context, tree, heap, before, path, excluded)
     } catch {
       case error: HeapError => throw AmbiguousAliasException(tree, error.facts)
