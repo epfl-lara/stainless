@@ -29,5 +29,6 @@ import Stainless.Typing.Arrays
 import Stainless.Typing.Sets
 import Stainless.Typing.Maps
 import Stainless.Typing.Bags
+import Stainless.Typing.FloatingPoint
 import Stainless.Instance
 import Stainless.Typing.Instances
