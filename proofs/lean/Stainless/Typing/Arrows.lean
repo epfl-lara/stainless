@@ -188,6 +188,38 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Pr
     rw [bind_all_single hbs, henv]
     exact body_reduces v hv
 
+/-- Pi introduction under a context, for a parameter of any type, such as a refinement type or
+one that refers to the variables of the context. The semantics types a closure on the values
+that aren't determined not to have the parameter's type, so the rule asks that these values have
+it (the semantics decides the type), and it asks of the results on the values of the erased
+parameter type that they be values of the erased result type. -/
+theorem semTyped_lamGen (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
+    {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hxA : NotFree x A)
+    (hdec : ∀ env, Sat O P Γ env → Φ env → ∀ v,
+      ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A)
+    (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
+      Evals O P (env_bind env x v) body r → HasType O P env r (erase B))
+    (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
+    (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) :
+    SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
+  intro env hs hφ
+  have henv : ∀ v, Env.Env (env_types env) (append_env [.Binding x v] (env_vars env)) =
+      env_bind env x v := fun v => by cases env; rfl
+  refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs hvs hbs => ?_)
+  · simp only [param_types]
+    rw [resolve_cons hO, resolve_nil hO, resolve_params_cons hO, resolve_params_nil hO]
+    simp [erase_all, erase_params]
+  · simp only [param_ids] at hbs
+    match vs, hbs with
+    | [v], hbs =>
+      rw [bind_all_single hbs, henv] at hr
+      exact herased env hs hφ v r (by simpa [erase_params] using hvs) hr
+  · simp only [param_ids] at hbs
+    match vs, hbs with
+    | [v], hbs =>
+      rw [bind_all_single hbs, henv]
+      exact hb _ ⟨env, v, rfl, hs, hasType_bind hO hV hxA (hdec env hs hφ v hvs)⟩ (hΦ env v hφ)
+
 /-- Pi elimination under a context, for a function of one parameter whose result type doesn't
 refer to it. -/
 theorem semTyped_app (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)

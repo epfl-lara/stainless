@@ -105,6 +105,13 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | lam {Φ Γ x A B body} : Ground A → Erasable B →
       Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
+  | lamGen {Φ Γ x A B body} : NotFree x A →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v,
+        ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
+        Evals O P (env_bind env x v) body r → HasType O P env r (erase B)) →
+      Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+      Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Φ Γ f a x A B} : NotFree x B → Typed O P S C Φ Γ f (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ a A → Typed O P S C Φ Γ (.Application f [a]) B
   | appVar {Φ Γ f x z A B B'} : Renames x z B B' →
@@ -119,11 +126,14 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ f (.PiType ps B) → args.length = ps.length →
       (∀ a A, (a, A) ∈ args.zip (param_types ps) → Typed O P S C Φ Γ a A) →
       Typed O P S C Φ Γ (.Application f args) B
-  | adt {Φ Γ c s fields tparams targs As' args} : Ctor P c s fields →
-      SortDef P s tparams none → args.length = As'.length →
+  | adt {Φ Γ c s fields tparams inv targs As' args} : Ctor P c s fields →
+      SortDef P s tparams inv → args.length = As'.length →
       (∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A) →
       (∀ env, Sat O P Γ env → Φ env → ∀ vs, ArgsHaveTypes O P env vs As' →
         ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fields) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs →
+        ArgsHaveTypes O P env vs As' → ∀ f, inv = some f →
+          InvariantHolds O P f targs (env_types env) (adtValue O env c targs vs)) →
       Typed O P S C Φ Γ (.ADT c targs args) (.ADTType s targs)
   | isCtor {Φ Γ e c s args} : Typed O P S C Φ Γ e (.ADTType s args) →
       Typed O P S C Φ Γ (.IsConstructor e c) .BooleanType
@@ -287,14 +297,19 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | lam hA hB _ ih =>
     exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB)
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
+  | lamGen hxA hdec herased _ ih =>
+    exact semTyped_lamGen hO hV hxA (fun env hs h => hdec env hs h.1)
+      (fun env hs h => herased env hs h.1)
+      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
   | lams hg hB _ ih =>
     exact semTyped_lams hO hV hg (fun x => notFree_erase x _) (fun _ _ => hasType_erase hO hB)
       (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
-  | adt hc hs hl _ hf ih =>
-    exact semTyped_adt hO hc hs hl ih fun env hs' h => hf env hs' h.1
+  | adt hc hs hl _ hf hinv ih =>
+    exact semTyped_adt hO hc hs hl ih (fun env hs' h => hf env hs' h.1)
+      fun env hs' h => hinv env hs' h.1
   | isCtor _ ih => exact semTyped_isCtor ih
   | field _ hs hc hsel hT hk ih =>
     exact semTyped_field hO ih hs hc hsel (fun env hs' h => hT env hs' h.1)

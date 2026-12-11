@@ -356,7 +356,7 @@ theorem Typed.adtClosed {S : Sig} {C : Env → Id → List Value → Prop}
     (ha : ∀ a A, (a, A) ∈ args.zip (param_types fields) → Typed O P S C Φ Γ a A) :
     Typed O P S C Φ Γ (.ADT c [] args) (.ADTType s []) :=
   .adt hc hs (hl.trans (param_types_length _).symm) ha
-    fun _ _ _ _ hv => paramsHaveTypes_closed hcl hv
+    (fun _ _ _ _ hv => paramsHaveTypes_closed hcl hv) fun _ _ _ _ _ _ _ h => by cases h
 
 /-- The selection of a field of a closed type, of a value of a monomorphic sort, where the test
 of the field's constructor holds. -/
@@ -461,7 +461,7 @@ example {S : Sig} {C : Env → Id → List Value → Prop}
   have lookup_T (env : Env) : lookup_type (env_types (.Env (bind_types ["T"] [.IntegerType]
       (env_types env)) [])) "T" = some (.TypeBinding "T" .IntegerType (env_types env)) := by
     simp [bind_types, env_types, lookup_type]
-  refine ⟨.adt hbox hs (As' := [.IntegerType]) rfl ?_ ?_,
+  refine ⟨.adt hbox hs (As' := [.IntegerType]) rfl ?_ ?_ (fun _ _ _ _ _ _ _ h => by cases h),
     .ite (.isCtor (.var .head))
       (.field (.var .head) hs hbox (t := .TypeParameter "T") (by simp [field_type]) ?_
         fun _ _ h => h.2) .int⟩

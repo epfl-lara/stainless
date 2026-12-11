@@ -15,6 +15,9 @@ rule takes under the path conditions):
 - refinements: of a type into a refinement whose predicate holds of its values (a verification
   condition, `subtype_into_refinement`), of a refinement into the types of its base
   (`subtype_of_refinement`), and between refinements of one base (`subtype_refinements`).
+
+It also gives the rule for a lambda whose parameter is of a refinement type (`Typed.lamRefined`),
+from the judgment's rule for a parameter of any type (`lamGen`).
 -/
 
 namespace Stainless.Typing
@@ -335,5 +338,70 @@ theorem mayHaveTypes_sub {env : Env} {ts us : List Ty} {vs : List Value}
   (haveTypes_sub hl hs (h.of_wf hw)).may
 
 end
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- A predicate that evaluates to `false` is determined not to hold. -/
+theorem holds_false (hO : O.Sound) {env : Env} {p : Expr}
+    (h : Evals O P env p (.BoolV false)) : O.Det (.holds P env p) false := by
+  refine Oracle.Det.step fun qa hqa => ?_
+  simp only [Oracle.rhsWith, decide_eq_false_iff_not, not_exists, not_and, Bool.not_eq_true]
+  intro fuel v
+  by_cases hv : eval O P fuel env p = .Ok v
+  · rw [Evals.unique hO ⟨fuel, hv⟩ h]; simp [value_holds_with]
+  · simp [hv]
+
+/-- A value that isn't determined not to have the type of a parameter of a refinement of a type
+of `Ground`, whose predicate evaluates to a Boolean on it, has the type. -/
+theorem paramsMayHaveTypes_refinement (hO : O.Sound) {A : Ty} (hA : Ground A) {env : Env}
+    {x y : Id} {p : Expr} {v : Value}
+    (hp : HasType O P env v A → ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
+    (h : ParamsMayHaveTypes O P env [v] [.Param x (.RefinementType y A p)]) :
+    HasType O P env v (.RefinementType y A p) := by
+  obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
+  have hpar : ∀ {γ : Bool}, O.Det (.has_type P env v (.RefinementType y A p)) γ →
+      O.Det (.params_have_types P env [v] [.Param x (.RefinementType y A p)]) γ := by
+    intro γ hγ
+    refine Oracle.Det.step fun qa hqa => ?_
+    have h2 : O.Det (.params_have_types P (env_bind env x v) [] []) true :=
+      Oracle.Det.leaf fun _ _ => rfl
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ hγ, hqa _ _ h2, Bool.and_true]
+  cases β
+  · refine absurd (hpar (Oracle.Det.step fun qa hqa => ?_)) h
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ hβ]; rfl
+  · obtain ⟨b, hb⟩ := hp hβ
+    cases b
+    · refine absurd (hpar (Oracle.Det.step fun qa hqa => ?_)) h
+      simp only [Oracle.rhsWith]
+      rw [hqa _ _ (holds_false hO hb), Bool.and_false]
+    · exact hasType_refinement.mpr ⟨hβ, holds_iff.mpr ⟨_, hb, rfl⟩⟩
+
+end
+
+/-- Pi introduction for a parameter of a refinement `{y: A | p}` of a type of `Ground`, where the
+predicate is a Boolean on the values of `A` (as the checker types it): the body is typed where the
+parameter has the refinement type. The results on the values of `A` that the predicate rejects
+are values of the erased result type, which the semantics of Pi types asks of a closure. -/
+theorem Typed.lamRefined (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {x y : Id} {A B : Ty} {p body : Expr}
+    (hA : Ground A) (hxp : NotFree x (.RefinementType y A p))
+    (hp : ∀ env, Sat O P Γ env → Φ env → ∀ v, HasType O P env v A →
+      ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
+    (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, HasType O P env v A →
+      Evals O P (env_bind env x v) body r → HasType O P env r (erase B))
+    (hb : Typed O P S C (BindLam Φ x) ((x, .RefinementType y A p) :: Γ) body B) :
+    Typed O P S C Φ Γ (.Lambda [.Param x (.RefinementType y A p)] body)
+      (.PiType [.Param x (.RefinementType y A p)] B) := by
+  refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_) hb
+  · exact paramsMayHaveTypes_refinement hO hA (hp env hs hφ v) hv
+  · have he : erase (.RefinementType y A p) = A := by simp [Stainless.Semantics.erase, hA.erase]
+    rw [he] at hv
+    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hA hv
+    simp only [List.cons.injEq, and_true] at hw
+    subst hw
+    exact herased env hs hφ _ r hwA hr
 
 end Stainless.Typing

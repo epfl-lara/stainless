@@ -6,8 +6,8 @@ import Stainless.Typing.Match
 /-!
 # Data types in the judgment
 
-The open rules for the values of sorts: a constructor of a sort without an invariant applied to
-arguments whose values have its fields' types (`semTyped_adt`), the test of a constructor
+The open rules for the values of sorts: a constructor applied to arguments whose values have its
+fields' types, where the sort's invariant holds of the value (`semTyped_adt`), the test of a constructor
 (`semTyped_isCtor`), and the selection of a field where the test of its constructor holds
 (`semTyped_field`), which the condition of an `if` gives its branch. A sort's type parameters
 are bound to its type arguments in the fields' types, so the rules hold for polymorphic sorts.
@@ -64,19 +64,23 @@ theorem paramsHaveTypes_closed : ∀ {fields : List Param} {env env' : Env} {vs 
       exact paramsHaveTypes_cons.mpr ⟨hcl A List.mem_cons_self _ _ _ hv,
         paramsHaveTypes_closed (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) hvs⟩
 
-/-- ADT introduction under a context, for a sort with type parameters and without an invariant:
-the arguments' types give the values of the fields' types where the sort's type parameters are
-bound to the type arguments. -/
+/-- ADT introduction under a context, for a sort with type parameters: the arguments' types give
+the values of the fields' types where the sort's type parameters are bound to the type
+arguments, and the sort's invariant, if any, holds of the constructed value. -/
 theorem semTyped_adt (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id}
-    {fields : List Param} {tparams : List Id} {targs As' : List Ty} {args : List Expr}
-    (hc : Ctor P c s fields) (hs : SortDef P s tparams none) (hl : args.length = As'.length)
+    {fields : List Param} {tparams : List Id} {inv : Option Id} {targs As' : List Ty}
+    {args : List Expr}
+    (hc : Ctor P c s fields) (hs : SortDef P s tparams inv) (hl : args.length = As'.length)
     (ha : ∀ a A, (a, A) ∈ args.zip As' → SemTypedIn O P Φ Γ a A)
     (hf : ∀ env, Sat O P Γ env → Φ env → ∀ vs, ArgsHaveTypes O P env vs As' →
-      ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fields) :
+      ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fields)
+    (hinv : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs →
+      ArgsHaveTypes O P env vs As' → ∀ f, inv = some f →
+        InvariantHolds O P f targs (env_types env) (adtValue O env c targs vs)) :
     SemTypedIn O P Φ Γ (.ADT c targs args) (.ADTType s targs) := by
   intro env hs' hφ
   obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ha a A h env hs' hφ
-  exact reduces_adt hO hvs hc hs (hf env hs' hφ vs hts) fun f hf => by cases hf
+  exact reduces_adt hO hvs hc hs (hf env hs' hφ vs hts) (hinv env hs' hφ vs hvs hts)
 
 /-- ADT elimination under a context, for a sort with type parameters: the selection of a field
 of a constructor, where the test of the constructor holds, has a type `T'` that the field's
