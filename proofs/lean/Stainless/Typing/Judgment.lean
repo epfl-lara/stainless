@@ -102,14 +102,16 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | decreases {Φ Γ e T} : Typed O P S C Φ Γ e T → Typed O P S C Φ Γ (.Decreases e) T
   | select {Φ Γ e ts} {i : Nat} {T} : Typed O P S C Φ Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P S C Φ Γ (.TupleSelect e ((i : Int) + 1)) T
-  | lam {Φ Γ x A B body} : Ground A → Erasable B →
-      Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+  | lam {Φ Γ x A B body} : Ground A → Erasable B → ShapeStable O P A →
+      ShapeStable O P (erase B) → Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | lamGen {Φ Γ x A B body} : NotFree x A →
       (∀ env, Sat O P Γ env → Φ env → ∀ v,
         ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A) →
       (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
         Evals O P (env_bind env x v) body r → HasType O P env r (erase B)) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O (shape_program P) env [v] [erase A] →
+        Evals O P (env_bind env x v) body r → HasType O (shape_program P) env r (erase B)) →
       Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Φ Γ f a x A B} : NotFree x B → Typed O P S C Φ Γ f (.PiType [.Param x A] B) →
@@ -120,6 +122,7 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | appFn {Φ Γ f a A B} : Typed O P S C Φ Γ f (.FunctionType [A] B) → Typed O P S C Φ Γ a A →
       Typed O P S C Φ Γ (.Application f [a]) B
   | lams {Φ Γ ps B body} : GroundParams ps → Erasable B →
+      (∀ A ∈ param_types ps, ShapeStable O P A) → ShapeStable O P (erase B) →
       Typed O P S C (BindLams Φ ps) (paramsCtx ps ++ Γ) body B →
       Typed O P S C Φ Γ (.Lambda ps body) (.PiType ps B)
   | apps {Φ Γ f args ps B} : GroundParams ps → (∀ x ∈ param_ids ps, NotFree x B) →
@@ -294,17 +297,18 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
     exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
   | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
-  | lam hA hB _ ih =>
-    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB)
+  | lam hA hB hsA hsB _ ih =>
+    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB) hsA hsB
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
-  | lamGen hxA hdec herased _ ih =>
+  | lamGen hxA hdec herased hshape _ ih =>
     exact semTyped_lamGen hO hV hxA (fun env hs h => hdec env hs h.1)
-      (fun env hs h => herased env hs h.1)
+      (fun env hs h => herased env hs h.1) (fun env hs h => hshape env hs h.1)
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
-  | lams hg hB _ ih =>
+  | lams hg hB hsA hsB _ ih =>
     exact semTyped_lams hO hV hg (fun x => notFree_erase x _) (fun _ _ => hasType_erase hO hB)
+      hsA hsB
       (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
   | adt hc hs hl _ hf hinv ih =>
@@ -402,27 +406,33 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
     Typed O P S C Φ [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
   .app ((Ground.prim .int).notFree x)
-    (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)) .int
+    (.lam (.prim .int) (.same (Ground.prim .int).erase) Prim.int.shapeStable Prim.int.shapeStable
+      (.var .head)) .int
 
-/-- A curried function is typed: the first projection of two integers. -/
-example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hxy : x ≠ y) :
+/-- A curried function is typed: the first projection of two integers, where the functions of
+integers are the same in the program and in its shape. -/
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hxy : x ≠ y)
+    (hF : ShapeStable O P (.FunctionType [.IntegerType] .IntegerType)) :
     Typed O P S C Φ []
       (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
-  .lam (.prim .int) (.pi (.prim .int))
-    (.lam (.prim .int) (.same (Ground.prim .int).erase)
+  .lam (.prim .int) (.pi (.prim .int)) Prim.int.shapeStable hF
+    (.lam (.prim .int) (.same (Ground.prim .int).erase) Prim.int.shapeStable Prim.int.shapeStable
       (.var (.tail hxy ((Ground.prim .int).notFree y) .head)))
 
-/-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`. -/
-example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {f x : Id} :
+/-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`, where the
+functions of integers are the same in the program and in its shape. -/
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {f x : Id}
+    (hF : ShapeStable O P (.FunctionType [.IntegerType] .IntegerType)) :
     Typed O P S C Φ [] (.Application
       (.Lambda [.Param f (.FunctionType [.IntegerType] .IntegerType)]
         (.Application (.Variable f) [.IntegerLiteral 1]))
       [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
   .app ((Ground.prim .int).notFree f)
-    (.lam (.fn (.prim .int) (.prim .int)) (.same (Ground.prim .int).erase)
-      (.appFn (.var .head) .int))
-    (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase) (.var .head)))
+    (.lam (.fn (.prim .int) (.prim .int)) (.same (Ground.prim .int).erase) hF
+      Prim.int.shapeStable (.appFn (.var .head) .int))
+    (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase)
+      Prim.int.shapeStable Prim.int.shapeStable (.var .head)))
 
 /-- A lambda of two parameters, applied: `(λ(x: Int, y: Boolean). y)(1, true)`. -/
 example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hyx : y ≠ x) :
@@ -433,6 +443,10 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
     .cons (.prim .int) (.cons (.prim .bool) .nil)
   refine .apps hg (fun z _ => (Ground.prim .bool).notFree z)
     (.lams hg (.same (Ground.prim .bool).erase)
+      (by simp only [param_types, List.mem_cons, List.not_mem_nil, or_false]
+          rintro _ (rfl | rfl)
+          · exact Prim.int.shapeStable
+          · exact Prim.bool.shapeStable) Prim.bool.shapeStable
       (.var (.tail hyx ((Ground.prim .bool).notFree x) .head))) rfl ?_
   simp only [param_types, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
     List.not_mem_nil, or_false, Prod.mk.injEq]

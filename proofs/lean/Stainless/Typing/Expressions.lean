@@ -24,9 +24,11 @@ theorem strict_equals : BinStrict O P .Equals (fun n v w => boolR (O.value_eq P 
 
 /-- The comparison of primitive values decides their equality. -/
 theorem value_eq_prim (hO : O.Sound) {A : Ty} (hA : Prim A) {env : Env} {v w : Value}
-    (hv : HasType O P env v A) : ∃ b, ∀ n, O.value_eq P n v w = .Ok b := by
-  rw [hA.hasType_iff] at hv
-  cases hA <;> cases v <;> simp [prim_has_type] at hv <;> exact ⟨_, fun n => by rw [hO.value_eq]⟩
+    (hv : HasType O P env v A) (hw : HasType O P env w A) :
+    ∃ b, ∀ n, O.value_eq P n v w = .Ok b := by
+  rw [hA.hasType_iff] at hv hw
+  cases hA <;> cases v <;> simp [prim_has_type] at hv <;> cases w <;>
+    simp [prim_has_type] at hw <;> exact ⟨_, fun n => by rw [hO.value_eq]⟩
 
 variable {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {Γ : List (Id × Ty)}
   {a b : Expr}
@@ -45,8 +47,8 @@ theorem Typed.equals (hO : O.Sound) {A : Ty} (ha : Typed O P S C Φ Γ a A)
 /-- The equality of values of a primitive type. -/
 theorem Typed.equalsPrim (hO : O.Sound) {A : Ty} (hA : Prim A) (ha : Typed O P S C Φ Γ a A)
     (hb : Typed O P S C Φ Γ b A) : Typed O P S C Φ Γ (.Equals a b) .BooleanType :=
-  .equals hO ha hb fun _ _ _ v w hv _ => by
-    obtain ⟨c, hc⟩ := value_eq_prim hO hA hv (w := w)
+  .equals hO ha hb fun _ _ _ v w hv hw => by
+    obtain ⟨c, hc⟩ := value_eq_prim hO hA hv hw
     exact ⟨c, 0, fun m _ => hc m⟩
 
 /-- The maximum of integers. -/

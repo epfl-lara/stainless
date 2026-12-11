@@ -192,10 +192,12 @@ theorem distinct_of_nodup (hO : O.Sound) {m : Int} {xs : List Value} (hE : EqAt 
 
 /-- The oracle's equality decides Lean's on the values of a primitive type. -/
 theorem eqDecided_prim (hO : O.Sound) {A : Ty} (hA : Prim A) {env : Env} :
-    EqDecided O P env A := fun v w hv _ => ⟨0, by
+    EqDecided O P env A := fun v w hv hw => ⟨0, by
   rw [hO.value_eq]
   have := (Prim.hasType_iff hA).mp hv
-  cases v <;> first | rfl | (cases hA <;> simp [prim_has_type] at this)⟩
+  have h' := (Prim.hasType_iff hA).mp hw
+  cases hA <;> cases v <;> simp [prim_has_type] at this <;> cases w <;>
+    simp [prim_has_type] at h' <;> rfl⟩
 
 theorem strict_elementOfSet : BinStrict O P .ElementOfSet (fun fuel v s => match s with
     | .SetV _ xs => (match O.set_contains P fuel xs v with

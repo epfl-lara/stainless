@@ -202,6 +202,9 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
     (herase : ∀ vs, MayHaveTypes O P env vs (erase_params ps2) →
       MayHaveTypes O P env vs (erase_params ps1))
     (hto' : Subtype O P env (erase to1) (erase to2))
+    (hshape : ∀ vs, MayHaveTypes O (shape_program P) env vs (erase_params ps2) →
+      MayHaveTypes O (shape_program P) env vs (erase_params ps1))
+    (htoS : Subtype O (shape_program P) env (erase to1) (erase to2))
     (hps : ∀ vs, ParamsMayHaveTypes O P env vs ps2 → ParamsMayHaveTypes O P env vs ps1)
     (hto : ∀ vs bs1 bs2 r, ParamsMayHaveTypes O P env vs ps2 →
       bind_all (param_ids ps1) vs = .Ok bs1 → bind_all (param_ids ps2) vs = .Ok bs2 →
@@ -214,8 +217,8 @@ theorem subtype_pi {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
   refine hasType_pi.mpr ⟨params, body, cenv, rfl, he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r bs2 hbs2 hr
     obtain ⟨bs1, hbs1⟩ := bind_all_of_length hl' hbs2
-    obtain ⟨h1, h2⟩ := hpart vs fuel r bs1 hbs1 hr
-    exact ⟨fun hm => hto' r (h1 (herase vs hm)),
+    obtain ⟨h0, h1, h2⟩ := hpart vs fuel r bs1 hbs1 hr
+    exact ⟨fun hm => htoS r (h0 (hshape vs hm)), fun hm => hto' r (h1 (herase vs hm)),
       fun hm => hto vs bs1 bs2 r hm hbs1 hbs2 (h2 (hps vs hm))⟩
   · exact fun hT vs hm => hterm hT vs (hps vs hm)
 
@@ -224,6 +227,8 @@ value of the result type, both at the erased types and at the given ones. -/
 def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) :
     Prop :=
   ∀ vs fuel r, apply O P fuel f vs = .Ok r →
+    (MayHaveTypes O (shape_program P) env vs (erase_all from_) →
+      HasType O (shape_program P) env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_all from_) → HasType O P env r (erase to)) ∧
     (MayHaveTypes O P env vs from_ → HasType O P env r to)
 
@@ -240,11 +245,14 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     have := this vs fuel r
     simp only [hr, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true,
       Bool.or_eq_true, Bool.not_eq_true'] at this
-    refine ⟨fun hm => ?_, fun hm => ?_⟩
+    refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
-    · rcases this.2 with h1 | h1
+    · rcases this.2.1 with h1 | h1
+      · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
+      · exact upper_has_type.mp h1
+    · rcases this.2.2 with h1 | h1
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
   · intro h
@@ -252,8 +260,11 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
     by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h2]
-    obtain ⟨ha, hb⟩ := h vs fuel r h2
-    constructor
+    obtain ⟨hs, ha, hb⟩ := h vs fuel r h2
+    refine ⟨?_, ?_, ?_⟩
+    · by_cases hd : O.Det (.have_types (shape_program P) env vs (erase_all from_)) false
+      · exact Or.inl (hqa _ _ hd)
+      · exact Or.inr (hqa _ _ (hs hd))
     · by_cases hd : O.Det (.have_types P env vs (erase_all from_)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (ha hd))
@@ -319,14 +330,18 @@ theorem subtype_function {env : Env} {from1 from2 : List Ty} {to1 to2 : Ty}
     (herase : ∀ vs, MayHaveTypes O P env vs (erase_all from2) →
       MayHaveTypes O P env vs (erase_all from1))
     (hto' : Subtype O P env (erase to1) (erase to2))
+    (hshape : ∀ vs, MayHaveTypes O (shape_program P) env vs (erase_all from2) →
+      MayHaveTypes O (shape_program P) env vs (erase_all from1))
+    (htoS : Subtype O (shape_program P) env (erase to1) (erase to2))
     (hfrom : ∀ vs, MayHaveTypes O P env vs from2 → MayHaveTypes O P env vs from1)
     (hto : Subtype O P env to1 to2) :
     Subtype O P env (.FunctionType from1 to1) (.FunctionType from2 to2) := fun f hf => by
   obtain ⟨params, body, cenv, rfl, he, hpart, hterm⟩ := hasType_function.mp hf
   refine hasType_function.mpr ⟨params, body, cenv, rfl, he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r hr
-    obtain ⟨h1, h2⟩ := hpart vs fuel r hr
-    exact ⟨fun hm => hto' r (h1 (herase vs hm)), fun hm => hto r (h2 (hfrom vs hm))⟩
+    obtain ⟨h0, h1, h2⟩ := hpart vs fuel r hr
+    exact ⟨fun hm => htoS r (h0 (hshape vs hm)), fun hm => hto' r (h1 (herase vs hm)),
+      fun hm => hto r (h2 (hfrom vs hm))⟩
   · exact fun hT vs hm => hterm hT vs (hfrom vs hm)
 
 /-- Values of decided types that are subtypes: those that may have the subtype may have the
@@ -392,16 +407,23 @@ theorem Typed.lamRefined (hO : O.Sound) {S : Sig} {C : Env → Id → List Value
       ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
     (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, HasType O P env v A →
       Evals O P (env_bind env x v) body r → HasType O P env r (erase B))
+    (hsA : ShapeStable O P A) (hsB : ShapeStable O P (erase B))
     (hb : Typed O P S C (BindLam Φ x) ((x, .RefinementType y A p) :: Γ) body B) :
     Typed O P S C Φ Γ (.Lambda [.Param x (.RefinementType y A p)] body)
       (.PiType [.Param x (.RefinementType y A p)] B) := by
-  refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_) hb
+  have he : erase (.RefinementType y A p) = A := by simp [Stainless.Semantics.erase, hA.erase]
+  refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_)
+    (fun env hs hφ v r hv hr => ?_) hb
   · exact paramsMayHaveTypes_refinement hO hA (hp env hs hφ v) hv
-  · have he : erase (.RefinementType y A p) = A := by simp [Stainless.Semantics.erase, hA.erase]
-    rw [he] at hv
+  · rw [he] at hv
     obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hA hv
     simp only [List.cons.injEq, and_true] at hw
     subst hw
     exact herased env hs hφ _ r hwA hr
+  · rw [he] at hv
+    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground (P := shape_program P) hA hv
+    simp only [List.cons.injEq, and_true] at hw
+    subst hw
+    exact (hsB env r).mp (herased env hs hφ _ r ((hsA env _).mpr hwA) hr)
 
 end Stainless.Typing

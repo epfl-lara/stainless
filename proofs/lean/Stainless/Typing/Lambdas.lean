@@ -186,11 +186,20 @@ theorem Prepends.append {I : Env → Prop} (hI : Prepends I) {tys : List TypeBin
   | [] => h
   | .Binding y w :: bs => hI (.Env tys (append_env bs vars)) y w (Prepends.append hI h bs)
 
+theorem argsHaveTypes_unshape {env : Env} : ∀ {vs : List Value} {Ts : List Ty},
+    (∀ T ∈ Ts, ShapeStable O P T) → ArgsHaveTypes O (shape_program P) env vs Ts →
+    ArgsHaveTypes O P env vs Ts
+  | _, _, _, .nil => .nil
+  | _, _, hs, .cons h1 h2 =>
+    .cons ((hs _ List.mem_cons_self env _).mpr h1)
+      (argsHaveTypes_unshape (fun T hT => hs T (List.mem_cons_of_mem _ hT)) h2)
+
 /-- Pi introduction under a context, for parameters of types of `Ground` and a result type whose
 values are values of its erasure. The result type may refer to the parameters. -/
 theorem semTyped_lams (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
     {Γ : List (Id × Ty)} {ps : List Param} {B : Ty} {body : Expr} (hg : GroundParams ps)
     (hx : ∀ x, NotFree x (erase B)) (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
+    (hsA : ∀ A ∈ param_types ps, ShapeStable O P A) (hsB : ShapeStable O P (erase B))
     (hΦ : ∀ tys vars vs bs, Φ (.Env tys vars) → bind_all (param_ids ps) vs = .Ok bs →
       Φ' (.Env tys (append_env bs vars)))
     (hb : SemTypedIn O P Φ' (paramsCtx ps ++ Γ) body B) :
@@ -200,13 +209,21 @@ theorem semTyped_lams (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → P
   have body_reduces : ∀ vs bs, ArgsHaveTypes O P (.Env tys vars) vs (param_types ps) →
       bind_all (param_ids ps) vs = .Ok bs → Reduces O P (.Env tys (append_env bs vars)) body B :=
     fun vs bs hv hbs => hb _ (sat_append hO hV hs hg hbs hv) (hΦ tys vars vs bs hφ hbs)
-  refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs hvs hbs => ?_)
+  have hres : ∀ vs bs r, ArgsHaveTypes O P (.Env tys vars) vs (param_types ps) →
+      bind_all (param_ids ps) vs = .Ok bs → Evals O P (.Env tys (append_env bs vars)) body r →
+      HasType O P (.Env tys vars) r (erase B) := fun vs bs r hv hbs hr => by
+    obtain ⟨r', hr', ht⟩ := body_reduces vs bs hv hbs
+    rw [Evals.unique hO hr hr']
+    exact (hasType_append hO hV fun y _ _ => hx y).mp (hB _ _ ht)
+  refine reduces_lambda hO rfl ?_ (fun vs bs r hvs hbs hr => ?_) (fun vs bs r hvs hbs hr => ?_)
+    (fun vs bs hvs hbs => ?_)
   · simp only [env_types]
     rw [hg.resolve_all hO, hg.resolve hO, erase_all_param_types]
   · rw [hg.erase] at hvs
-    obtain ⟨r', hr', ht⟩ := body_reduces vs bs (mayHaveTypes_grounds hg hvs) hbs
-    rw [Evals.unique hO hr hr']
-    exact (hasType_append hO hV fun y _ _ => hx y).mp (hB _ _ ht)
+    exact hres vs bs r (mayHaveTypes_grounds hg hvs) hbs hr
+  · rw [hg.erase] at hvs
+    exact (hsB _ r).mp (hres vs bs r (argsHaveTypes_unshape hsA
+      (mayHaveTypes_grounds (P := shape_program P) hg hvs)) hbs hr)
   · exact body_reduces vs bs (paramsMayHaveTypes_grounds hO hV hg hvs) hbs
 
 /-- Pi elimination under a context, for a function of parameters of types of `Ground` whose
