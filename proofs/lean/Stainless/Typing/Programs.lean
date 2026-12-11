@@ -338,7 +338,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 
 /-- A constructor of a monomorphic sort without an invariant, applied to arguments of its
 fields' types, which are closed. -/
-theorem Typed.adtClosed (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
+theorem Typed.adtClosed {S : Sig} {C : Env → Id → List Value → Prop}
     {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id} {fields : List Param} {args : List Expr}
     (hc : Ctor P c s fields) (hs : SortDef P s [] none)
     (hcl : ∀ A ∈ param_types fields, Closed O P A) (hl : args.length = fields.length)
@@ -375,7 +375,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     Typed O P Sig.empty (fun _ _ _ => True) (fun _ => True) []
         (.ADT "Some" [] [.IntegerLiteral 3]) (.ADTType "Opt" []) ∧
       SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
-  refine ⟨.adtClosed hO hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
+  refine ⟨.adtClosed hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
     (by simp [notFree_adt]) (C := fun _ _ _ => True)
     (.ite (.isCtor (.var .head))
       (.fieldClosed (.var .head) hs hsome (by simp [field_type]) (Prim.int.closed) fun _ _ h => h.2)
@@ -393,17 +393,20 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hctors : ∀ c fs, Ctor P c "Opt" fs → c = "Some" ∨ c = "None")
     (hs : SortDef P "Opt" [] none)
     (hdef : Defines P "get" [] ["o"] (.MatchExpr (.Variable "o")
-      ([("Some", ["x"], [.Param "v" .IntegerType], .Variable "x"),
+      ([("Some", ["x"], [.IntegerType], .Variable "x"),
         ("None", [], [], .IntegerLiteral 0)].map ctorCase))) :
     SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
   refine sigSound_extend hO hV hT sigSound_empty hdef rfl (by simp [notFree_adt])
     (C := fun _ _ _ => True) (.match_ (.var .head) hs ?_ ?_ ?_)
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
     rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
-    · refine ⟨hsome, rfl, ?_, ?_⟩
-      · simp only [param_types, List.mem_singleton]; rintro A rfl; exact Prim.int.closed
-      · simp [(Ground.prim .int).notFree]
-    · exact ⟨hnone, rfl, by simp [param_types], by simp⟩
+    · refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl, fun fs hc _ _ _ vs hv => ?_⟩
+      obtain ⟨-, rfl⟩ := ctor_unique hc hsome
+      exact argsHaveTypes_of_params (fun A hA => by
+        simp only [param_types, List.mem_singleton] at hA; subst hA; exact Prim.int.closed) hv
+    · refine ⟨by simp, by simp, rfl, fun fs hc _ _ _ vs hv => ?_⟩
+      obtain ⟨-, rfl⟩ := ctor_unique hc hnone
+      exact argsHaveTypes_of_params (by simp [param_types]) hv
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
     rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
     · exact .var .head
@@ -435,7 +438,7 @@ end
 
 /-- Polymorphic data types: with `Box[T]` a sort of the constructor `Box(v: T)`, `Box[Int](3)`
 is a value of `Box[Int]`, and `if (b is Box) b.v else 0` is an integer for `b` of `Box[Int]`. -/
-example (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
+example {S : Sig} {C : Env → Id → List Value → Prop}
     (hbox : Ctor P "Box" "Box" [.Param "v" (.TypeParameter "T")])
     (hs : SortDef P "Box" ["T"] none) :
     Typed O P S C (fun _ => True) []
@@ -463,5 +466,50 @@ example (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
   · intro env _ _ vs w hw
     cases vs <;> simp only [field_env, ↓reduceIte] at hw <;>
       exact Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp hw)
+
+/-- Pattern matching on a polymorphic sort: `unbox(b: Box[Int]): Int = b match { case Box(x) =>
+x }` is total, where `Box` is the only constructor of `Box[T]`. -/
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    (hbox : Ctor P "Box" "Box" [.Param "v" (.TypeParameter "T")])
+    (hctors : ∀ c fs, Ctor P c "Box" fs → c = "Box")
+    (hs : SortDef P "Box" ["T"] none)
+    (hdef : Defines P "unbox" [] ["b"] (.MatchExpr (.Variable "b")
+      ([("Box", ["x"], [.IntegerType], .Variable "x")].map ctorCase))) :
+    SigSound O P (Sig.empty.extend "unbox"
+      ⟨[], ["b"], [.ADTType "Box" [.IntegerType]], .IntegerType⟩) := by
+  have lookup_T (env : Env) : lookup_type (env_types (.Env (bind_types ["T"] [.IntegerType]
+      (env_types env)) [])) "T" = some (.TypeBinding "T" .IntegerType (env_types env)) := by
+    simp [bind_types, env_types, lookup_type]
+  have hnf : NotFree "b" (.ADTType "Box" [.IntegerType]) := by
+    intro ps h
+    have : pair_type [] (.ADTType "Box" [.IntegerType]) (.ADTType "Box" [.IntegerType]) =
+        some [] := by simp [pair_type, pair_types, join_pairs]
+    rw [this] at h
+    cases h
+    simp
+  refine sigSound_extend hO hV hT sigSound_empty hdef rfl (by simp [hnf])
+    (C := fun _ _ _ => True) (.match_ (.var .head) hs ?_ ?_ ?_)
+  · simp only [List.mem_singleton, Prod.mk.injEq]
+    rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩
+    refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl,
+      fun fs hc env _ _ vs hv => ?_⟩
+    obtain ⟨-, rfl⟩ := ctor_unique hc hbox
+    cases vs with
+    | nil =>
+      have := hv.rhs (Oracle.consistent_fill fun _ => false)
+      simp [Oracle.rhsWith] at this
+    | cons v vs =>
+      obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp hv
+      cases vs with
+      | nil => exact .cons (Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp h1)) .nil
+      | cons _ _ =>
+        have := h2.rhs (Oracle.consistent_fill fun _ => false)
+        simp [Oracle.rhsWith] at this
+  · simp only [List.mem_singleton, Prod.mk.injEq]
+    rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩
+    exact .var .head
+  · intro c fs hc
+    obtain rfl := hctors c fs hc
+    exact ⟨_, _, _, List.mem_cons_self⟩
 
 end Stainless.Typing

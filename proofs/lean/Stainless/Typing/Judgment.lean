@@ -129,13 +129,16 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
           w t → HasType O P env w T') →
       (∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) →
       Typed O P S C Φ Γ (.ADTSelector e sel) T'
-  | match_ {Φ Γ e s inv T} {cs : List (Id × List Id × List Param × Expr)} :
-      Typed O P S C Φ Γ e (.ADTType s []) → SortDef P s [] inv →
-      (∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs → Ctor P c s fs ∧ xs.length = fs.length ∧
-        (∀ A ∈ param_types fs, Closed O P A) ∧ (∀ x ∈ xs, NotFree x T)) →
-      (∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs →
-        Typed O P S C (BindCase Φ O P e c xs) (xs.zip (param_types fs) ++ Γ) rhs T) →
-      (∀ c fs, Ctor P c s fs → ∃ xs fs' rhs, (c, xs, fs', rhs) ∈ cs) →
+  | match_ {Φ Γ e s tparams targs inv T} {cs : List (Id × List Id × List Ty × Expr)} :
+      Typed O P S C Φ Γ e (.ADTType s targs) → SortDef P s tparams inv →
+      (∀ c xs As rhs, (c, xs, As, rhs) ∈ cs → (∀ x ∈ xs, NotFree x T) ∧
+        (∀ A ∈ As, ∀ x ∈ xs, NotFree x A) ∧ xs.length = As.length ∧
+        ∀ fs, Ctor P c s fs → ∀ env, Sat O P Γ env → Φ env → ∀ vs,
+          ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fs →
+          ArgsHaveTypes O P env vs As) →
+      (∀ c xs As rhs, (c, xs, As, rhs) ∈ cs →
+        Typed O P S C (BindCase Φ O P e c xs) (xs.zip As ++ Γ) rhs T) →
+      (∀ c fs, Ctor P c s fs → ∃ xs As rhs, (c, xs, As, rhs) ∈ cs) →
       Typed O P S C Φ Γ (.MatchExpr e (cs.map ctorCase)) T
   | plus {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
       Typed O P S C Φ Γ (.Plus a b) .IntegerType
@@ -267,9 +270,11 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     exact semTyped_field hO ih hs hc hsel (fun env hs' h => hT env hs' h.1)
       fun env hs' h => hk env hs' h.1
   | match_ _ hs hctor _ hexh ihe ihr =>
-    exact semTyped_match hO hV ihe hs hctor ihr
+    refine semTyped_match hO hV ihe hs (fun c xs As rhs hm => ?_) ihr
       (fun c xs tys vars tps vs bs h hv hbs =>
         ⟨⟨tys, vars, tps, vs, bs, rfl, h.1, hv, hbs⟩, hI.append h.2 bs⟩) hexh
+    obtain ⟨hx, hxA, hl, hf⟩ := hctor c xs As rhs hm
+    exact ⟨hx, hxA, hl, fun fs hc env hs' h => hf fs hc env hs' h.1⟩
   | plus _ _ iha ihb => exact semTyped_plus hO iha ihb
   | minus _ _ iha ihb => exact semTyped_minus hO iha ihb
   | times _ _ iha ihb => exact semTyped_times hO iha ihb
