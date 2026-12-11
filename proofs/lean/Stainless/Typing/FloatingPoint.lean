@@ -11,10 +11,10 @@ every NaN is the one NaN (`FPOk`). The type checker's rules for floating-point n
   `Typed.fpLessThan`, `Typed.fpGreaterThan`, `Typed.fpLessEquals`, `Typed.fpGreaterEquals`,
   `Typed.fpClass` for `isZero`, `isInfinite`, `isNaN`, `isNegative` and `isPositive`);
 - the conversion to a bit-vector, which is a bit-vector of its width (`Typed.fpToBV`);
-- the arithmetic operations, negation and the absolute value (`Typed.fpArith`, `Typed.fpMinMax`,
-  `Typed.fpNeg`, `Typed.fpAbs`), which take as a premise that the operation on the encodings
-  maps canonical patterns of the format to canonical patterns of the format. That the rounding
-  of the semantics does so is a property of its encoding functions, which isn't proved here.
+- the arithmetic operations and the least and greatest of two numbers (`Typed.fpArith`,
+  `Typed.fpMinMax`), given that the operation on the encodings maps canonical patterns of the
+  format to canonical patterns of the format. `FPEncoding` proves that it does, and states the
+  rules for each operation.
 -/
 
 namespace Stainless.Typing
@@ -214,30 +214,6 @@ theorem Typed.fpArith (hO : O.Sound) {op : FPOp} {mk : Expr → Expr → Expr �
     obtain ⟨y, rfl, hy⟩ := hasType_fp.mp hw
     exact ⟨_, Eventually.pure (by simp [fp_binary]), hasType_fp.mpr ⟨_, rfl, hok m x y hx hy⟩⟩
 
-theorem Typed.fpAdd (hO : O.Sound) {r a b : Expr} {e s : Int}
-    (hok : ∀ m x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPAddOp m e s x y))
-    (hr : Typed O P S C Φ Γ r .RoundingModeType) (ha : Typed O P S C Φ Γ a (.FPType e s))
-    (hb : Typed O P S C Φ Γ b (.FPType e s)) : Typed O P S C Φ Γ (.FPAdd r a b) (.FPType e s) :=
-  .fpArith hO (strict_fpBinary .FPAddOp _ fun _ _ _ _ _ => by rw [eval]; try rfl) hok hr ha hb
-
-theorem Typed.fpSub (hO : O.Sound) {r a b : Expr} {e s : Int}
-    (hok : ∀ m x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPSubOp m e s x y))
-    (hr : Typed O P S C Φ Γ r .RoundingModeType) (ha : Typed O P S C Φ Γ a (.FPType e s))
-    (hb : Typed O P S C Φ Γ b (.FPType e s)) : Typed O P S C Φ Γ (.FPSub r a b) (.FPType e s) :=
-  .fpArith hO (strict_fpBinary .FPSubOp _ fun _ _ _ _ _ => by rw [eval]; try rfl) hok hr ha hb
-
-theorem Typed.fpMul (hO : O.Sound) {r a b : Expr} {e s : Int}
-    (hok : ∀ m x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPMulOp m e s x y))
-    (hr : Typed O P S C Φ Γ r .RoundingModeType) (ha : Typed O P S C Φ Γ a (.FPType e s))
-    (hb : Typed O P S C Φ Γ b (.FPType e s)) : Typed O P S C Φ Γ (.FPMul r a b) (.FPType e s) :=
-  .fpArith hO (strict_fpBinary .FPMulOp _ fun _ _ _ _ _ => by rw [eval]; try rfl) hok hr ha hb
-
-theorem Typed.fpDiv (hO : O.Sound) {r a b : Expr} {e s : Int}
-    (hok : ∀ m x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPDivOp m e s x y))
-    (hr : Typed O P S C Φ Γ r .RoundingModeType) (ha : Typed O P S C Φ Γ a (.FPType e s))
-    (hb : Typed O P S C Φ Γ b (.FPType e s)) : Typed O P S C Φ Γ (.FPDiv r a b) (.FPType e s) :=
-  .fpArith hO (strict_fpBinary .FPDivOp _ fun _ _ _ _ _ => by rw [eval]; try rfl) hok hr ha hb
-
 /-- The least or greatest of two numbers, where the operation on the encodings keeps them
 canonical patterns of the format. -/
 theorem Typed.fpMinMax (hO : O.Sound) {op : FPOp} {mk : Expr → Expr → Expr}
@@ -249,35 +225,6 @@ theorem Typed.fpMinMax (hO : O.Sound) {op : FPOp} {mk : Expr → Expr → Expr}
     obtain ⟨x, rfl, hx⟩ := hasType_fp.mp hv
     obtain ⟨y, rfl, hy⟩ := hasType_fp.mp hw
     exact ⟨_, Eventually.pure (by simp [fp_binary]), hasType_fp.mpr ⟨_, rfl, hok x y hx hy⟩⟩
-
-theorem Typed.fpMax (hO : O.Sound) {a b : Expr} {e s : Int}
-    (hok : ∀ x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPMaxOp .RNE e s x y))
-    (ha : Typed O P S C Φ Γ a (.FPType e s)) (hb : Typed O P S C Φ Γ b (.FPType e s)) :
-    Typed O P S C Φ Γ (.FPMax a b) (.FPType e s) :=
-  .fpMinMax hO (strict_fpMinMax .FPMaxOp _ fun _ _ _ _ => by rw [eval]; try rfl) hok ha hb
-
-theorem Typed.fpMin (hO : O.Sound) {a b : Expr} {e s : Int}
-    (hok : ∀ x y, FPOk e s x → FPOk e s y → FPOk e s (fp_op .FPMinOp .RNE e s x y))
-    (ha : Typed O P S C Φ Γ a (.FPType e s)) (hb : Typed O P S C Φ Γ b (.FPType e s)) :
-    Typed O P S C Φ Γ (.FPMin a b) (.FPType e s) :=
-  .fpMinMax hO (strict_fpMinMax .FPMinOp _ fun _ _ _ _ => by rw [eval]; try rfl) hok ha hb
-
-/-- The negation of a number, where it keeps the encodings canonical patterns of the format. -/
-theorem Typed.fpNeg (hO : O.Sound) {a : Expr} {e s : Int}
-    (hok : ∀ x, FPOk e s x → FPOk e s (fp_neg e s x))
-    (ha : Typed O P S C Φ Γ a (.FPType e s)) : Typed O P S C Φ Γ (.FPUMinus a) (.FPType e s) :=
-  .un hO strict_fpNeg ha fun _ _ _ _ _ hv => by
-    obtain ⟨x, rfl, hx⟩ := hasType_fp.mp hv
-    exact ⟨_, Eventually.pure rfl, hasType_fp.mpr ⟨_, rfl, hok x hx⟩⟩
-
-/-- The absolute value of a number, where it keeps the encodings canonical patterns of the
-format. -/
-theorem Typed.fpAbs (hO : O.Sound) {a : Expr} {e s : Int}
-    (hok : ∀ x, FPOk e s x → FPOk e s (fp_abs e s x))
-    (ha : Typed O P S C Φ Γ a (.FPType e s)) : Typed O P S C Φ Γ (.FPAbs a) (.FPType e s) :=
-  .un hO strict_fpAbs ha fun _ _ _ _ _ hv => by
-    obtain ⟨x, rfl, hx⟩ := hasType_fp.mp hv
-    exact ⟨_, Eventually.pure rfl, hasType_fp.mpr ⟨_, rfl, hok x hx⟩⟩
 
 end
 
