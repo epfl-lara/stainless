@@ -61,6 +61,15 @@ theorem hasType_of_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : 
     rintro rfl
     exact hx ps hps hm
 
+/-- A value keeps its type under the binding of a variable that isn't free in the type. -/
+theorem hasType_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value} {T : Ty}
+    (hx : NotFree x T) (ht : HasType O P env v T) : HasType O P (env_bind env x w) v T := by
+  cases env with
+  | Env tys vars =>
+    refine hasType_agree hO hV (fun ps y hps hm => (lookup_cons_ne ?_).symm) ht
+    rintro rfl
+    exact hx ps hps hm
+
 theorem bind_all_ids : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
     bind_all ids vs = .Ok bs → ∀ (vars : List Binding) (y : Id), y ∉ ids →
       lookup_var (append_env bs vars) y = lookup_var vars y
