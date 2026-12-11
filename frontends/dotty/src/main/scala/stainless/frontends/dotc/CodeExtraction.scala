@@ -1299,7 +1299,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     }
     SameAsChecker.traverse(fullBody)
 
-    val paramIds = params.map(_.id).toSet
+    val paramIds = params.map(_.id).toOrderedSet
     if (allowed.isEmpty) None
     else Some(xt.IsObservationallyEquivalent(allowed.flatMap(_.e match {
       case xt.FunctionInvocation(_, _, args) => args.collect { case v: xt.Variable if paramIds(v.id) => v.id }
