@@ -7,9 +7,9 @@ import Stainless.Typing.Match
 # Data types in the judgment
 
 The open rules for the values of sorts: a constructor applied to arguments whose values have its
-fields' types, where the sort's invariant holds of the value (`semTyped_adt`), the test of a constructor
-(`semTyped_isCtor`), and the selection of a field where the test of its constructor holds
-(`semTyped_field`), which the condition of an `if` gives its branch. A sort's type parameters
+fields' types, where the sort's invariant holds of the value (`semTyped_adt`), the test of
+a constructor (`semTyped_isCtor`), and the selection of a field where the test of its
+constructor holds (`semTyped_field`), which the condition of an `if` gives its branch. A sort's type parameters
 are bound to its type arguments in the fields' types, so the rules hold for polymorphic sorts.
 
 For monomorphic sorts, the premises on the fields' types hold where these types are ones whose
