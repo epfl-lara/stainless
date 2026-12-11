@@ -365,6 +365,33 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
   · simpa [param_types] using Typed.single (O := O) (P := P) (S := Sig.empty)
       (C := fun _ _ _ => True) (Φ := fun _ => True) (Γ := []) .int
 
+/-- Pattern matching: `get(o: Opt): Int = o match { case Some(x) => x; case None() => 0 }` is
+total, where `Some` and `None` are the constructors of `Opt`. -/
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    (hsome : Ctor P "Some" "Opt" [.Param "v" .IntegerType]) (hnone : Ctor P "None" "Opt" [])
+    (hctors : ∀ c fs, Ctor P c "Opt" fs → c = "Some" ∨ c = "None")
+    (hs : SortDef P "Opt" [] none)
+    (hdef : Defines P "get" [] ["o"] (.MatchExpr (.Variable "o")
+      ([("Some", ["x"], [.Param "v" .IntegerType], .Variable "x"),
+        ("None", [], [], .IntegerLiteral 0)].map ctorCase))) :
+    SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
+  refine sigSound_extend hO hV hT sigSound_empty hdef rfl (by simp [notFree_adt])
+    (C := fun _ _ _ => True) (.match_ (.var .head) hs ?_ ?_ ?_)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
+    rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
+    · refine ⟨hsome, rfl, ?_, ?_⟩
+      · simp only [param_types, List.mem_singleton]; rintro A rfl; exact Prim.int.closed
+      · simp [(Ground.prim .int).notFree]
+    · exact ⟨hnone, rfl, by simp [param_types], by simp⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
+    rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
+    · exact .var .head
+    · exact .int
+  · intro c fs hc
+    rcases hctors c fs hc with rfl | rfl
+    · exact ⟨_, _, _, List.mem_cons_self⟩
+    · exact ⟨_, _, _, List.mem_cons_of_mem _ List.mem_cons_self⟩
+
 end
 
 end Stainless.Typing

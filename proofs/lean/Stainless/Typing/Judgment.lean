@@ -122,6 +122,14 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       SortDef P s [] inv → Ctor P c s' fields → field_type fields sel = some t → Closed O P t →
       (∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) →
       Typed O P S C Φ Γ (.ADTSelector e sel) t
+  | match_ {Φ Γ e s inv T} {cs : List (Id × List Id × List Param × Expr)} :
+      Typed O P S C Φ Γ e (.ADTType s []) → SortDef P s [] inv →
+      (∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs → Ctor P c s fs ∧ xs.length = fs.length ∧
+        (∀ A ∈ param_types fs, Closed O P A) ∧ (∀ x ∈ xs, NotFree x T)) →
+      (∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs →
+        Typed O P S C (BindCase Φ O P e c xs) (xs.zip (param_types fs) ++ Γ) rhs T) →
+      (∀ c fs, Ctor P c s fs → ∃ xs fs' rhs, (c, xs, fs', rhs) ∈ cs) →
+      Typed O P S C Φ Γ (.MatchExpr e (cs.map ctorCase)) T
   | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
   | call {Φ Γ f s tps args As' B'} : S f = some s →
       args.length = As'.length → (∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A) →
@@ -200,6 +208,10 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | isCtor _ ih => exact semTyped_isCtor ih
   | field _ hs hc hsel hcl hk ih =>
     exact semTyped_field hO ih hs hc hsel hcl fun env hs' h => hk env hs' h.1
+  | match_ _ hs hctor _ hexh ihe ihr =>
+    exact semTyped_match hO hV ihe hs hctor ihr
+      (fun c xs tys vars tps vs bs h hv hbs =>
+        ⟨⟨tys, vars, tps, vs, bs, rfl, h.1, hv, hbs⟩, hI.append h.2 bs⟩) hexh
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha

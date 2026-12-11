@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Typing.Lambdas
 import Stainless.Typing.ADTs
+import Stainless.Typing.Match
 
 /-!
 # Data types in the judgment
@@ -18,7 +19,7 @@ every environment.
 -/
 
 namespace Stainless.Typing
-open Stainless.Semantics
+open Stainless.Semantics Stainless.Equivalent
 
 /-- The values of `T` don't depend on the environment. -/
 def Closed (O : Oracle) (P : Program) (T : Ty) : Prop :=
@@ -98,6 +99,141 @@ theorem semTyped_field (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)}
   subst hcd'
   obtain ⟨w, hw, hwt⟩ := reduces_selector hv ht hc hs hsel
   exact ⟨w, hw, hcl _ _ _ hwt⟩
+
+/-! ## Pattern matching -/
+
+/-- The pattern of the constructor `c` that binds its fields to `xs`. -/
+def ctorPattern (c : Id) (xs : List Id) : Pattern :=
+  .ADTPattern none c (xs.map fun x => .WildcardPattern (some x))
+
+/-- The case of the constructor `c` that binds its fields to `xs` (its fields are `fs`, which the
+case doesn't use) and returns `rhs`. -/
+def ctorCase (k : Id × List Id × List Param × Expr) : MatchCase :=
+  .MatchCase (ctorPattern k.1 k.2.1) none k.2.2.2
+
+/-- What is known of the environments of a case's right-hand side: they bind the fields of the
+value of the scrutinee `e`, a value of the constructor `c`, to `xs`, in an environment of which
+`Φ` holds. -/
+def BindCase (Φ : Env → Prop) (O : Oracle) (P : Program) (e : Expr) (c : Id) (xs : List Id)
+    (env : Env) : Prop :=
+  ∃ tys vars tps vs bs, env = .Env tys (append_env bs vars) ∧ Φ (.Env tys vars) ∧
+    Evals O P (.Env tys vars) e (.ADTV c tps vs) ∧ bind_all xs vs = .Ok bs
+
+theorem ctor_unique {c s s' : Id} {fs fs' : List Param} (h : Ctor P c s fs)
+    (h' : Ctor P c s' fs') : s = s' ∧ fs = fs' := by
+  obtain ⟨_, cs, _, _, _, _⟩ := P
+  obtain ⟨d, h⟩ := h
+  obtain ⟨d', h'⟩ := h'
+  rw [h] at h'
+  cases h'
+  exact ⟨rfl, rfl⟩
+
+theorem matchesAll_vars (hO : O.Sound) {env : Env} : ∀ {xs : List Id} {vs : List Value}
+    {bs : List Binding}, bind_all xs vs = .Ok bs →
+      MatchesAll O P env vs (xs.map fun x => .WildcardPattern (some x)) (some bs)
+  | [], vs, bs, h => by
+    cases vs <;> simp [bind_all] at h
+    subst h; exact matchesAll_nil
+  | x :: xs, _, _, h => by
+    obtain ⟨v, vs', bs', rfl, rfl, hbs⟩ := bind_all_cons_inv h
+    exact matchesAll_cons hO matches_wildcard (matchesAll_vars hO hbs)
+
+theorem matches_ctor (hO : O.Sound) {env : Env} {c : Id} {tps : List Ty} {xs : List Id}
+    {vs : List Value} {bs : List Binding} (h : bind_all xs vs = .Ok bs) :
+    Matches O P env (.ADTV c tps vs) (ctorPattern c xs) (some bs) :=
+  matches_adt (matchesAll_vars hO h)
+
+/-- Values of the types of parameters of closed types have these types in every environment. -/
+theorem argsHaveTypes_of_params : ∀ {fields : List Param} {env env' : Env} {vs : List Value},
+    (∀ A ∈ param_types fields, Closed O P A) → ParamsHaveTypes O P env vs fields →
+      ArgsHaveTypes O P env' vs (param_types fields)
+  | [], _, _, [], _, _ => .nil
+  | [], _, _, _ :: _, _, h => by
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp [Oracle.rhsWith] at this
+  | .Param _ _ :: _, _, _, [], _, h => by
+    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    simp [Oracle.rhsWith] at this
+  | .Param x A :: fields, env, env', v :: vs, hcl, h => by
+    obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp h
+    simp only [param_types] at hcl ⊢
+    exact .cons (hcl A List.mem_cons_self _ _ _ h1)
+      (argsHaveTypes_of_params (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) h2)
+
+/-- The environment that binds variables to values of closed types, in an environment of `Γ`,
+is one of the context of the variables and `Γ`. -/
+theorem sat_append_closed {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    (hs : Sat O P Γ (.Env tys vars)) : ∀ {xs : List Id} {vs : List Value} {bs : List Binding}
+      {As : List Ty}, bind_all xs vs = .Ok bs → (∀ A ∈ As, Closed O P A) →
+      ArgsHaveTypes O P (.Env [] []) vs As →
+      Sat O P (xs.zip As ++ Γ) (.Env tys (append_env bs vars))
+  | [], vs, bs, As, h, _, hv => by
+    cases vs <;> simp [bind_all] at h
+    subst h
+    cases hv
+    simpa [append_env] using hs
+  | x :: xs, _, _, _, h, hcl, hv => by
+    obtain ⟨v, vs', bs', rfl, rfl, hbs⟩ := bind_all_cons_inv h
+    cases hv with
+    | cons hA hrest =>
+      exact ⟨.Env tys (append_env bs' vars), v, rfl,
+        sat_append_closed hs hbs (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) hrest,
+        hcl _ List.mem_cons_self _ _ _ hA⟩
+
+/-- Pattern matching under a context, on a value of a monomorphic sort, by cases of its
+constructors whose patterns bind the fields to variables. The cases are exhaustive, and each
+right-hand side is typed where its constructor's fields are bound, of which `Ψ` holds; the result
+type doesn't refer to the variables. -/
+theorem semTyped_match (hO : O.Sound) (hV : RespectsValues O) {Φ : Env → Prop}
+    {Ψ : Id → List Id → Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {s : Id}
+    {inv : Option Id} {cs : List (Id × List Id × List Param × Expr)} {T : Ty}
+    (he : SemTypedIn O P Φ Γ e (.ADTType s [])) (hs : SortDef P s [] inv)
+    (hctor : ∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs → Ctor P c s fs ∧ xs.length = fs.length ∧
+      (∀ A ∈ param_types fs, Closed O P A) ∧ (∀ x ∈ xs, NotFree x T))
+    (hrhs : ∀ c xs fs rhs, (c, xs, fs, rhs) ∈ cs →
+      SemTypedIn O P (Ψ c xs) (xs.zip (param_types fs) ++ Γ) rhs T)
+    (hΨ : ∀ c xs tys vars tps vs bs, Φ (.Env tys vars) →
+      Evals O P (.Env tys vars) e (.ADTV c tps vs) → bind_all xs vs = .Ok bs →
+      Ψ c xs (.Env tys (append_env bs vars)))
+    (hexh : ∀ c fs, Ctor P c s fs → ∃ xs fs' rhs, (c, xs, fs', rhs) ∈ cs) :
+    SemTypedIn O P Φ Γ (.MatchExpr e (cs.map ctorCase)) T := by
+  intro env hsat hφ
+  obtain ⟨tys, vars⟩ := env
+  obtain ⟨v, hv, ht⟩ := he _ hsat hφ
+  obtain ⟨d, vs, fd, tparams, inv', rfl, hcd, hsd, hps, -⟩ := hasType_adt.mp ht
+  obtain ⟨rfl, -⟩ := sortDef_unique hsd hs
+  have key : ∀ cs' : List (Id × List Id × List Param × Expr), (∀ k ∈ cs', k ∈ cs) →
+      (∃ xs fs rhs, (d, xs, fs, rhs) ∈ cs') →
+      ∃ r, CasesEval O P (.Env tys vars) (.ADTV d (erase_all (O.resolve_all tys [])) vs)
+        (cs'.map ctorCase) r ∧ HasType O P (.Env tys vars) r T := by
+    intro cs'
+    induction cs' with
+    | nil => rintro - ⟨_, _, _, h⟩; cases h
+    | cons k rest ih =>
+      obtain ⟨c, xs, fs, rhs⟩ := k
+      intro hsub hex
+      by_cases hc : c = d
+      · subst hc
+        have hmem := hsub _ List.mem_cons_self
+        obtain ⟨hcf, hl, hcl, hx⟩ := hctor c xs fs rhs hmem
+        obtain ⟨-, rfl⟩ := ctor_unique hcf hcd
+        have hargs : ArgsHaveTypes O P (.Env [] []) vs (param_types fs) :=
+          argsHaveTypes_of_params hcl hps
+        obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans
+          ((param_types_length fs).symm.trans hargs.length_eq.symm))
+        obtain ⟨r, hr, hrt⟩ := hrhs c xs fs rhs hmem _ (sat_append_closed hsat hbs hcl hargs)
+          (hΨ c xs tys vars _ vs bs hφ hv hbs)
+        exact ⟨r, casesEval_hit hO (matches_ctor hO hbs) hr,
+          (hasType_append hO hV fun y _ hm => hx y (bind_all_mem hbs y _ hm)).mp hrt⟩
+      · obtain ⟨r, hr, hrt⟩ := ih (fun k hk => hsub k (List.mem_cons_of_mem _ hk)) (by
+          obtain ⟨xs', fs', rhs', h⟩ := hex
+          rcases List.mem_cons.mp h with h | h
+          · cases h; exact absurd rfl hc
+          · exact ⟨xs', fs', rhs', h⟩)
+        exact ⟨r, casesEval_miss hO (matches_adt_ne hc) hr, hrt⟩
+  obtain ⟨xs, fs', rhs, hm⟩ := hexh d fd hcd
+  obtain ⟨r, hr, hrt⟩ := key cs (fun _ h => h) ⟨xs, fs', rhs, hm⟩
+  exact reduces_match hO hv hr hrt
 
 end
 
