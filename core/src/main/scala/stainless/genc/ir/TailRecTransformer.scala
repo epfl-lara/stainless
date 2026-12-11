@@ -167,8 +167,11 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   /* Replace the bindings in the function body with the mapped variables */
   private def replaceBindings(mapping: Map[ValDef, ValDef], funBody: Expr): Expr = {
     val replacer = new Transformer(from, from) with NoEnv {
-      override protected def rec(vd: ValDef)(using Env): to.ValDef =
-        mapping.getOrElse(vd, vd)
+      // Only the bindings: the fields of a class are ValDefs too, and one may be equal to a parameter
+      override protected def recImpl(e: Expr)(using Env): (to.Expr, Env) = e match {
+        case Binding(vd) if mapping.contains(vd) => Binding(mapping(vd)) -> ()
+        case _ => super.recImpl(e)
+      }
     }
     replacer(funBody)
   }
