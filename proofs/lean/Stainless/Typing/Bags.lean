@@ -401,16 +401,6 @@ theorem pairKeys_types {env : Env} {t u : Ty} : ∀ {ps : List ExprPair} {vs : L
         · exact ha
         · exact pairKeys_types h x hx
 
-theorem eval_list_cons_ok {m : Int} {env : Env} {e : Expr} {es : List Expr} {vs : List Value}
-    (h : eval_list O P m env (e :: es) = .Ok vs) :
-    ∃ v vs', vs = v :: vs' ∧ eval O P m env e = .Ok v ∧ eval_list O P m env es = .Ok vs' := by
-  rw [eval_list] at h
-  split at h
-  · split at h
-    · cases h; exact ⟨_, _, rfl, by assumption, by assumption⟩
-    all_goals cases h
-  all_goals cases h
-
 theorem eval_map_entries_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty}
     {L : List Value} (hE : EqAt O P m L) :
     ∀ {ps : List ExprPair} {vs : List Value} {acc : List MapEntry},
