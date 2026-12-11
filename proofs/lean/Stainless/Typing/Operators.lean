@@ -193,6 +193,89 @@ theorem semTyped_boolOp {Φ : Env → Prop} {Γ : List (Id × Ty)} {a b : Expr}
   obtain ⟨y, rfl⟩ := hasType_bool.mp htb
   exact ⟨_, hop env x y hva hvb, hasType_bool.mpr ⟨_, rfl⟩⟩
 
+/-- The expressions `pre` evaluate to `b`. -/
+def AllEval (O : Oracle) (P : Program) (pre : List Expr) (b : Bool) (env : Env) : Prop :=
+  ∀ e ∈ pre, Evals O P env e (.BoolV b)
+
+theorem AllEval.snoc {pre : List Expr} {e : Expr} {b : Bool} {env : Env}
+    (h : AllEval O P pre b env) (he : Evals O P env e (.BoolV b)) :
+    AllEval O P (pre ++ [e]) b env := by
+  intro e' hm
+  rcases List.mem_append.mp hm with hm | hm
+  · exact h e' hm
+  · rw [List.mem_singleton.mp hm]; exact he
+
+/-- A conjunction under a context, of which each conjunct is a Boolean where the earlier ones
+are true, as the type checker types it. -/
+theorem semTyped_andN (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {es : List Expr}
+    (h : ∀ pre e post, es = pre ++ e :: post →
+      SemTypedIn O P (fun env => Φ env ∧ AllEval O P pre true env) Γ e .BooleanType) :
+    SemTypedIn O P Φ Γ (.And es) .BooleanType := by
+  intro env hs hφ
+  suffices ∀ rest pre, es = pre ++ rest → AllEval O P pre true env →
+      ∃ b, Evals O P env (.And rest) (.BoolV b) by
+    obtain ⟨b, hb⟩ := this es [] rfl (by intro e h; cases h)
+    exact ⟨_, hb, hasType_bool.mpr ⟨_, rfl⟩⟩
+  intro rest
+  induction rest with
+  | nil => exact fun _ _ _ => ⟨true, 0, by rw [eval, eval_and]⟩
+  | cons e rest ih =>
+    intro pre heq hpre
+    obtain ⟨v, ⟨n, hn⟩, ht⟩ := h pre e rest heq env hs ⟨hφ, hpre⟩
+    obtain ⟨x, rfl⟩ := hasType_bool.mp ht
+    cases x
+    · exact ⟨false, n, by rw [eval, eval_and, eval_bool_ok.mpr hn]; rfl⟩
+    · obtain ⟨b, m, hm⟩ := ih (pre ++ [e]) (by simp [heq]) (hpre.snoc ⟨n, hn⟩)
+      refine ⟨b, max n m, ?_⟩
+      have hm' := eval_mono hO (Int.le_max_right n m) hm
+      rw [eval] at hm'
+      rw [eval, eval_and, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
+      simp only [dite_true]
+      exact hm'
+
+/-- A disjunction under a context, of which each disjunct is a Boolean where the earlier ones
+are false, as the type checker types it. -/
+theorem semTyped_orN (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {es : List Expr}
+    (h : ∀ pre e post, es = pre ++ e :: post →
+      SemTypedIn O P (fun env => Φ env ∧ AllEval O P pre false env) Γ e .BooleanType) :
+    SemTypedIn O P Φ Γ (.Or es) .BooleanType := by
+  intro env hs hφ
+  suffices ∀ rest pre, es = pre ++ rest → AllEval O P pre false env →
+      ∃ b, Evals O P env (.Or rest) (.BoolV b) by
+    obtain ⟨b, hb⟩ := this es [] rfl (by intro e h; cases h)
+    exact ⟨_, hb, hasType_bool.mpr ⟨_, rfl⟩⟩
+  intro rest
+  induction rest with
+  | nil => exact fun _ _ _ => ⟨false, 0, by rw [eval, eval_or]⟩
+  | cons e rest ih =>
+    intro pre heq hpre
+    obtain ⟨v, ⟨n, hn⟩, ht⟩ := h pre e rest heq env hs ⟨hφ, hpre⟩
+    obtain ⟨x, rfl⟩ := hasType_bool.mp ht
+    cases x
+    · obtain ⟨b, m, hm⟩ := ih (pre ++ [e]) (by simp [heq]) (hpre.snoc ⟨n, hn⟩)
+      refine ⟨b, max n m, ?_⟩
+      have hm' := eval_mono hO (Int.le_max_right n m) hm
+      rw [eval] at hm'
+      rw [eval, eval_or, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
+      simp only [Bool.false_eq_true, dite_false]
+      exact hm'
+    · exact ⟨true, n, by rw [eval, eval_or, eval_bool_ok.mpr hn]; rfl⟩
+
+/-- An implication under a context, whose conclusion is a Boolean where its premise is true. -/
+theorem semTyped_implies (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : SemTypedIn O P Φ Γ a .BooleanType)
+    (hb : SemTypedIn O P (fun env => Φ env ∧ Evals O P env a (.BoolV true)) Γ b .BooleanType) :
+    SemTypedIn O P Φ Γ (.Implies a b) .BooleanType := by
+  intro env hs hφ
+  obtain ⟨v, hv, ht⟩ := ha env hs hφ
+  obtain ⟨x, rfl⟩ := hasType_bool.mp ht
+  cases x
+  · obtain ⟨n, hn⟩ := hv
+    exact ⟨_, ⟨n, by rw [eval, eval_bool_ok.mpr hn]; rfl⟩, hasType_bool.mpr ⟨_, rfl⟩⟩
+  · obtain ⟨w, hw, hwt⟩ := hb env hs ⟨hφ, hv⟩
+    obtain ⟨y, rfl⟩ := hasType_bool.mp hwt
+    exact ⟨_, evals_implies hO hv hw, hasType_bool.mpr ⟨_, rfl⟩⟩
+
 /-- An integer operation under a context. -/
 theorem semTyped_intOp (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {a b : Expr}
     (op : Expr → Expr → Expr) (T : Ty) (f : Int → Int → Value)

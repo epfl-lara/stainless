@@ -163,11 +163,14 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.Equals a b) .BooleanType
   | eqBool {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
       Typed O P S C Φ Γ (.Equals a b) .BooleanType
-  | and {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
-      Typed O P S C Φ Γ (.And [a, b]) .BooleanType
-  | or {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
-      Typed O P S C Φ Γ (.Or [a, b]) .BooleanType
-  | implies {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
+  | and {Φ Γ es} : (∀ pre e post, es = pre ++ e :: post →
+        Typed O P S C (fun env => Φ env ∧ AllEval O P pre true env) Γ e .BooleanType) →
+      Typed O P S C Φ Γ (.And es) .BooleanType
+  | or {Φ Γ es} : (∀ pre e post, es = pre ++ e :: post →
+        Typed O P S C (fun env => Φ env ∧ AllEval O P pre false env) Γ e .BooleanType) →
+      Typed O P S C Φ Γ (.Or es) .BooleanType
+  | implies {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env a (.BoolV true)) Γ b .BooleanType →
       Typed O P S C Φ Γ (.Implies a b) .BooleanType
   | not {Φ Γ a} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ (.Not a) .BooleanType
   | assert {Φ Γ p body T} : (∀ env, Sat O P Γ env → Φ env → Evals O P env p (.BoolV true)) →
@@ -315,9 +318,14 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
       (fun _ _ _ => hasType_bool.mpr ⟨_, rfl⟩) iha ihb
   | eqBool _ _ iha ihb =>
     exact semTyped_boolOp _ _ (fun _ _ _ => evals_equals_bool hO) iha ihb
-  | and _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_and hO) iha ihb
-  | or _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_or hO) iha ihb
-  | implies _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_implies hO) iha ihb
+  | and _ ih =>
+    exact semTyped_andN hO fun pre e post h env hs hφ =>
+      ih pre e post h env hs ⟨⟨hφ.1.1, hφ.2⟩, hφ.1.2⟩
+  | or _ ih =>
+    exact semTyped_orN hO fun pre e post h env hs hφ =>
+      ih pre e post h env hs ⟨⟨hφ.1.1, hφ.2⟩, hφ.1.2⟩
+  | implies _ _ iha ihb =>
+    exact semTyped_implies hO iha fun env hs hφ => ihb env hs ⟨⟨hφ.1.1, hφ.2⟩, hφ.1.2⟩
   | not _ iha => exact semTyped_not hO iha
   | assert hp _ ih =>
     exact semTyped_contract (fun _ _ hp hr => evals_assert hO hp hr)
