@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Instance.Functions
+import Stainless.Instance.Shapes
 
 /-!
 # Determination respects type instantiation
@@ -44,6 +45,12 @@ theorem steps_all (hO : O.Sound) (hR : RespectsInstances O) (q q' : Question) (h
   case prop_fails => exact .inl ⟨_, sim_prop_fails hO hR h⟩
   case fails => exact .inl ⟨_, sim_fails hO hR h⟩
   case ext_equal => exact .inl ⟨_, sim_ext_equal hO hR h⟩
+  case has_shape => exact steps_has_shape hO hR h
+  case function_has_shape => exact .inl ⟨_, sim_function_has_shape hO hR h⟩
+  case have_shapes => exact .inl ⟨_, sim_have_shapes h⟩
+  case all_have_shape => exact .inl ⟨_, sim_all_have_shape h⟩
+  case bag_has_shape => exact .inl ⟨_, sim_bag_shape h⟩
+  case map_has_shape => exact .inl ⟨_, sim_map_shape h⟩
 
 /-- What the semantics determines of a question, it determines of every question that is the
 same up to type instantiation. -/
