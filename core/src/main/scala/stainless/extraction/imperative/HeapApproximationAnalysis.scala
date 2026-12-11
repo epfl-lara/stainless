@@ -227,8 +227,9 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
      *
      * Forgetting a dead variable is only an optimization, unlike the pruning of what goes out of scope. It keeps the unmutated
      * parameters, whose trees the exit of an opaque function is checked against, the variables `point` writes, whose new value its
-     * heap must still show, and those reaching a collection that a pending result reaches, or a collection the original location of one
-     * of whose elements a kept variable or a pending result designates, as the refreshes of that element go through it.
+     * heap must still show, and those reaching a collection that a pending result reaches, or a collection that none of the kept
+     * variables and pending results reaches but one of whose elements holds what they reach, as the refreshes of that element go
+     * through it.
      */
     def withHeap(point: ProgramPoint, heap: HeapPointApproximation)(using Symbols): HeapApproximationAnalysis = {
       val outOfScope = if point.id == graph.exitpoint then OrderedSet.empty[Identifier] else graph.locals -- graph.variablesInScopeAt(point)
@@ -236,13 +237,19 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case HeapVariable(identifier) if graph.locals(identifier) && !graph.unmutatedParameters(identifier) && !graph.variablesLiveAt(point)(identifier) && !point.assignedVariables(identifier) => identifier
       }
 
-      val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements))
+      val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements)).toOrderedSet
 
       @tailrec
       def resolveDead(dead: Set[Identifier]): Set[Identifier] = {
         val held = (heap.variables.map(_.identifier) -- dead).flatMap(identifier => heap.resolveVariable(identifier).toSet) ++ heap.results.values
-        val collections: Set[HeapValue] = pending.toOrderedSet ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
-        val needed = dead.filter(identifier => heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(collections))
+        val reached: Set[HeapValue] = held.flatMap(heap.resolveObjectGraph(_).targets.values)
+
+        def holdsReached(collection: HeapValue): Boolean =
+          heap.resolveElements(collection).exists(element => heap.resolveObjectGraph(element).targets.values.exists(reached))
+
+        val needed = dead.filter { identifier =>
+          heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(value => pending(value) || (!reached(value) && holdsReached(value)))
+        }
 
         if (needed.isEmpty) {
           return dead
