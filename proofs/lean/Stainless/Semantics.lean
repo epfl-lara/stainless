@@ -3606,6 +3606,32 @@ def sort_equality (P : Program) (c : Id) : Option Id :=
     | _ =>
       Option.none))
 
+def shape_params (ps : List Param) : List Param :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param x t) rest) =>
+    (List.cons (Param.Param x (erase t)) (shape_params rest)))
+
+def shape_ctors (cs : List Constructor) : List Constructor :=
+  (match cs with
+  | List.nil =>
+    List.nil
+  | (List.cons (Constructor.Constructor c s fields) rest) =>
+    (List.cons (Constructor.Constructor c s (shape_params fields)) (shape_ctors rest)))
+
+def shape_sorts (ss : List ADTSort) : List ADTSort :=
+  (match ss with
+  | List.nil =>
+    List.nil
+  | (List.cons (ADTSort.Sort s tparams _ eq) rest) =>
+    (List.cons (ADTSort.Sort s tparams Option.none eq) (shape_sorts rest)))
+
+def shape_program (P : Program) : Program :=
+  (match P with
+  | (Program.Program fs cs ss is eq ft) =>
+    (Program.Program fs (shape_ctors cs) (shape_sorts ss) is eq ft))
+
 def valid_chars (cs : List Int) : Bool :=
   (match cs with
   | List.nil =>
@@ -5418,9 +5444,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.invariant_holds P f args tenv v =>
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P r)) = true))
   | Question.function_has_type P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_types P env vs (erase_all from_)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_types (shape_program P) env vs (erase_all from_)))) || (qa (Question.has_type (shape_program P) env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_all from_)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
   | Question.pi_has_type P env f ps to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_types P env vs (erase_params ps)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_types (shape_program P) env vs (erase_params ps)))) || (qa (Question.has_type (shape_program P) env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_params ps)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
   | Question.function_terminates P env f from_ =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
@@ -5623,29 +5649,65 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
   value_eq : ∀ (P : Program) (fuel : Int) (a : Value) (b : Value), O.value_eq P fuel a b = (
     match a with
     | (Value.IntV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.IntV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.BoolV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.BoolV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | Value.UnitV =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | Value.UnitV =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.CharV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.CharV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.RealV _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.RealV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.StringV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.StringV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.BVV _ _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.BVV _ _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.FPV _ _ _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.FPV _ _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.RoundingModeV _) =>
-      (Result.Ok (decide (a = b)))
+      (match b with
+      | (Value.RoundingModeV _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
         (O.values_eq P fuel xs ys)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.ClosureV _ _ _) =>
       Result.Stuck
     | (Value.SetV _ xs) =>
@@ -5660,7 +5722,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
@@ -5673,7 +5735,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.MapV _ _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
@@ -5693,7 +5755,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.ADTV c tps xs) =>
       (match b with
       | (Value.ADTV d _ ys) =>
@@ -5714,7 +5776,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
           else
             (Result.Ok false)))
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     | (Value.PropV _ _) =>
       Result.Stuck
     | (Value.ArrayV xs) =>
@@ -5722,7 +5784,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | (Value.ArrayV ys) =>
         (O.values_eq P fuel xs ys)
       | _ =>
-        (Result.Ok false))
+        Result.Stuck)
     )
   values_eq : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value), O.values_eq P fuel xs ys = (
     (match xs with
@@ -6021,10 +6083,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.WF (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to)))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(O.have_types (shape_program P) env vs (erase_all from_))) || (O.has_type (shape_program P) env r (erase to))) && (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.WF (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(O.have_types (shape_program P) env vs (erase_params ps))) || (O.has_type (shape_program P) env r (erase to))) && (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
     )
   function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), O.WF (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
     (match P with

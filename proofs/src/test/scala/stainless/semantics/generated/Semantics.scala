@@ -1769,27 +1769,54 @@ object Semantics {
 
     def value_eq(v_P: Program, fuel: BigInt, a: Value, b: Value): Result[Boolean] = a match {
       case IntV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case IntV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case BoolV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case BoolV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case UnitV() =>
-        Ok((a == b))
+        ((b) match {
+          case UnitV() => Ok((a == b))
+          case _ => Stuck()
+        })
       case CharV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case CharV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case RealV(_, _) =>
-        Ok((a == b))
+        ((b) match {
+          case RealV(_, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case StringV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case StringV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case BVV(_, _, _) =>
-        Ok((a == b))
+        ((b) match {
+          case BVV(_, _, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case FPV(_, _, _) =>
-        Ok((a == b))
+        ((b) match {
+          case FPV(_, _, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case RoundingModeV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case RoundingModeV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case TupleV(xs) =>
         ((b) match {
           case TupleV(ys) => values_eq(v_P, fuel, xs, ys)
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case ClosureV(_, _, _) =>
         Stuck()
@@ -1804,7 +1831,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case BagV(_, xs) =>
         ((b) match {
@@ -1817,7 +1844,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case MapV(_, _, xs, d) =>
         ((b) match {
@@ -1838,7 +1865,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case ADTV(c, tps, xs) =>
         ((b) match {
@@ -1857,14 +1884,14 @@ object Semantics {
                   Ok(false)
                 })
             })
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case PropV(_, _) =>
         Stuck()
       case ArrayV(xs) =>
         ((b) match {
           case ArrayV(ys) => values_eq(v_P, fuel, xs, ys)
-          case _ => Ok(false)
+          case _ => Stuck()
         })
     }
 
@@ -3489,6 +3516,29 @@ object Semantics {
       ((ts) match {
         case Nil() => us
         case Cons(t, rest) => Cons(t, append_types(rest, us))
+      })
+
+    def shape_program(v_P: Program): Program =
+      ((v_P) match {
+        case Program(fs, cs, ss, is, eq, ft) => Program(fs, shape_ctors(cs), shape_sorts(ss), is, eq, ft)
+      })
+
+    def shape_ctors(cs: List[Constructor]): List[Constructor] =
+      ((cs) match {
+        case Nil() => Nil()
+        case Cons(Constructor(c, s, fields), rest) => Cons(Constructor(c, s, shape_params(fields)), shape_ctors(rest))
+      })
+
+    def shape_params(ps: List[Param]): List[Param] =
+      ((ps) match {
+        case Nil() => Nil()
+        case Cons(Param(x, t), rest) => Cons(Param(x, erase(t)), shape_params(rest))
+      })
+
+    def shape_sorts(ss: List[Sort]): List[Sort] =
+      ((ss) match {
+        case Nil() => Nil()
+        case Cons(Sort(s, tparams, _, eq), rest) => Cons(Sort(s, tparams, None(), eq), shape_sorts(rest))
       })
 
     def lookup_interpretation(is: List[Interpretation], f: Id, tps: List[Type]): Result[Interpretation] =

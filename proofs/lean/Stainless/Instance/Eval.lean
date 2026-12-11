@@ -23,6 +23,10 @@ open Stainless.Equivalent (RR scalar lookup_not_oof lookup_size bind_cases pair_
 def NoModel : Program → Prop
   | .Program _ _ _ is _ _ => is = []
 
+/-- The program of the shapes of the types of a program has its models. -/
+theorem NoModel.shape {P : Program} (h : NoModel P) : NoModel (shape_program P) := by
+  cases P; simpa [shape_program, NoModel] using h
+
 theorem append_env_nil : ∀ bs : List Binding, append_env bs [] = bs
   | [] => rfl
   | b :: bs => by simp [append_env, append_env_nil bs]
