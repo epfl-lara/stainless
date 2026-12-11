@@ -132,7 +132,7 @@ trait SameAsLowering extends ExtractionPipeline {
     else {
       val copies: Map[Variable, ValDef] = mutableArgs.map { v =>
         v -> ValDef(FreshIdentifier(v.id.name + "Copy"), v.getType, Seq(Ghost)).copiedFrom(v)
-      }.toMap
+      }.toOrderedMap
       val newArgs = call.args.map {
         case v: Variable if copies.contains(v) => copies(v).toVariable
         case arg => inPreState(params, arg)
