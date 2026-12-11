@@ -260,7 +260,7 @@ For instance:
 Internally Mutable Objects
 --------------------------
 
-Some objects are mutable only for efficiency but still behaves like pure functions. Examples of such objects are
+Some objects are mutable only for efficiency but still behave like pure functions. Examples of such objects are
 memoized functions using a mutable cache internally. From the outside, such an object behaves like a pure function. 
 Stainless lets you express this, and then use such an object as a pure value, e.g. as the argument of ``map``.
 
@@ -269,8 +269,8 @@ Two constructs are involved:
 * ``@internallyMutable`` (in ``stainless.annotation``) marks a field of a class whose mutation is not
   observable from the outside, such as a cache.
 * ``sameAs(f(args))`` (in ``stainless.lang``), used in a postcondition, states that a method returns the
-  same result as the pure function call ``f(args)``. A function whose postcondition contains ``sameAs`` is
-  called *observationally pure*.
+  same result as the function call ``f(args)``, and has the same effects on its arguments. A function whose
+  postcondition contains ``sameAs`` is called *observationally equivalent* (to ``f``).
 
 .. code-block:: scala
 
@@ -306,10 +306,48 @@ Two constructs are involved:
   }.ensuring(res => res == xs.map(abs))
 
 Stainless verifies ``apply`` against the postcondition ``res == abs(x)``, where ``abs(x)`` is evaluated
-in the state before the call. Every call ``o.m(args)`` to an observationally pure method ``m`` is
-then treated as a call to the pure function in its ``sameAs``, here ``memAbs(y)`` as ``abs(y)``. Such
-calls have no effects for the verifier, so they can appear in lambdas, in specifications, and be
-repeated freely.
+in the state before the call. Every call ``o.m(args)`` to an observationally equivalent method ``m`` is
+then treated as a call to the function in its ``sameAs``, here ``memAbs(y)`` as ``abs(y)``. As ``abs`` is
+pure, such calls have no effects for the verifier, so they can appear in lambdas, in specifications, and
+be repeated freely.
+
+The reference function ``f`` can also have effects on its arguments. The observationally equivalent
+method must then have the same effects on these arguments, in addition to returning the same result:
+
+.. code-block:: scala
+
+  case class Box(var v: BigInt)
+
+  def factorial(x: BigInt): BigInt = {
+    require(x >= 0)
+    if (x == 0) BigInt(1) else x * factorial(x - 1)
+  }
+
+  def factorialInPlace(b: Box): BigInt = {
+    require(b.v >= 0)
+    b.v = factorial(b.v)
+    b.v
+  }
+
+  case class Computer(@internallyMutable private var last: (BigInt, BigInt)) {
+    require(last._1 >= 0 && last._2 == factorial(last._1))
+
+    def cachedFactorialInPlace(b: Box): BigInt = {
+      require(b.v >= 0)
+      if (b.v == last._1) b.v = last._2
+      else {
+        val result = factorial(b.v)
+        last = (b.v, result)
+        b.v = result
+      }
+      b.v
+    }.ensuring(sameAs(factorialInPlace(b)))
+  }
+
+Stainless verifies ``cachedFactorialInPlace`` by running ``factorialInPlace`` on a copy of ``b`` taken
+before the call, and checking that both the results and the final states of ``b`` are equal. A call
+``c.cachedFactorialInPlace(b)`` is then treated as ``factorialInPlace(b)``: it has an effect on ``b``,
+but none on ``c``.
 
 ``sameAs``
 **********
@@ -317,19 +355,21 @@ repeated freely.
 * ``sameAs(f(args))`` must be a top-level conjunct of the postcondition, applied to the result, e.g.
   ``.ensuring(sameAs(f(x)))`` or ``.ensuring(res => sameAs(f(x))(res) && cacheIsValid)``. It cannot appear
   anywhere else (under a disjunction or a negation, in a precondition or in the body).
-* Its argument must be a call, and the called function ``f`` must
-
-  * be annotated ``@pure`` (its purity is then checked as usual);
-  * be defined outside of any class with ``@internallyMutable`` fields.
-
-* The precondition of the observationally pure method must imply the precondition of ``f``, since
+* Its argument must be a call to a top-level function ``f`` (not a method or a local function). ``f``
+  can be pure, or have effects on its arguments.
+* The arguments of ``f`` that have a mutable type must be distinct parameters of the observationally
+  equivalent method (``this`` is not allowed).
+* The result of ``f``, and its arguments that have a mutable type, are compared with ``==`` to verify the
+  equivalence. Their types can thus not be ``@noeq`` types, such as a class annotated ``@noeq``, a class
+  that is not a case class, an array, or a ``@noeq`` type parameter.
+* The precondition of the observationally equivalent method must imply the precondition of ``f``, since
   ``f(args)`` is evaluated in the postcondition. It can be stronger: callers must then establish it.
 * Other conjuncts of the postcondition are verified, but are not visible to callers, who only see
   ``f(args)``.
-* An observationally pure method cannot be overridden: it must be concrete, and its class must be
+* An observationally equivalent method cannot be overridden: it must be concrete, and its class must be
   concrete (not abstract or a trait).
-* An observationally pure function may only modify ``@internallyMutable`` fields of ``this``. It cannot
-  modify its arguments or other fields. It can also be annotated ``@pure``.
+* An observationally equivalent function may only modify ``@internallyMutable`` fields of ``this``, and
+  its parameters that are passed to ``f``. It cannot modify its other parameters or other fields.
 
 ``@internallyMutable``
 **********************
@@ -337,23 +377,23 @@ repeated freely.
 * It can only annotate constructor fields of a class (not methods, local variables or parameters).
   Both ``var`` and ``val`` fields are allowed, in classes and case classes.
 * The field must be ``private``.
-* The field can only be read or written on ``this``, from observationally pure methods, ghost methods
+* The field can only be read or written on ``this``, from observationally equivalent methods, ghost methods
   and the class invariant of its class. In particular, it cannot be accessed from other methods of the
   class (even ``private`` or ``@pure`` ones), from the companion object, on another instance, by a
   pattern match, or through ``copy``.
 * Equality (``==`` and ``!=``) cannot be used on values whose type may contain a class with
   ``@internallyMutable`` fields (directly, or through a field, a subclass, a type argument or a tuple),
   since it would compare the hidden state.
-* Inside observationally pure, ghost and invariant methods of the class, calls to observationally pure
-  methods on ``this`` keep their effect on the field, so that a method can reuse the cache, e.g.
+* Inside observationally equivalent, ghost and invariant methods of the class, calls to observationally
+  equivalent methods on ``this`` keep their effect on the field, so that a method can reuse the cache, e.g.
   ``def applyTwice(x: BigInt) = apply(x) + apply(x)``.
 
 Limitations
 ***********
 
-* A class with ``@internallyMutable`` fields is still a mutable type. Calls to its observationally pure
-  methods are pure, but the object itself is subject to the usual aliasing restrictions (see `Aliasing`_).
-* If the precondition of an observationally pure method refers to ``this``, a lambda calling the method
+* A class with ``@internallyMutable`` fields is still a mutable type. Calls to its observationally equivalent
+  methods have no effect on it, but the object itself is subject to the usual aliasing restrictions (see `Aliasing`_).
+* If the precondition of an observationally equivalent method refers to ``this``, a lambda calling the method
   captures the (mutable) object and is rejected. Prefer stating conditions on the hidden state in the
   class invariant.
 * Equality on a type parameter instantiated with such a class is not detected.

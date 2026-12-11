@@ -392,7 +392,7 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
 
     def ensureEnforcedPurity(fd: FunAbstraction, functionEffects: Set[Effect], callsToImpure: Seq[(Identifier, Set[Variable])]): Unit = {
       val isPure = fd.flags.contains(IsPure)
-      val isObservationallyPure = fd.flags.contains(IsObservationallyPure)
+      val observationallyEquivalentParams = fd.flags.collectFirst { case IsObservationallyEquivalent(ids) => ids.toOrderedSet }
       val isInvariant = fd.flags.contains(IsInvariant)
 
       if ((isPure || isInvariant) && functionEffects.nonEmpty) {
@@ -412,22 +412,24 @@ class EffectsCheck(override val s: Trees)(override val t: s.type)(using override
         throw ImperativeEliminationException(fd, (head ++ callsHint ++ externHint).mkString("\n"))
       }
 
-      if (!isObservationallyPure) {
-        return
-      }
-
-      val illegal = functionEffects.filterNot { effect =>
-        effect.path.toSeq.headOption match {
-          case Some(ClassFieldAccessor(field)) => field.flags.contains(IsInternallyMutable)
-          case _ => false
+      // Observationally equivalent functions (with a `sameAs(f(args))` postcondition) can only have effects on
+      // their parameters that are passed to `f` (the postcondition then states that these effects are the same as
+      // those of `f`), and on their internally mutable state: `@internallyMutable` fields can only be accessed on
+      // `this` (see `methods.InternallyMutableFields`), so these effects are on `this`.
+      observationallyEquivalentParams.foreach { allowedParams =>
+        val illegal = functionEffects.filterNot { effect =>
+          allowedParams(effect.receiver.id) || (effect.path.toSeq.headOption match {
+            case Some(ClassFieldAccessor(field)) => field.flags.contains(IsInternallyMutable)
+            case _ => false
+          })
         }
-      }
 
-      if (illegal.nonEmpty) {
-        val targets = illegal.map(effect => effect.receiver.asString + effect.path.asString).toSeq.sorted.mkString(", ")
-        throw ImperativeEliminationException(fd,
-          s"Observationally pure functions (with a `sameAs` postcondition) can only have side-effects on " +
-          s"@internallyMutable fields, but ${fd.id.asString} has side-effects on: $targets")
+        if (illegal.nonEmpty) {
+          val targets = illegal.map(effect => effect.receiver.asString + effect.path.asString).toSeq.sorted.mkString(", ")
+          throw ImperativeEliminationException(fd,
+            s"Observationally equivalent functions (with a `sameAs(f(args))` postcondition) can only have side-effects " +
+            s"on @internallyMutable fields and on the parameters passed to f, but ${fd.id.asString} has side-effects on: $targets")
+        }
       }
     }
 
