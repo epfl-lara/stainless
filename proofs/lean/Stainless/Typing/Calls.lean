@@ -48,6 +48,12 @@ inductive ArgsHaveTypes (O : Oracle) (P : Program) (env : Env) : List Value → 
   | cons {v vs A As} : HasType O P env v A → ArgsHaveTypes O P env vs As →
       ArgsHaveTypes O P env (v :: vs) (A :: As)
 
+/-- Values of the types are values of the tuple of the types. -/
+theorem ArgsHaveTypes.haveTypes {O : Oracle} {P : Program} {env : Env} :
+    ∀ {vs : List Value} {As : List Ty}, ArgsHaveTypes O P env vs As → HaveTypes O P env vs As
+  | _, _, .nil => haveTypes_nil
+  | _, _, .cons hv hvs => haveTypes_cons.mpr ⟨hv, hvs.haveTypes⟩
+
 theorem ArgsHaveTypes.length_eq {O : Oracle} {P : Program} {env : Env} :
     ∀ {vs : List Value} {As : List Ty}, ArgsHaveTypes O P env vs As → vs.length = As.length
   | _, _, .nil => rfl

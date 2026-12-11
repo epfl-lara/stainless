@@ -512,4 +512,18 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     obtain rfl := hctors c fs hc
     exact ⟨_, _, _, List.mem_cons_self⟩
 
+/-- Tuples: `(1, true, ())` is a value of `(Int, Boolean, Unit)`, and its second component is a
+boolean. -/
+example {S : Sig} {C : Env → Id → List Value → Prop} :
+    Typed O P S C (fun _ => True) [] (.TupleSelect (.Tuple [.IntegerLiteral 1,
+      .BooleanLiteral true, .UnitLiteral]) ((1 : Nat) + 1)) .BooleanType :=
+  .select (ts := [.IntegerType, .BooleanType, .UnitType])
+    (.tuple rfl (by
+      simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.mem_singleton,
+        List.not_mem_nil, or_false, Prod.mk.injEq]
+      rintro a A (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+      · exact .int
+      · exact .bool
+      · exact .unit)) rfl
+
 end Stainless.Typing

@@ -94,6 +94,11 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.IfExpr c t e) T
   | pair {Φ Γ a b A B} : Typed O P S C Φ Γ a A → Typed O P S C Φ Γ b B →
       Typed O P S C Φ Γ (.Tuple [a, b]) (.TupleType [A, B])
+  | tuple {Φ Γ es ts} : es.length = ts.length →
+      (∀ a A, (a, A) ∈ es.zip ts → Typed O P S C Φ Γ a A) →
+      Typed O P S C Φ Γ (.Tuple es) (.TupleType ts)
+  | annotated {Φ Γ e T} : Typed O P S C Φ Γ e T → Typed O P S C Φ Γ (.Annotated e) T
+  | decreases {Φ Γ e T} : Typed O P S C Φ Γ e T → Typed O P S C Φ Γ (.Decreases e) T
   | select {Φ Γ e ts} {i : Nat} {T} : Typed O P S C Φ Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P S C Φ Γ (.TupleSelect e ((i : Int) + 1)) T
   | lam {Φ Γ x A B body} : Ground A → Erasable B →
@@ -253,6 +258,18 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     obtain ⟨vb, hb, hB⟩ := ihb env hs hφ
     exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
       (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
+  | tuple hl _ ih =>
+    intro env hs hφ
+    obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ih a A h env hs hφ
+    exact reduces_tuple hvs hts.haveTypes
+  | annotated _ ih =>
+    intro env hs hφ
+    obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
+    exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
+  | decreases _ ih =>
+    intro env hs hφ
+    obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
+    exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
   | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
   | lam hA hB _ ih =>
     exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB)
