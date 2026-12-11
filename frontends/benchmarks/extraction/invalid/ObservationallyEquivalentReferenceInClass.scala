@@ -2,7 +2,7 @@ import stainless.annotation._
 import stainless.lang._
 import stainless.lang.StaticChecks._
 
-object ObservationallyPureReferenceInClass {
+object ObservationallyEquivalentReferenceInClass {
   class Memo(@internallyMutable private var last: BigInt) {
     @pure
     def pureId(x: BigInt): BigInt = x

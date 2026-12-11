@@ -14,7 +14,7 @@ object InternallyMutableAllowedAccesses {
     @ghost
     def cacheValid: Boolean = last._2 == pureDouble(last._1)
 
-    // Observationally pure methods may read and write them
+    // Observationally equivalent methods may read and write them
     def double(x: BigInt): BigInt = {
       if (x == last._1) last._2
       else {

@@ -49,6 +49,9 @@ import inox.utils.{NoPosition, Position}
  *    - a `@noeq` class cannot extend a class that is not `@noeq`: the values of
  *      the parent may be instances of the class, and they can be compared. The
  *      parent must be annotated `@noeq`, which all its descendants inherit.
+ *    - the result and the mutable arguments of the call in `sameAs(f(args))`
+ *      cannot involve such a type either: `sameAs` is lowered to equalities on
+ *      them by [[imperative.SameAsLowering]], after this phase.
  *
  *  Two more equalities are rejected for the same reason, a disagreement with
  *  the JVM (https://github.com/epfl-lara/stainless/issues/1483): the values of
@@ -364,6 +367,24 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
             }
           }
 
+    /** Checks the equalities that `sameAs(call)` stands for. [[imperative.SameAsLowering]] only generates them
+     *  after this phase has removed the `@noeq` annotations: the result of the observationally equivalent function
+     *  is compared with the result of `call`, and so are the final states of the mutable arguments of `call`, which
+     *  are parameters of the function.
+     */
+    private def sameAs(call: Expr, site: Expr): Unit =
+      def compared(what: String, tpe: Type, where: Tree): Unit =
+        unsafe(tpe).foreach { why =>
+          report(where, s"Cannot use `sameAs`: it compares $what, of type `${tpe.asString}`, with `==`: $why")
+        }
+      compared("the results", call.getType, site)
+      call match
+        case FunctionInvocation(_, _, args) =>
+          args.filter(arg => isMutableType(arg.getType)).foreach { arg =>
+            compared(s"the final states of the mutable argument `${arg.asString}`", arg.getType, arg)
+          }
+        case _ => ()
+
     private object traverser extends s.ConcreteOOSelfTreeTraverser:
       override def traverse(e: Expr): Unit =
         if e.getPos == NoPosition then check(e) else at(e.getPos)(check(e))
@@ -371,6 +392,10 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
       private def check(e: Expr): Unit = e match
         case Equals(lhs, rhs) =>
           equality(lhs, rhs, e)
+          super.traverse(e)
+
+        case SameAs(call) =>
+          sameAs(call, e)
           super.traverse(e)
 
         case MatchExpr(scrut, cases) =>

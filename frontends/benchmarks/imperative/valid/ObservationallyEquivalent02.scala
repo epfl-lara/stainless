@@ -2,7 +2,7 @@ import stainless.annotation._
 import stainless.lang._
 import stainless.lang.StaticChecks._
 
-object ObservationallyPure01 {
+object ObservationallyEquivalent02 {
   @pure
   def pureFactorial(x: BigInt): BigInt = {
     require(x >= 0)

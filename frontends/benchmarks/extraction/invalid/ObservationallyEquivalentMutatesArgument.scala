@@ -2,7 +2,7 @@ import stainless.annotation._
 import stainless.lang._
 import stainless.lang.StaticChecks._
 
-object ObservationallyPureMutatesArgument {
+object ObservationallyEquivalentMutatesArgument {
   case class Box(var v: BigInt)
 
   @pure
