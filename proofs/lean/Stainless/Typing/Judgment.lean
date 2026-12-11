@@ -29,8 +29,9 @@ conditions. A call to a function of the program has the function's signature, fr
 signatures whose functions are total (`SigSound`, see `Typing/Calls.lean`), where the call is one
 that a condition `C` allows, and whose types the signature's give (see `Typing/Programs.lean`).
 `sigSound_extend` proves the table sound for a function whose body the judgment types under the
-signatures of the functions before it, and `sigSound_rec` (see `Typing/Recursion.lean`) for a group of recursive functions whose calls to the group decrease a
-measure, which the path conditions prove.
+signatures of the functions before it, and `sigSound_rec` (see `Typing/Recursion.lean`) for a group
+of recursive functions whose calls to the group decrease a measure, which the path conditions
+prove.
 
 The rule for lambdas takes a parameter of a type of `Ground` (the primitive types and the
 types of functions between such types) and a result type of `Erasable`, which may refer to the
@@ -205,6 +206,9 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
         bind_all s.params vs = .Ok bs →
         HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result →
           HasType O P env r B') →
+      (∀ env, Sat O P Γ env → Φ env → ∀ vs bs, EvalsList O P env args vs →
+        bind_all s.params vs = .Ok bs →
+        s.pre (.Env (bind_types s.tparams tps (env_types env)) bs)) →
       (∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) →
       Typed O P S C Φ Γ (.FunctionInvocation f tps args) B'
   | op {Φ Γ e args As T} : args.length = As.length →
@@ -229,7 +233,8 @@ theorem evals_var_tail {env : Env} {x y : Id} {v w : Value} (hxy : x ≠ y)
   rw [eval] at hn ⊢
   simpa [env_bind, env_vars, lookup_var, hxy] using hn
 
-theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty},
+theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) :
+    ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty},
     HasVar Γ x T → SemTyped O P Γ (.Variable x) T
   | _, _, _, .head => semTyped_var_head
   | _, _, _, .tail hxy hy h => by
@@ -352,9 +357,9 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
-  | call hf hl _ hA hB hc iha =>
+  | call hf hl _ hA hB hP hc iha =>
     exact semTyped_call hO hS (fun _ h => h.2) hf hl iha (fun env hs h => hA env hs h.1)
-      (fun env hs h => hB env hs h.1) fun env hs h => hc env hs h.1
+      (fun env hs h => hB env hs h.1) (fun env hs h => hP env hs h.1) fun env hs h => hc env hs h.1
   | op hl _ hr ih =>
     intro env hs hφ
     obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ih a A h env hs hφ
@@ -386,7 +391,8 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
 
 /-- A curried function is typed: the first projection of two integers. -/
 example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hxy : x ≠ y) :
-    Typed O P S C Φ [] (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
+    Typed O P S C Φ []
+      (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
   .lam (.prim .int) (.pi (.prim .int))
     (.lam (.prim .int) (.same (Ground.prim .int).erase)

@@ -19,7 +19,8 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem strict_equals : BinStrict O P .Equals (fun n v w => boolR (O.value_eq P n v w)) := by
-  intro fuel _ _ _ v w ha hb; rw [eval, ha, hb]; generalize O.value_eq P fuel v w = r; cases r <;> rfl
+  intro fuel _ _ _ v w ha hb
+  rw [eval, ha, hb]; generalize O.value_eq P fuel v w = r; cases r <;> rfl
 
 /-- The comparison of primitive values decides their equality. -/
 theorem value_eq_prim (hO : O.Sound) {A : Ty} (hA : Prim A) {env : Env} {v w : Value}
@@ -60,7 +61,8 @@ theorem Typed.max (hO : O.Sound) {es : List Expr} (hne : es ≠ [])
     suffices ∀ vs, vs ≠ [] → ArgsHaveTypes O P env vs (vs.map fun _ => .IntegerType) →
         ∃ i, int_max vs = .Ok (.IntV i) by
       have hl := hts.length_eq
-      have hvs : vs ≠ [] := by intro h; subst h; simp at hl; exact hne (List.eq_nil_of_length_eq_zero hl.symm)
+      have hvs : vs ≠ [] := by
+        intro h; subst h; simp at hl; exact hne (List.eq_nil_of_length_eq_zero hl.symm)
       have hts' : ArgsHaveTypes O P env vs (vs.map fun _ => .IntegerType) := by
         have : es.map (fun _ => Ty.IntegerType) = vs.map (fun _ => Ty.IntegerType) := by
           rw [List.length_map] at hl; rw [List.map_const', List.map_const', hl]

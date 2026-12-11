@@ -259,7 +259,8 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
       · exact Or.inr (hqa _ _ (hb hd))
 
 theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
-    O.Det (.function_terminates P env f from_) true ↔ (Total P → FunTerminates O P env f from_) := by
+    O.Det (.function_terminates P env f from_) true ↔
+      (Total P → FunTerminates O P env f from_) := by
   cases P with
   | Program fs cs ss is eq ft =>
     cases ft

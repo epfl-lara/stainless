@@ -75,17 +75,18 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
     (hS : SigSound O P S) (m : Id → List Value → Nat)
     (hR : ∀ f s, R f = some s → ∃ body, Defines P f s.tparams s.params body ∧
       s.params.length = s.types.length ∧ (∀ x ∈ s.params, ∀ A ∈ s.types, NotFree x A) ∧
-      Typed O P (R.union S) (Decreases R m f s.params.length) (Root s.tparams s.params)
-        (s.params.zip s.types) body s.result) :
+      Typed O P (R.union S) (Decreases R m f s.params.length)
+        (fun env => Root s.tparams s.params env ∧ s.pre env) (s.params.zip s.types) body s.result) :
     SigSound O P (R.union S) := by
   have key : ∀ n f s vs, m f vs = n → R f = some s → ∀ tps tenv,
       ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
+      (∀ bs, bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps tenv) bs)) →
       ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result := by
     intro n
     induction n using Nat.strongRecOn with
     | ind n ih =>
-      intro f s vs hm hf tps tenv hv
+      intro f s vs hm hf tps tenv hv hp
       obtain ⟨body, hdef, hl, hxA, hb⟩ := hR f s hf
       have hS' : SigSoundIn O P (R.union S) (Frame s.params.length vs)
           (Decreases R m f s.params.length) := by
@@ -94,23 +95,23 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
         | some p =>
           have hp : p = s' := by simpa [Sig.union, hRg] using hg
           subst hp
-          intro env tps' ws hI hC hw
+          intro env tps' ws hI hC hw hp'
           have hlt := hC (by simp [hRg])
           rw [hI.2, hm] at hlt
-          exact ih _ hlt g p ws rfl hRg tps' _ hw
+          exact ih _ hlt g p ws rfl hRg tps' _ hw hp'
         | none =>
           exact hS.in g s' (by simpa [Sig.union, hRg] using hg)
       obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans hv.length_eq.symm)
       exact call_of_reduces hO hdef hbs tps tenv
         (hb.soundIn hO hV hT hS' (prepends_frame _ vs) _ (sat_of_bind_all hO hV hbs hxA hv)
-          ⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, frame_root hbs _⟩)
+          ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, hp bs hbs⟩, frame_root hbs _⟩)
   intro g s hg
   cases hRg : R g with
   | some p =>
     have hp : p = s := by simpa [Sig.union, hRg] using hg
     subst hp
     obtain ⟨-, -, hl, -⟩ := hR g p hRg
-    exact ⟨hl, fun tps tenv vs hv => key _ g p vs rfl hRg tps tenv hv⟩
+    exact ⟨hl, fun tps tenv vs hv hp => key _ g p vs rfl hRg tps tenv hv hp⟩
   | none => exact hS g s (by simpa [Sig.union, hRg] using hg)
 
 /-- A recursive function is total and typed: `f (x : Boolean) = if x then f(false) else 0`, by
@@ -118,7 +119,7 @@ the measure that is 1 on `true` and 0 on `false`. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.IfExpr (.Variable x)
       (.FunctionInvocation f [] [.BooleanLiteral false]) (.IntegerLiteral 0))) :
-    SigSound O P ((Sig.empty.extend f ⟨[], [x], [.BooleanType], .IntegerType⟩).union
+    SigSound O P ((Sig.empty.extend f (.plain [] [x] [.BooleanType] .IntegerType)).union
       Sig.empty) := by
   let m : Id → List Value → Nat := fun _ vs => match vs with
     | [.BoolV true] => 1
@@ -129,10 +130,10 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg
     subst hg
     refine ⟨_, hdef, rfl, by simp [(Ground.prim .bool).notFree x],
-      .ite (.var .head) (.callPrim (s := ⟨[], [x], [.BooleanType], .IntegerType⟩)
+      .ite (.var .head) (.callPrim (s := (.plain [] [x] [.BooleanType] .IntegerType))
         (by simp [Sig.union, Sig.extend]) (by simp; exact .bool) .int
-        rfl (Typed.single .bool) ?_) .int⟩
-    rintro env - ⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, hx⟩ ws hws -
+        rfl (Typed.single .bool) (fun _ => trivial) ?_) .int⟩
+    rintro env - ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, -⟩, hx⟩ ws hws -
     obtain ⟨v, vs', bs', rfl, rfl, hbs'⟩ := bind_all_cons_inv hbs
     cases vs' <;> simp [bind_all] at hbs'
     subst hbs'
@@ -186,8 +187,9 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
         (.FunctionInvocation "last" [] [.ADTSelector (.Variable "l") "t"])
         (.ADTSelector (.Variable "l") "h"))
       (.IntegerLiteral 0))) :
-    SigSound O P ((Sig.empty.extend "last" ⟨[], ["l"], [.ADTType "List" []], .IntegerType⟩).union
-      Sig.empty) := by
+    SigSound O P
+      ((Sig.empty.extend "last" (.plain [] ["l"] [.ADTType "List" []] .IntegerType)).union
+        Sig.empty) := by
   let m : Id → List Value → Nat := fun _ vs => match vs with
     | [v] => sizeOf v
     | _ => 0
@@ -199,15 +201,16 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     subst hg
     refine ⟨_, hdef, rfl, by simp [notFree_adt],
       .ite (.isCtor (.var .head))
-        (.ite (.isCtor (.fieldClosed (.var .head) hs hcons (by simp [field_type]) hcl fun _ _ h => h.2))
-          (.callClosed (s := ⟨[], ["l"], [.ADTType "List" []], .IntegerType⟩)
+        (.ite (.isCtor (.fieldClosed (.var .head) hs hcons (by simp [field_type]) hcl
+            fun _ _ h => h.2))
+          (.callClosed (s := (.plain [] ["l"] [.ADTType "List" []] .IntegerType))
             (by simp [Sig.union, Sig.extend]) (by simpa using hcl) Prim.int.closed rfl
             (Typed.single (.fieldClosed (.var .head) hs hcons (by simp [field_type]) hcl
-              fun _ _ h => h.1.2)) ?_)
+              fun _ _ h => h.1.2)) (fun _ => trivial) ?_)
           (.fieldClosed (.var .head) hs hcons (by simp [field_type]) Prim.int.closed
             fun _ _ h => h.1.2))
         .int⟩
-    rintro env - ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, -⟩, -⟩ ws hws
+    rintro env - ⟨⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, -⟩, -⟩, -⟩ ws hws
     obtain ⟨lv, vs', bs', rfl, rfl, hbs'⟩ := bind_all_cons_inv hbs
     cases vs' <;> simp [bind_all] at hbs'
     subst hbs'

@@ -24,13 +24,21 @@ postconditions.
 namespace Stainless.Typing
 open Stainless.Semantics Stainless.Equivalent
 
-/-- The signature of a function: its type parameters, its parameters and their types, and the
-type of its result, which may refer to the parameters (a postcondition). -/
+/-- The signature of a function: its type parameters, its parameters and their types, the type
+of its result, which may refer to the parameters (a postcondition), and its precondition, of the
+environment of its body. The precondition holds where the parameters have their dependent types
+(of which `types` are the bases) and the function's `require`s hold. -/
 structure Signature where
   tparams : List Id
   params : List Id
   types : List Ty
   result : Ty
+  pre : Env → Prop := fun _ => True
+
+/-- The signature of a function without precondition. -/
+@[simp] abbrev Signature.plain (tparams params : List Id) (types : List Ty) (result : Ty) :
+    Signature :=
+  ⟨tparams, params, types, result, fun _ => True⟩
 
 /-- A table of signatures of the functions of the program that it types. -/
 abbrev Sig := Id → Option Signature
@@ -69,6 +77,7 @@ parameters to the type arguments of the call and the parameters to the arguments
 def SigSound (O : Oracle) (P : Program) (S : Sig) : Prop :=
   ∀ f s, S f = some s → s.params.length = s.types.length ∧ ∀ tps tenv vs,
     ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
+    (∀ bs, bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps tenv) bs)) →
       ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result
 
@@ -82,13 +91,15 @@ def SigSoundIn (O : Oracle) (P : Program) (S : Sig) (I : Env → Prop)
     (C : Env → Id → List Value → Prop) : Prop :=
   ∀ f s, S f = some s → ∀ env tps vs, I env → C env f vs →
     ArgsHaveTypes O P (.Env (bind_types s.tparams tps (env_types env)) []) vs s.types →
+    (∀ bs, bind_all s.params vs = .Ok bs →
+      s.pre (.Env (bind_types s.tparams tps (env_types env)) bs)) →
       ∃ bs r, bind_all s.params vs = .Ok bs ∧
         (∃ fuel, call O P fuel f tps (env_types env) vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result
 
 theorem SigSound.in {O : Oracle} {P : Program} {S : Sig} (h : SigSound O P S)
     {I : Env → Prop} {C : Env → Id → List Value → Prop} : SigSoundIn O P S I C :=
-  fun f s hf env tps vs _ _ hv => (h f s hf).2 tps (env_types env) vs hv
+  fun f s hf env tps vs _ _ hv hp => (h f s hf).2 tps (env_types env) vs hv hp
 
 /-- `I` holds of an environment's extensions. -/
 def Prepends (I : Env → Prop) : Prop := ∀ env x v, I env → I (env_bind env x v)
@@ -139,7 +150,8 @@ theorem hasType_binds (hO : O.Sound) (hV : RespectsValues O) {tys : List TypeBin
       (HasType O P (.Env tys bs) r A ↔ HasType O P (.Env tys []) r A)
   | [], _, _, _ => Iff.rfl
   | .Binding y w :: bs, r, A, h => by
-    have ih := hasType_binds hO hV (tys := tys) (bs := bs) (r := r) (A := A) fun y' w' hm => h y' w' (List.mem_cons_of_mem _ hm)
+    have ih := hasType_binds hO hV (tys := tys) (bs := bs) (r := r) (A := A)
+      fun y' w' hm => h y' w' (List.mem_cons_of_mem _ hm)
     have hy := h y w List.mem_cons_self
     exact ⟨fun ht => ih.mp (hasType_of_bind hO hV (env := .Env tys bs) hy ht),
       fun ht => hasType_bind hO hV (env := .Env tys bs) hy (ih.mpr ht)⟩
@@ -198,12 +210,15 @@ theorem semTyped_call (hO : O.Sound) {S : Sig} {I Φ : Env → Prop}
       bind_all s.params vs = .Ok bs →
       HasType O P (.Env (bind_types s.tparams tps (env_types env)) bs) r s.result →
       HasType O P env r B')
+    (hP : ∀ env, Sat O P Γ env → Φ env → ∀ vs bs, EvalsList O P env args vs →
+      bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps (env_types env)) bs))
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
     SemTypedIn O P Φ Γ (.FunctionInvocation f tps args) B' := by
   intro env hs hφ
   obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ha a A h env hs hφ
   obtain ⟨bs, r, hbs, hk, hr⟩ :=
     hS f s hf env tps vs (hI env hφ) (hc env hs hφ vs hvs) (hA env hs hφ vs hts)
+      (hP env hs hφ vs · hvs)
   exact ⟨r, evals_call hO hvs hk, hB env hs hφ vs bs r hvs hbs hr⟩
 
 /-- The body of a function, reducing in the environment that binds the parameters to values,

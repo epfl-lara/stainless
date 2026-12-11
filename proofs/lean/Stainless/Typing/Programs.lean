@@ -64,9 +64,11 @@ theorem Typed.callPrim {S : Sig} {C : Env → Id → List Value → Prop} {Φ : 
     (hf : S f = some s) (hAs : ∀ A ∈ s.types, Prim A) (hB : Prim s.result)
     (hl : args.length = s.types.length)
     (ha : ∀ a A, (a, A) ∈ args.zip s.types → Typed O P S C Φ Γ a A)
+    (hpre : ∀ env, s.pre env)
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
     Typed O P S C Φ Γ (.FunctionInvocation f tps args) s.result :=
-  .call hf hl ha (fun _ _ _ _ hv => hv.prim hAs) (fun _ _ _ _ _ _ _ _ hr => hB.hasType_env hr) hc
+  .call hf hl ha (fun _ _ _ _ hv => hv.prim hAs) (fun _ _ _ _ _ _ _ _ hr => hB.hasType_env hr)
+    (fun _ _ _ _ _ _ _ => hpre _) hc
 
 theorem ArgsHaveTypes.closed {env env' : Env} : ∀ {vs : List Value} {As : List Ty},
     (∀ A ∈ As, Closed O P A) → ArgsHaveTypes O P env vs As → ArgsHaveTypes O P env' vs As
@@ -82,9 +84,11 @@ theorem Typed.callClosed {S : Sig} {C : Env → Id → List Value → Prop} {Φ 
     (hf : S f = some s) (hAs : ∀ A ∈ s.types, Closed O P A) (hB : Closed O P s.result)
     (hl : args.length = s.types.length)
     (ha : ∀ a A, (a, A) ∈ args.zip s.types → Typed O P S C Φ Γ a A)
+    (hpre : ∀ env, s.pre env)
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
     Typed O P S C Φ Γ (.FunctionInvocation f tps args) s.result :=
-  .call hf hl ha (fun _ _ _ _ hv => hv.closed hAs) (fun _ _ _ _ _ _ _ _ hr => hB _ _ _ hr) hc
+  .call hf hl ha (fun _ _ _ _ hv => hv.closed hAs) (fun _ _ _ _ _ _ _ _ hr => hB _ _ _ hr)
+    (fun _ _ _ _ _ _ _ => hpre _) hc
 
 /-- A call to a polymorphic function has the signature's types with the type arguments for the
 type parameters: the arguments' types `As'` are the parameter types, and the result type is
@@ -96,9 +100,11 @@ theorem Typed.callInst (hO : O.Sound) (hV : RespectsValues O) (hR : Instance.Res
     (hx : ∀ x ∈ s.params, NotFree x s.result)
     (hB : ∀ tenv, Instance.TR .none (bind_types s.tparams tps tenv) s.result tenv B')
     (hl : args.length = As'.length) (ha : ∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A)
+    (hpre : ∀ env, s.pre env)
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
     Typed O P S C Φ Γ (.FunctionInvocation f tps args) B' := by
-  refine .call hf hl ha (fun env _ _ vs hv => ?_) (fun env _ _ vs bs r _ hbs hr => ?_) hc
+  refine .call hf hl ha (fun env _ _ vs hv => ?_) (fun env _ _ vs bs r _ hbs hr => ?_)
+    (fun _ _ _ _ _ _ _ => hpre _) hc
   · obtain ⟨tys, vars⟩ := env
     exact hAs.hasTypes hO hR hP hv
   · obtain ⟨tys, vars⟩ := env
@@ -170,11 +176,12 @@ theorem Typed.callRename (hO : O.Sound) (hV : RespectsValues O) {S : Sig}
       ArgsHaveTypes O P (.Env [] []) vs s.types)
     (hl : zs.length = As'.length)
     (ha : ∀ a A, (a, A) ∈ (zs.map .Variable).zip As' → Typed O P S C Φ Γ a A)
+    (hpre : ∀ env, s.pre env)
     (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env (zs.map .Variable) vs →
       C env f vs) :
     Typed O P S C Φ Γ (.FunctionInvocation f tps (zs.map .Variable)) B' := by
   refine .call hf (by simpa using hl) ha (fun env hs hφ vs hv => ?_)
-    (fun env hs hφ vs bs r hvs hbs hr' => ?_) hc
+    (fun env hs hφ vs bs r hvs hbs hr' => ?_) (fun _ _ _ _ _ _ _ => hpre _) hc
   · rw [htp, htys env hs hφ]
     simpa [bind_types] using hA env hs hφ vs hv
   · obtain ⟨tys, vars⟩ := env
@@ -208,17 +215,19 @@ theorem sigSound_extend (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S
     (hS : SigSound O P S) {f : Id} {s : Signature} {body : Expr}
     (hdef : Defines P f s.tparams s.params body) (hl : s.params.length = s.types.length)
     (hxA : ∀ x ∈ s.params, ∀ A ∈ s.types, NotFree x A) {C : Env → Id → List Value → Prop}
-    (hb : Typed O P S C (Root s.tparams s.params) (s.params.zip s.types) body s.result) :
+    (hb : Typed O P S C (fun env => Root s.tparams s.params env ∧ s.pre env)
+      (s.params.zip s.types) body s.result) :
     SigSound O P (S.extend f s) := by
   intro g s' hg
   by_cases hgf : g = f
   · subst hgf
     simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg
     subst hg
-    refine ⟨hl, fun tps tenv vs hv => ?_⟩
+    refine ⟨hl, fun tps tenv vs hv hp => ?_⟩
     obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans hv.length_eq.symm)
     exact call_of_reduces hO hdef hbs tps tenv
-      (hb.sound hO hV hT hS _ (sat_of_bind_all hO hV hbs hxA hv) ⟨tps, tenv, vs, bs, hbs, rfl⟩)
+      (hb.sound hO hV hT hS _ (sat_of_bind_all hO hV hbs hxA hv)
+        ⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, hp bs hbs⟩)
   · simp only [Sig.extend, hgf, ↓reduceIte] at hg
     exact hS g s' hg
 
@@ -226,27 +235,28 @@ theorem sigSound_extend (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S
 is typed. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     (hdef : Defines P f [] [x] (.Variable x)) :
-    SigSound O P (Sig.empty.extend f ⟨[], [x], [.IntegerType], .IntegerType⟩) ∧
-      Typed O P (Sig.empty.extend f ⟨[], [x], [.IntegerType], .IntegerType⟩) (fun _ _ _ => True)
+    SigSound O P (Sig.empty.extend f (.plain [] [x] [.IntegerType] .IntegerType)) ∧
+      Typed O P (Sig.empty.extend f (.plain [] [x] [.IntegerType] .IntegerType)) (fun _ _ _ => True)
         (fun _ => True) [] (.FunctionInvocation f [] [.IntegerLiteral 3]) .IntegerType :=
   ⟨sigSound_extend hO hV hT sigSound_empty hdef rfl (by simp [(Ground.prim .int).notFree x])
       (C := fun _ _ _ => True) (.var .head),
-    .callPrim (s := ⟨[], [x], [.IntegerType], .IntegerType⟩) (by simp [Sig.extend])
-      (by simp; exact .int) .int rfl (Typed.single .int) fun _ _ _ _ _ => trivial⟩
+    .callPrim (s := (.plain [] [x] [.IntegerType] .IntegerType)) (by simp [Sig.extend])
+      (by simp; exact .int) .int rfl (Typed.single .int) (fun _ => trivial)
+      fun _ _ _ _ _ => trivial⟩
 
 /-- A function of two parameters, `snd(x: Int, y: Boolean): Boolean = y`, is total, and a call to
 it is typed. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x y : Id} (hyx : y ≠ x)
     (hdef : Defines P f [] [x, y] (.Variable y)) :
-    SigSound O P (Sig.empty.extend f ⟨[], [x, y], [.IntegerType, .BooleanType], .BooleanType⟩) ∧
-      Typed O P (Sig.empty.extend f ⟨[], [x, y], [.IntegerType, .BooleanType], .BooleanType⟩)
+    SigSound O P (Sig.empty.extend f (.plain [] [x, y] [.IntegerType, .BooleanType] .BooleanType)) ∧
+      Typed O P (Sig.empty.extend f (.plain [] [x, y] [.IntegerType, .BooleanType] .BooleanType))
         (fun _ _ _ => True) (fun _ => True) []
         (.FunctionInvocation f [] [.IntegerLiteral 1, .BooleanLiteral true]) .BooleanType := by
   refine ⟨sigSound_extend hO hV hT sigSound_empty hdef rfl ?_ (C := fun _ _ _ => True)
       (.var (.tail hyx ((Ground.prim .bool).notFree x) .head)), ?_⟩
   · simp [(Ground.prim .int).notFree, (Ground.prim .bool).notFree]
-  · refine .callPrim (s := ⟨[], [x, y], [.IntegerType, .BooleanType], .BooleanType⟩)
-      (by simp [Sig.extend]) ?_ .bool rfl ?_ fun _ _ _ _ _ => trivial
+  · refine .callPrim (s := (.plain [] [x, y] [.IntegerType, .BooleanType] .BooleanType))
+      (by simp [Sig.extend]) ?_ .bool rfl ?_ (fun _ => trivial) fun _ _ _ _ _ => trivial
     · simp only [List.mem_cons, List.not_mem_nil, or_false]
       rintro A (rfl | rfl)
       · exact .int
@@ -265,15 +275,16 @@ type argument `Int`, is typed at `Int`. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hR : Instance.RespectsInstances O) (hP : Instance.NoModel P) {f x T : Id}
     (hdef : Defines P f [T] [x] (.Variable x)) :
-    SigSound O P (Sig.empty.extend f ⟨[T], [x], [.TypeParameter T], .TypeParameter T⟩) ∧
-      Typed O P (Sig.empty.extend f ⟨[T], [x], [.TypeParameter T], .TypeParameter T⟩)
+    SigSound O P (Sig.empty.extend f (.plain [T] [x] [.TypeParameter T] (.TypeParameter T))) ∧
+      Typed O P (Sig.empty.extend f (.plain [T] [x] [.TypeParameter T] (.TypeParameter T)))
         (fun _ _ _ => True) (fun _ => True) []
         (.FunctionInvocation f [.IntegerType] [.IntegerLiteral 3]) .IntegerType := by
   refine ⟨sigSound_extend hO hV hT sigSound_empty hdef rfl
       (by simp [notFree_typeParameter]) (C := fun _ _ _ => True) (.var .head),
-    .callInst hO hV hR hP (s := ⟨[T], [x], [.TypeParameter T], .TypeParameter T⟩)
+    .callInst hO hV hR hP (s := (.plain [T] [x] [.TypeParameter T] (.TypeParameter T)))
       (by simp [Sig.extend]) (.cons (fun tenv => ?_) .nil) (by simp [notFree_typeParameter])
-      (fun tenv => ?_) rfl (Typed.single .int) fun _ _ _ _ _ => trivial⟩
+      (fun tenv => ?_) rfl (Typed.single .int) (fun _ => trivial)
+      fun _ _ _ _ _ => trivial⟩
   · exact tr_to_arg (by simp [bind_types, lookup_type]) (by simp [erase]) _
   · exact tr_of_arg (by simp [bind_types, lookup_type]) (by simp [erase]) _
 
@@ -308,21 +319,21 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hdf : Defines P "f" [] ["x"] .UnitLiteral)
     (hdg : Defines P "g" [] ["z"] (.FunctionInvocation "f" [] [.Variable "z"])) :
     SigSound O P ((Sig.empty.extend "f"
-        ⟨[], ["x"], [TrueType], .RefinementType "r" .UnitType (.Variable "x")⟩).extend "g"
-        ⟨[], ["z"], [TrueType], .RefinementType "r" .UnitType (.Variable "z")⟩) := by
+        (.plain [] ["x"] [TrueType] (.RefinementType "r" .UnitType (.Variable "x")))).extend "g"
+        (.plain [] ["z"] [TrueType] (.RefinementType "r" .UnitType (.Variable "z")))) := by
   have hf := sigSound_extend hO hV hT sigSound_empty
-    (s := ⟨[], ["x"], [TrueType], .RefinementType "r" .UnitType (.Variable "x")⟩) hdf rfl
+    (s := (.plain [] ["x"] [TrueType] (.RefinementType "r" .UnitType (.Variable "x")))) hdf rfl
     (by simp [notFree_trueType]) (C := fun _ _ _ => True)
     (.sub .unit fun env hs _ v hv => ?_)
   · refine sigSound_extend hO hV hT hf
-      (s := ⟨[], ["z"], [TrueType], .RefinementType "r" .UnitType (.Variable "z")⟩) hdg rfl
+      (s := (.plain [] ["z"] [TrueType] (.RefinementType "r" .UnitType (.Variable "z")))) hdg rfl
       (by simp [notFree_trueType]) (C := fun _ _ _ => True) ?_
     refine Typed.callRename hO hV (zs := ["z"]) (As' := [TrueType])
-      (s := ⟨[], ["x"], [TrueType], .RefinementType "r" .UnitType (.Variable "x")⟩)
+      (s := (.plain [] ["x"] [TrueType] (.RefinementType "r" .UnitType (.Variable "x"))))
       (by simp [Sig.extend]) rfl
       (by simp) ⟨[.IdPair "x" "z"], by simp [pair_type, pair_expr, pair_var, join_pairs], ?_⟩
-      (fun env _ h => h.types) (fun env _ _ vs hv => ?_) rfl (Typed.single (.var .head))
-      fun _ _ _ _ _ => trivial
+      (fun env _ h => h.1.types) (fun env _ _ vs hv => ?_) rfl (Typed.single (.var .head))
+      (fun _ => trivial) fun _ _ _ _ _ => trivial
     · simp only [List.mem_cons, List.not_mem_nil, or_false, IdPair.IdPair.injEq]
       rintro a b ⟨rfl, rfl⟩
       exact ⟨0, rfl, rfl⟩
@@ -374,7 +385,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
       (.ADTSelector (.Variable "o") "v") (.IntegerLiteral 0))) :
     Typed O P Sig.empty (fun _ _ _ => True) (fun _ => True) []
         (.ADT "Some" [] [.IntegerLiteral 3]) (.ADTType "Opt" []) ∧
-      SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
+      SigSound O P (Sig.empty.extend "get" (.plain [] ["o"] [.ADTType "Opt" []] .IntegerType)) := by
   refine ⟨.adtClosed hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
     (by simp [notFree_adt]) (C := fun _ _ _ => True)
     (.ite (.isCtor (.var .head))
@@ -395,12 +406,13 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hdef : Defines P "get" [] ["o"] (.MatchExpr (.Variable "o")
       ([("Some", ["x"], [.IntegerType], .Variable "x"),
         ("None", [], [], .IntegerLiteral 0)].map ctorCase))) :
-    SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
+    SigSound O P (Sig.empty.extend "get" (.plain [] ["o"] [.ADTType "Opt" []] .IntegerType)) := by
   refine sigSound_extend hO hV hT sigSound_empty hdef rfl (by simp [notFree_adt])
     (C := fun _ _ _ => True) (.match_ (.var .head) hs ?_ ?_ ?_)
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
     rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
-    · refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl, fun fs hc _ _ _ vs hv => ?_⟩
+    · refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl,
+        fun fs hc _ _ _ vs hv => ?_⟩
       obtain ⟨-, rfl⟩ := ctor_unique hc hsome
       exact argsHaveTypes_of_params (fun A hA => by
         simp only [param_types, List.mem_singleton] at hA; subst hA; exact Prim.int.closed) hv
@@ -476,7 +488,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hdef : Defines P "unbox" [] ["b"] (.MatchExpr (.Variable "b")
       ([("Box", ["x"], [.IntegerType], .Variable "x")].map ctorCase))) :
     SigSound O P (Sig.empty.extend "unbox"
-      ⟨[], ["b"], [.ADTType "Box" [.IntegerType]], .IntegerType⟩) := by
+      (.plain [] ["b"] [.ADTType "Box" [.IntegerType]] .IntegerType)) := by
   have lookup_T (env : Env) : lookup_type (env_types (.Env (bind_types ["T"] [.IntegerType]
       (env_types env)) [])) "T" = some (.TypeBinding "T" .IntegerType (env_types env)) := by
     simp [bind_types, env_types, lookup_type]
@@ -501,7 +513,8 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     | cons v vs =>
       obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp hv
       cases vs with
-      | nil => exact .cons (Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp h1)) .nil
+      | nil =>
+        exact .cons (Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp h1)) .nil
       | cons _ _ =>
         have := h2.rhs (Oracle.consistent_fill fun _ => false)
         simp [Oracle.rhsWith] at this
