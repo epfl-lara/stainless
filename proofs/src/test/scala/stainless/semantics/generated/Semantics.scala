@@ -3518,6 +3518,29 @@ object Semantics {
         case Cons(t, rest) => Cons(t, append_types(rest, us))
       })
 
+    def shape_program(v_P: Program): Program =
+      ((v_P) match {
+        case Program(fs, cs, ss, is, eq, ft) => Program(fs, shape_ctors(cs), shape_sorts(ss), is, eq, ft)
+      })
+
+    def shape_ctors(cs: List[Constructor]): List[Constructor] =
+      ((cs) match {
+        case Nil() => Nil()
+        case Cons(Constructor(c, s, fields), rest) => Cons(Constructor(c, s, shape_params(fields)), shape_ctors(rest))
+      })
+
+    def shape_params(ps: List[Param]): List[Param] =
+      ((ps) match {
+        case Nil() => Nil()
+        case Cons(Param(x, t), rest) => Cons(Param(x, erase(t)), shape_params(rest))
+      })
+
+    def shape_sorts(ss: List[Sort]): List[Sort] =
+      ((ss) match {
+        case Nil() => Nil()
+        case Cons(Sort(s, tparams, _, eq), rest) => Cons(Sort(s, tparams, None(), eq), shape_sorts(rest))
+      })
+
     def lookup_interpretation(is: List[Interpretation], f: Id, tps: List[Type]): Result[Interpretation] =
       ((is) match {
         case Nil() => Stuck()

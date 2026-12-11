@@ -105,6 +105,8 @@ def Total : Program → Prop
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O P fuel f vs = .Ok r →
+    (MayHaveTypes O (shape_program P) env vs (erase_params ps) →
+      HasType O (shape_program P) env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
     (ParamsMayHaveTypes O P env vs ps →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
@@ -302,11 +304,14 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     have := this vs fuel r bs
     simp only [hbs, hr, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
-    refine ⟨fun hm => ?_, fun hm => ?_⟩
+    refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
-    · rcases this.2 with h1 | h1
+    · rcases this.2.1 with h1 | h1
+      · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
+      · exact upper_has_type.mp h1
+    · rcases this.2.2 with h1 | h1
       · exact absurd (upper_params.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
   · intro h
@@ -315,8 +320,11 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
     intro vs fuel r bs
     by_cases h1 : bind_all (param_ids ps) vs = .Ok bs <;>
       by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h1, h2]
-    obtain ⟨ha, hb⟩ := h vs fuel r bs h1 h2
-    constructor
+    obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2
+    refine ⟨?_, ?_, ?_⟩
+    · by_cases hd : O.Det (.have_types (shape_program P) env vs (erase_params ps)) false
+      · exact Or.inl (hqa _ _ hd)
+      · exact Or.inr (hqa _ _ (hs hd))
     · by_cases hd : O.Det (.have_types P env vs (erase_params ps)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (ha hd))
@@ -533,6 +541,10 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
+    (hshape : ∀ vs bs r, MayHaveTypes O (shape_program P) env vs (erase_params ps) →
+      bind_all (param_ids ps) vs = .Ok bs →
+      Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
+      HasType O (shape_program P) env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     HasType O P env (.ClosureV params body env) (.PiType ps to) := by
@@ -540,7 +552,7 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
     fun _ => piTerminates_closure hO hids fun vs bs hvs hbs =>
       (hb vs bs hvs hbs).imp fun _ h => h.1⟩
   have hev := evals_of_apply (hids ▸ hbs) hr
-  refine ⟨fun h => herased vs bs r h hbs hev, fun h => ?_⟩
+  refine ⟨fun h => hshape vs bs r h hbs hev, fun h => herased vs bs r h hbs hev, fun h => ?_⟩
   obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
   exact Evals.unique hO hr' hev ▸ ht
 
@@ -552,10 +564,14 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
+    (hshape : ∀ vs bs r, MayHaveTypes O (shape_program P) env vs (erase_params ps) →
+      bind_all (param_ids ps) vs = .Ok bs →
+      Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
+      HasType O (shape_program P) env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hb⟩
+  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
@@ -584,7 +600,7 @@ theorem reduces_app (hO : O.Sound) (hT : Total P) {env : Env} {callee : Expr} {a
   obtain ⟨k, r, hk⟩ := hterm hT vs hvs.may
   obtain ⟨n, hn⟩ := hf
   obtain ⟨m, hm⟩ := hargs
-  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk).2 hvs.may⟩
+  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk).2.2 hvs.may⟩
   rw [eval, eval_mono hO (by omega) hn]
   dsimp only
   rw [eval_list_mono hO (by omega) hm]
