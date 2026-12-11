@@ -5361,20 +5361,20 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         false)
     | (Ty.SetType u) =>
       (match v with
-      | (Value.SetV _ xs) =>
-        ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+      | (Value.SetV base xs) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
-      | (Value.BagV _ xs) =>
-        ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+      | (Value.BagV base xs) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
-      | (Value.MapV _ _ xs d) =>
-        ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
+      | (Value.MapV kt vt xs d) =>
+        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
@@ -6141,20 +6141,20 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         false)
     | (Ty.SetType u) =>
       (match v with
-      | (Value.SetV _ xs) =>
-        ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+      | (Value.SetV base xs) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
-      | (Value.BagV _ xs) =>
-        ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+      | (Value.BagV base xs) =>
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
-      | (Value.MapV _ _ xs d) =>
-        ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
+      | (Value.MapV kt vt xs d) =>
+        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>

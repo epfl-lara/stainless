@@ -58,19 +58,19 @@ theorem steps_has_shape (hO : O.Sound) (hR : RespectsInstances O) {P : Program} 
   case setType_ h1 =>
     apply eqv_elim _ _ hv
     case set =>
-      intro _ _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys hxs _; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1⟩) (imp_distinct hR hxs)
     all_goals other_shapes
   case bagType_ h1 =>
     apply eqv_elim _ _ hv
     case bag =>
-      intro _ _ xs ys hxs; simp only [Oracle.rhsWith]
+      intro _ _ xs ys hxs _; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1⟩) (imp_distinct hR (bag_elems_ev hxs))
     all_goals other_shapes
   case mapType_ h1 h2 =>
     apply eqv_elim _ _ hv
     case map =>
-      intro _ _ _ _ xs ys x y hxs hxy; simp only [Oracle.rhsWith]
+      intro _ _ _ _ xs ys x y hxs hxy _ _; simp only [Oracle.rhsWith]
       exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxy, S, h2⟩)
         (Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, h2⟩) (imp_distinct hR (map_keys_ev hxs)))
     all_goals other_shapes
