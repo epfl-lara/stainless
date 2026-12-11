@@ -53,7 +53,8 @@ theorem mem_map_keys {k : Value} : ∀ {xs : List MapEntry},
 
 theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
     HasType O P env v (.MapType t u) ↔
-      ∃ kt vt xs d, v = .MapV kt vt xs d ∧ HasType O P env d u ∧
+      ∃ kt vt xs d, v = .MapV kt vt xs d ∧ erase kt = erase (O.resolve (env_types env) t) ∧
+        erase vt = erase (O.resolve (env_types env) u) ∧ HasType O P env d u ∧
         (∀ k w, MapEntry.MapEntry k w ∈ xs → HasType O P env k t ∧ HasType O P env w u) ∧
         ∃ n, distinct_values O P n (map_keys xs) = .Ok true := by
   constructor
@@ -63,12 +64,12 @@ theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
     cases v <;> try (simp at this; done)
     rename_i kt vt xs d
     simp only [Bool.and_eq_true, Oracle.fill_true, decide_eq_true_eq] at this
-    exact ⟨kt, vt, xs, d, rfl, this.1, mapHasType_iff.mp this.2.1, this.2.2⟩
-  · rintro ⟨kt, vt, xs, d, rfl, hd, hxs, hn⟩
+    exact ⟨kt, vt, xs, d, rfl, this.1.1, this.1.2, this.2.1, mapHasType_iff.mp this.2.2.1, this.2.2.2⟩
+  · rintro ⟨kt, vt, xs, d, rfl, hk, hv, hd, hxs, hn⟩
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ hd, hqa _ _ (mapHasType_iff.mpr hxs)]
-    simpa using hn
+    simpa [hk, hv] using hn
 
 /-- The entries of a map: keys of `t` and values of `u`, and distinct keys. -/
 def MapGood (O : Oracle) (P : Program) (env : Env) (t u : Ty) (xs : List MapEntry) : Prop :=
@@ -265,7 +266,7 @@ theorem Typed.mapApply (hO : O.Sound) {mp k : Expr} {t u : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapApply mp k) u :=
   .binFuel hO strict_mapApply hm hk fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨kt, vt, xs, d, rfl, hd, hxs, -⟩ := hasType_map.mp hv
+    obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := hasType_map.mp hv
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := w :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hw
@@ -286,7 +287,7 @@ theorem Typed.mapUpdated (hO : O.Sound) {mp k e : Expr} {t u : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapUpdated mp k e) (.MapType t u) :=
   .ternFuel hO strict_mapUpdated hm hk he fun env hs' hφ mv kv v _ _ _ hmv hkt hvu => by
-    obtain ⟨kt, vt, xs, d, rfl, hd, hxs, n1, hdist⟩ := hasType_map.mp hmv
+    obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, n1, hdist⟩ := hasType_map.mp hmv
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := kv :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hkt
@@ -300,7 +301,7 @@ theorem Typed.mapUpdated (hO : O.Sound) {mp k e : Expr} {t u : Ty}
       (fun x hx => hEm x (List.mem_cons_of_mem _ hx) kv List.mem_cons_self) ⟨hxs, hnd⟩ hkt hvu
     dsimp only
     rw [hys]
-    refine ⟨_, rfl, hasType_map.mpr ⟨kt, vt, ys, d, rfl, hd, hyg.1,
+    refine ⟨_, rfl, hasType_map.mpr ⟨kt, vt, ys, d, rfl, hk, hvt, hd, hyg.1,
       distinct_of_nodup hO (hEm.sub fun x hx => ?_) hyg.2⟩⟩
     rcases hyk x hx with rfl | h
     · exact List.mem_cons_self
@@ -314,9 +315,9 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapMerge s m1 m2) (.MapType t u) :=
   .ternFuel hO strict_mapMerge hs h1 h2 fun env hs' hφ sv v1 v2 _ _ _ hsv hv1 hv2 => by
-    obtain ⟨b, ks, rfl, hks, -⟩ := hasType_set.mp hsv
-    obtain ⟨_, _, xs, d1, rfl, hd1, hxs, -⟩ := hasType_map.mp hv1
-    obtain ⟨kt, vt, ys, d2, rfl, hd2, hys, n2, hdist⟩ := hasType_map.mp hv2
+    obtain ⟨b, ks, rfl, -, hks, -⟩ := hasType_set.mp hsv
+    obtain ⟨_, _, xs, d1, rfl, -, -, hd1, hxs, -⟩ := hasType_map.mp hv1
+    obtain ⟨kt, vt, ys, d2, rfl, hk, hvt, hd2, hys, n2, hdist⟩ := hasType_map.mp hv2
     have hkey : ∀ {zs : List MapEntry},
         (∀ k w, MapEntry.MapEntry k w ∈ zs → HasType O P env k t ∧ HasType O P env w u) →
         ∀ x ∈ map_keys zs, HasType O P env x t := fun hz x hx => by
@@ -345,7 +346,7 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
     rw [hrest]
     dsimp only
     rw [hzs]
-    exact ⟨_, rfl, hasType_map.mpr ⟨kt, vt, zs, d2, rfl, hd2, hzg.1,
+    exact ⟨_, rfl, hasType_map.mpr ⟨kt, vt, zs, d2, rfl, hk, hvt, hd2, hzg.1,
       distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
 
 end

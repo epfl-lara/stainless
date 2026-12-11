@@ -61,6 +61,13 @@ def HaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
 def MayHaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
   ¬ O.Det (.have_types P env vs ts) false
 
+/-- The value `v` has the shape of `T`: its type without any refinements or invariants. -/
+def HasShape (env : Env) (v : Value) (T : Ty) : Prop := O.Det (.has_shape P env v T) true
+
+/-- The values `vs` aren't determined not to have the shapes of `ts`. -/
+def MayHaveShapes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
+  ¬ O.Det (.have_shapes P env vs ts) false
+
 /-- `e` evaluates to `v` with some fuel. -/
 def Evals (env : Env) (e : Expr) (v : Value) : Prop := ∃ fuel, eval O P fuel env e = .Ok v
 
@@ -105,8 +112,7 @@ def Total : Program → Prop
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O P fuel f vs = .Ok r →
-    (MayHaveTypes O (shape_program P) env vs (erase_params ps) →
-      HasType O (shape_program P) env r (erase to)) ∧
+    (MayHaveShapes O P env vs (erase_params ps) → HasShape O P env r (erase to)) ∧
     (MayHaveTypes O P env vs (erase_params ps) → HasType O P env r (erase to)) ∧
     (ParamsMayHaveTypes O P env vs ps →
       HasType O P (.Env (env_types env) (append_env bs (env_vars env))) r to)
@@ -160,6 +166,7 @@ theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool} :
 values and `false` on the other undetermined questions. -/
 def listTyping : Question → Bool
   | .have_types .. => true
+  | .have_shapes .. => true
   | .params_have_types .. => true
   | _ => false
 
@@ -172,6 +179,14 @@ theorem upper_have_types {env : Env} {vs : List Value} {ts : List Ty} :
 theorem upper_params {env : Env} {vs : List Value} {ps : List Param} :
     upper O (.params_have_types P env vs ps) = true ↔ ParamsMayHaveTypes O P env vs ps :=
   Oracle.fill_true_of rfl
+
+theorem upper_have_shapes {env : Env} {vs : List Value} {ts : List Ty} :
+    upper O (.have_shapes P env vs ts) = true ↔ MayHaveShapes O P env vs ts :=
+  Oracle.fill_true_of rfl
+
+theorem upper_has_shape {env : Env} {v : Value} {T : Ty} :
+    upper O (.has_shape P env v T) = true ↔ HasShape O P env v T :=
+  Oracle.fill_true rfl
 
 theorem upper_ne {r : Question} (h : O.fill listTyping r = false) : ¬ upper O r = true := by
   rw [upper, h]; simp
@@ -306,8 +321,8 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
     refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
-      · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
-      · exact upper_has_type.mp h1
+      · exact absurd (upper_have_shapes.mpr hm) (upper_ne h1)
+      · exact upper_has_shape.mp h1
     · rcases this.2.1 with h1 | h1
       · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
       · exact upper_has_type.mp h1
@@ -322,7 +337,7 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
       by_cases h2 : apply O P fuel f vs = .Ok r <;> simp [h1, h2]
     obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2
     refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.Det (.have_types (shape_program P) env vs (erase_params ps)) false
+    · by_cases hd : O.Det (.have_shapes P env vs (erase_params ps)) false
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hs hd))
     · by_cases hd : O.Det (.have_types P env vs (erase_params ps)) false
@@ -541,10 +556,10 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hshape : ∀ vs bs r, MayHaveTypes O (shape_program P) env vs (erase_params ps) →
+    (hshape : ∀ vs bs r, MayHaveShapes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O (shape_program P) env r (erase to))
+      HasShape O P env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     HasType O P env (.ClosureV params body env) (.PiType ps to) := by
@@ -564,10 +579,10 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P env r (erase to))
-    (hshape : ∀ vs bs r, MayHaveTypes O (shape_program P) env vs (erase_params ps) →
+    (hshape : ∀ vs bs r, MayHaveShapes O P env vs (erase_params ps) →
       bind_all (param_ids ps) vs = .Ok bs →
       Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasType O (shape_program P) env r (erase to))
+      HasShape O P env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=

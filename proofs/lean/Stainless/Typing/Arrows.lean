@@ -53,17 +53,27 @@ theorem Prim.hasType_env {O : Oracle} {P : Program} {A : Ty} (h : Prim A) {env e
   refine Oracle.Det.leaf fun _ _ => ?_
   cases h <;> simpa only [Oracle.rhsWith] using this
 
-/-- The values of `T` are the same in the program and in its shape (`shape_program`, without the
-refinements of the fields of constructors and the invariants of sorts). The semantics asks of a
-closure that its results on the shapes of its parameter types be of the shape of its result type,
-so the rules for lambdas take it of the parameter types and of the erased result type. -/
-def ShapeStable (O : Oracle) (P : Program) (T : Ty) : Prop :=
-  ∀ env v, HasType O P env v T ↔ HasType O (shape_program P) env v T
+/-- The values of the shape of `T` (`has-shape`: without any refinements or invariants) are values
+of `T`. The semantics asks of a closure that its results on the shapes of its parameter types be
+of the shape of its result type, so the rules for lambdas take it of the parameter types. -/
+def ShapeTyped (O : Oracle) (P : Program) (T : Ty) : Prop :=
+  ∀ env v, HasShape O P env v T → HasType O P env v T
 
-theorem Prim.shapeStable {O : Oracle} {P : Program} {A : Ty} (h : Prim A) :
-    ShapeStable O P A := fun _ _ => by
-  constructor <;> intro hv <;> have := hv.rhs (Oracle.consistent_fill fun _ => false) <;>
-    refine Oracle.Det.leaf fun _ _ => ?_ <;> cases h <;> simpa only [Oracle.rhsWith] using this
+/-- The values of `T` have its shape: the rules for lambdas take it of the erased result type. -/
+def TypedShape (O : Oracle) (P : Program) (T : Ty) : Prop :=
+  ∀ env v, HasType O P env v T → HasShape O P env v T
+
+theorem Prim.shapeTyped {O : Oracle} {P : Program} {A : Ty} (h : Prim A) :
+    ShapeTyped O P A := fun _ _ hv => by
+  have := hv.rhs (Oracle.consistent_fill fun _ => false)
+  refine Oracle.Det.leaf fun _ _ => ?_
+  cases h <;> simpa only [Oracle.rhsWith] using this
+
+theorem Prim.typedShape {O : Oracle} {P : Program} {A : Ty} (h : Prim A) :
+    TypedShape O P A := fun _ _ hv => by
+  have := hv.rhs (Oracle.consistent_fill fun _ => false)
+  refine Oracle.Det.leaf fun _ _ => ?_
+  cases h <;> simpa only [Oracle.rhsWith] using this
 
 section
 variable {O : Oracle} {P : Program}
@@ -90,6 +100,33 @@ theorem wf_haveTypes_single {A : Ty} {env : Env}
     have h2 : O.WF (.have_types P env rest []) := by cases rest <;> wf_leaf
     wf_of [hw v, h2]
 
+/-- The semantics decides whether values have the shape of one type whose shapes it decides. -/
+theorem wf_haveShapes_single {A : Ty} {env : Env}
+    (hw : ∀ v, O.WF (.has_shape P env v A)) : ∀ vs, O.WF (.have_shapes P env vs [A])
+  | [] => by wf_leaf
+  | v :: rest => by
+    have h2 : O.WF (.have_shapes P env rest []) := by cases rest <;> wf_leaf
+    wf_of [hw v, h2]
+
+/-- The semantics decides whether a value has the shape of a type of `Ground`. -/
+theorem Ground.wf_shape {A : Ty} (h : Ground A) : ∀ (P : Program) (env : Env) (v : Value),
+    O.WF (.has_shape P env v A) := by
+  induction h with
+  | prim h => intro P env v; cases h <;> wf_leaf
+  | @fn A B hA hB ihA ihB =>
+    intro P env v
+    have hF : O.WF (.function_has_shape P env v [A] B) := by
+      refine Oracle.WF.intro fun qa hqa => ?_
+      simp only [Oracle.rhsWith]
+      have e1 : ∀ vs, qa (.have_shapes P env vs [A]) = O.detAnswer (.have_shapes P env vs [A]) :=
+        fun vs => (wf_haveShapes_single (ihA P env) vs).agree hqa Oracle.consistent_detAnswer
+      have e2 : ∀ r, qa (.has_shape P env r B) = O.detAnswer (.has_shape P env r B) :=
+        fun r => (ihB P env r).agree hqa Oracle.consistent_detAnswer
+      rw [decide_eq_decide]
+      refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r => ?_
+      rw [e1, e2]
+    cases v <;> first | wf_leaf | wf_of [hF]
+
 /-- The semantics decides whether a value has a type of `Ground`. For a type of functions, it
 asks only whether values have the parameter type and the result type, which it decides. -/
 theorem Ground.wf {A : Ty} (h : Ground A) : ∀ (P : Program) (env : Env) (v : Value),
@@ -106,9 +143,14 @@ theorem Ground.wf {A : Ty} (h : Ground A) : ∀ (P : Program) (env : Env) (v : V
         fun Q vs => (wf_haveTypes_single (ihA Q env) vs).agree hqa Oracle.consistent_detAnswer
       have e2 : ∀ Q r, qa (.has_type Q env r B) = O.detAnswer (.has_type Q env r B) :=
         fun Q r => (ihB Q env r).agree hqa Oracle.consistent_detAnswer
+      have e3 : ∀ vs, qa (.have_shapes P env vs [A]) = O.detAnswer (.have_shapes P env vs [A]) :=
+        fun vs => (wf_haveShapes_single (hA.wf_shape P env) vs).agree hqa
+          Oracle.consistent_detAnswer
+      have e4 : ∀ r, qa (.has_shape P env r B) = O.detAnswer (.has_shape P env r B) :=
+        fun r => (hB.wf_shape P env r).agree hqa Oracle.consistent_detAnswer
       rw [decide_eq_decide]
       refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r => ?_
-      rw [eA, hB.erase, e1, e1, e2, e2]
+      rw [eA, hB.erase, e1, e2, e3, e4]
     have hT : O.WF (.function_terminates P env v [A]) := by
       cases P with
       | Program fs cs ss is eq ft =>
@@ -139,6 +181,25 @@ theorem mayHaveTypes_ground {A : Ty} (hA : Ground A) {env : Env} {vs : List Valu
   | v :: w :: rest =>
     obtain ⟨β, hβ⟩ := hA.wf (O := O) (P := P) env v
     have h2 : O.Det (.have_types P env (w :: rest) []) false := Oracle.Det.leaf fun _ _ => rfl
+    refine absurd (Oracle.Det.step fun qa hqa => ?_) h
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ h2, Bool.and_false]
+
+/-- The values that aren't determined not to have the shape of a type of `Ground` are one value of
+it. -/
+theorem mayHaveShapes_ground {A : Ty} (hA : Ground A) {env : Env} {vs : List Value}
+    (h : MayHaveShapes O P env vs [A]) : ∃ v, vs = [v] ∧ HasShape O P env v A := by
+  match vs with
+  | [] => exact absurd (Oracle.Det.leaf fun _ _ => rfl) h
+  | [v] =>
+    obtain ⟨β, hβ⟩ := hA.wf_shape (O := O) P env v
+    cases β
+    · refine absurd (Oracle.Det.step fun qa hqa => ?_) h
+      simp only [Oracle.rhsWith]
+      rw [hqa _ _ hβ]; rfl
+    · exact ⟨v, rfl, hβ⟩
+  | v :: w :: rest =>
+    have h2 : O.Det (.have_shapes P env (w :: rest) []) false := Oracle.Det.leaf fun _ _ => rfl
     refine absurd (Oracle.Det.step fun qa hqa => ?_) h
     simp only [Oracle.rhsWith]
     rw [hqa _ _ h2, Bool.and_false]
@@ -175,7 +236,7 @@ whose values are values of its erasure. The result type may refer to the paramet
 theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Prop}
     {Γ : List (Id × Ty)} {x : Id} {A B : Ty} {body : Expr} (hA : Ground A)
     (hx : NotFree x (erase B)) (hB : ∀ env r, HasType O P env r B → HasType O P env r (erase B))
-    (hsA : ShapeStable O P A) (hsB : ShapeStable O P (erase B))
+    (hsA : ShapeTyped O P A) (hsB : TypedShape O P (erase B))
     (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
     (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) :
     SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
@@ -201,10 +262,10 @@ theorem semTyped_lam (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env → Pr
     rw [bind_all_single hbs, henv] at hr
     exact hres v r hv hr
   · simp only [erase_params, hA.erase] at hvs
-    obtain ⟨v, rfl, hv⟩ := mayHaveTypes_ground (P := shape_program P) hA hvs
+    obtain ⟨v, rfl, hv⟩ := mayHaveShapes_ground hA hvs
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv] at hr
-    exact (hsB env r).mp (hres v r ((hsA env v).mpr hv) hr)
+    exact hsB env r (hres v r (hsA env v hv) hr)
   · obtain ⟨v, rfl, hv⟩ := paramsMayHaveTypes_ground hA hvs
     simp only [param_ids] at hbs
     rw [bind_all_single hbs, henv]
@@ -222,8 +283,8 @@ theorem semTyped_lamGen (hO : O.Sound) (hV : RespectsValues O) {Φ Φ' : Env →
     (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
       Evals O P (env_bind env x v) body r → HasType O P env r (erase B))
     (hshape : ∀ env, Sat O P Γ env → Φ env → ∀ v r,
-      MayHaveTypes O (shape_program P) env [v] [erase A] →
-      Evals O P (env_bind env x v) body r → HasType O (shape_program P) env r (erase B))
+      MayHaveShapes O P env [v] [erase A] →
+      Evals O P (env_bind env x v) body r → HasShape O P env r (erase B))
     (hΦ : ∀ env v, Φ env → Φ' (env_bind env x v))
     (hb : SemTypedIn O P Φ' ((x, A) :: Γ) body B) :
     SemTypedIn O P Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B) := by
@@ -373,10 +434,9 @@ theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : 
     simp only [erase_params, hA.erase]
     exact hd
   have hresS : ∀ vs fuel r, apply O P fuel (.ClosureV params body cenv) vs = .Ok r →
-      ¬ O.Det (.have_types (shape_program P) env vs [A]) false →
-      HasType O (shape_program P) env r (erase B) := by
+      ¬ O.Det (.have_shapes P env vs [A]) false → HasShape O P env r (erase B) := by
     intro vs fuel r hr hd
-    obtain ⟨v, rfl, -⟩ := mayHaveTypes_ground (P := shape_program P) hA hd
+    obtain ⟨v, rfl, -⟩ := mayHaveShapes_ground hA hd
     refine (hpart [v] fuel r [.Binding y v] (by simp [param_ids, bind_all]) hr).1 ?_
     simp only [erase_params, hA.erase]
     exact hd
@@ -388,7 +448,7 @@ theorem hasType_pi_erase (hO : O.Sound) {env : Env} {f : Value} {y : Id} {A B : 
     by_cases hr : apply O P fuel (.ClosureV params body cenv) vs = .Ok r <;> simp [hr]
     simp only [erase_all, hA.erase, erase_erase]
     refine ⟨?_, ?_⟩
-    · by_cases hd : O.Det (.have_types (shape_program P) env vs [A]) false
+    · by_cases hd : O.Det (.have_shapes P env vs [A]) false
       · simp [hqa _ _ hd]
       · simp [hqa _ _ (hresS vs fuel r hr hd)]
     · by_cases hd : O.Det (.have_types P env vs [A]) false

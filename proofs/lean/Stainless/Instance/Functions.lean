@@ -69,9 +69,8 @@ theorem sim_function_has_type (hO : O.Sound) (hR : RespectsInstances O) {P : Pro
     (fun vs fuel r r' hrr => ?_)
   exact Imp.and
     (Imp.or
-      (Imp.not (Hn H rfl ⟨⟨rfl, hP.shape⟩, values_refl' vs, Scope.none, trs_erase hfrom _,
-        VRT.none _ _⟩))
-      (Hp H rfl ⟨⟨rfl, hP.shape⟩, hrr, Scope.none, tr_erase hto _, VRT.none _ _⟩))
+      (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.none, trs_erase hfrom _⟩))
+      (Hp H rfl ⟨⟨rfl, hP⟩, hrr, Scope.none, tr_erase hto _⟩))
     (Imp.and
     (Imp.or
       (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.none, trs_erase hfrom _,
@@ -127,14 +126,14 @@ theorem sim_pi_has_type (hO : O.Sound) (hR : RespectsInstances O) {P : Program} 
   have core : ∀ (vs : List Value) (r r' : Value) (bs : List Binding), EV r r' →
       bind_all (param_ids ps) vs = .Ok bs →
       Imp d
-        (((!qa (.have_types (shape_program P) (.Env t1 v1) vs (erase_params ps))) ||
-            qa (.has_type (shape_program P) (.Env t1 v1) r (erase to))) &&
+        (((!qa (.have_shapes P (.Env t1 v1) vs (erase_params ps))) ||
+            qa (.has_shape P (.Env t1 v1) r (erase to))) &&
           (((!qa (.have_types P (.Env t1 v1) vs (erase_params ps))) ||
             qa (.has_type P (.Env t1 v1) r (erase to))) &&
           ((!qa (.params_have_types P (.Env t1 v1) vs ps)) ||
             qa (.has_type P (.Env t1 (append_env bs v1)) r to))))
-        (((!qa' (.have_types (shape_program P) (.Env t2 v2) vs (erase_params qs))) ||
-            qa' (.has_type (shape_program P) (.Env t2 v2) r' (erase to'))) &&
+        (((!qa' (.have_shapes P (.Env t2 v2) vs (erase_params qs))) ||
+            qa' (.has_shape P (.Env t2 v2) r' (erase to'))) &&
           (((!qa' (.have_types P (.Env t2 v2) vs (erase_params qs))) ||
             qa' (.has_type P (.Env t2 v2) r' (erase to'))) &&
           ((!qa' (.params_have_types P (.Env t2 v2) vs qs)) ||
@@ -142,9 +141,8 @@ theorem sim_pi_has_type (hO : O.Sound) (hR : RespectsInstances O) {P : Program} 
     intro vs r r' bs hrr hb
     exact Imp.and
       (Imp.or
-        (Imp.not (Hn H rfl ⟨⟨rfl, hP.shape⟩, values_refl' vs, Scope.none, prs_erase hps _,
-          VRT.none _ _⟩))
-        (Hp H rfl ⟨⟨rfl, hP.shape⟩, hrr, Scope.none, tr_erase hto _, VRT.none _ _⟩))
+        (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.none, prs_erase hps _⟩))
+        (Hp H rfl ⟨⟨rfl, hP⟩, hrr, Scope.none, tr_erase hto _⟩))
       (Imp.and
       (Imp.or
         (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, Scope.none, prs_erase hps _,

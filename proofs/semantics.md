@@ -478,6 +478,11 @@ array of fewer than `2^31` values of `base`.
     ((ArrayV vs) (and (all-have-type P env vs base) (< (values-length vs) (pow2 31))))
     (_ false)))
 
+(case has-shape (ArrayType base)
+  (match v
+    ((ArrayV vs) (and (all-have-shape P env vs base) (< (values-length vs) (pow2 31))))
+    (_ false)))
+
 (case erase (ArrayType base) (ArrayType (erase base)))
 (case resolve (ArrayType base) (ArrayType (resolve tenv base)))
 ```

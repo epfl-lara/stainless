@@ -54,7 +54,7 @@ theorem mem_bag_elems {x : Value} : ∀ {xs : List BagEntry},
 
 theorem hasType_bag {env : Env} {v : Value} {t : Ty} :
     HasType O P env v (.BagType t) ↔
-      ∃ b xs, v = .BagV b xs ∧ (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ HasType O P env x t) ∧
+      ∃ b xs, v = .BagV b xs ∧ erase b = erase (O.resolve (env_types env) t) ∧ (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ HasType O P env x t) ∧
         ∃ n, distinct_values O P n (bag_elems xs) = .Ok true := by
   constructor
   · intro h
@@ -63,12 +63,12 @@ theorem hasType_bag {env : Env} {v : Value} {t : Ty} :
     cases v <;> try (simp at this; done)
     rename_i b xs
     simp only [Bool.and_eq_true, Oracle.fill_true, decide_eq_true_eq] at this
-    exact ⟨b, xs, rfl, bagHasType_iff.mp this.1, this.2⟩
-  · rintro ⟨b, xs, rfl, hxs, hn⟩
+    exact ⟨b, xs, rfl, this.1, bagHasType_iff.mp this.2.1, this.2.2⟩
+  · rintro ⟨b, xs, rfl, hb, hxs, hn⟩
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ (bagHasType_iff.mpr hxs)]
-    simpa using hn
+    simpa [hb] using hn
 
 /-- The entries of a bag: elements of `t` of positive counts, and distinct elements. -/
 def BagGood (O : Oracle) (P : Program) (env : Env) (t : Ty) (xs : List BagEntry) : Prop :=
@@ -240,17 +240,17 @@ variable {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} 
 on their elements, and from which their elements are distinct. -/
 theorem bags_fuel (hO : O.Sound) {env : Env} {t : Ty} (hE : EqDecided O P env t) {v w : Value}
     (hv : HasType O P env v (.BagType t)) (hw : HasType O P env w (.BagType t)) :
-    ∃ b xs b' ys N, v = .BagV b xs ∧ w = .BagV b' ys ∧
+    ∃ b xs b' ys N, v = .BagV b xs ∧ w = .BagV b' ys ∧ erase b = erase (O.resolve (env_types env) t) ∧
       (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ HasType O P env x t) ∧
       (∀ x n, BagEntry.BagEntry x n ∈ ys → 0 < n ∧ HasType O P env x t) ∧
       ∀ m, N ≤ m → EqAt O P m (bag_elems xs ++ bag_elems ys) ∧ (bag_elems xs).Nodup := by
-  obtain ⟨b, xs, rfl, hx, n1, hd1⟩ := hasType_bag.mp hv
-  obtain ⟨b', ys, rfl, hy, -⟩ := hasType_bag.mp hw
+  obtain ⟨b, xs, rfl, hb, hx, n1, hd1⟩ := hasType_bag.mp hv
+  obtain ⟨b', ys, rfl, -, hy, -⟩ := hasType_bag.mp hw
   obtain ⟨N, hN⟩ := eqAt_eventually hO hE (L := bag_elems xs ++ bag_elems ys) fun u hu => by
     rcases List.mem_append.mp hu with h | h
     · obtain ⟨n, hn⟩ := mem_bag_elems.mp h; exact (hx _ _ hn).2
     · obtain ⟨n, hn⟩ := mem_bag_elems.mp h; exact (hy _ _ hn).2
-  refine ⟨b, xs, b', ys, Max.max N n1, rfl, rfl, hx, hy, fun m hm => ?_⟩
+  refine ⟨b, xs, b', ys, Max.max N n1, rfl, rfl, hb, hx, hy, fun m hm => ?_⟩
   have hE' := hN m (by omega)
   exact ⟨hE', nodup_of_distinct hO (hE'.sub fun _ h => List.mem_append_left _ h) (by omega) hd1⟩
 
@@ -260,7 +260,7 @@ theorem Typed.bagAdd (hO : O.Sound) {b e : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.BagAdd b e) (.BagType t) :=
   .binFuel hO strict_bagAdd hb he fun env hs' hφ w v _ _ hw hv => by
-    obtain ⟨base, xs, rfl, hx, n1, hd⟩ := hasType_bag.mp hw
+    obtain ⟨base, xs, rfl, hbase, hx, n1, hd⟩ := hasType_bag.mp hw
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := v :: bag_elems xs) fun u hu => by
       rcases List.mem_cons.mp hu with rfl | hu
       · exact hv
@@ -276,7 +276,7 @@ theorem Typed.bagAdd (hO : O.Sound) {b e : Expr} {t : Ty}
     rw [hk]
     dsimp only
     rw [hys]
-    refine ⟨_, rfl, hasType_bag.mpr ⟨base, ys, rfl, hyg.1,
+    refine ⟨_, rfl, hasType_bag.mpr ⟨base, ys, rfl, hbase, hyg.1,
       distinct_of_nodup hO (hEm.sub fun x hx => ?_) hyg.2⟩⟩
     rcases hyk x hx with rfl | h
     · exact List.mem_cons_self
@@ -288,7 +288,7 @@ theorem Typed.multiplicityInBag (hO : O.Sound) {e b : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MultiplicityInBag e b) .IntegerType :=
   .binFuel hO strict_multiplicity he hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨base, xs, rfl, hx, -⟩ := hasType_bag.mp hw
+    obtain ⟨base, xs, rfl, -, hx, -⟩ := hasType_bag.mp hw
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := v :: bag_elems xs) fun u hu => by
       rcases List.mem_cons.mp hu with rfl | hu
       · exact hv
@@ -306,7 +306,7 @@ theorem Typed.bagUnion (hO : O.Sound) {a b : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.BagUnion a b) (.BagType t) :=
   .binFuel hO strict_bagUnion ha hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨base, xs, _, ys, N, rfl, rfl, hx, hy, hN⟩ := bags_fuel hO (hE env hs' hφ) hv hw
+    obtain ⟨base, xs, _, ys, N, rfl, rfl, hb, hx, hy, hN⟩ := bags_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ?_⟩
     obtain ⟨hEm, hnd⟩ := hN m hm
     obtain ⟨zs, hzs, hzg, hzk⟩ := bag_add_all_good hO (env := env) (t := t) _ hEm (xs := ys)
@@ -314,7 +314,7 @@ theorem Typed.bagUnion (hO : O.Sound) {a b : Expr} {t : Ty}
       (fun x h => by simp [h]) ⟨hx, hnd⟩
     dsimp only
     rw [hzs]
-    exact ⟨_, rfl, hasType_bag.mpr ⟨base, zs, rfl, hzg.1,
+    exact ⟨_, rfl, hasType_bag.mpr ⟨base, zs, rfl, hb, hzg.1,
       distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
 
 theorem Typed.bagMerge (hO : O.Sound) {op : BagOp} {mk : Expr → Expr → Expr}
@@ -327,7 +327,7 @@ theorem Typed.bagMerge (hO : O.Sound) {op : BagOp} {mk : Expr → Expr → Expr}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (mk a b) (.BagType t) :=
   .binFuel hO hs ha hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨base, xs, _, ys, N, rfl, rfl, hx, -, hN⟩ := bags_fuel hO (hE env hs' hφ) hv hw
+    obtain ⟨base, xs, _, ys, N, rfl, rfl, hb, hx, -, hN⟩ := bags_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ?_⟩
     obtain ⟨hEm, -⟩ := hN m hm
     obtain ⟨zs, hzs, hzg, hzk⟩ := bag_merge_good hO (env := env) (t := t) (op := op) _ hEm
@@ -336,7 +336,7 @@ theorem Typed.bagMerge (hO : O.Sound) {op : BagOp} {mk : Expr → Expr → Expr}
       (fun x h => by simp [bag_elems] at h) ⟨fun _ _ h => (by cases h), by simp [bag_elems]⟩
     dsimp only
     rw [hzs]
-    exact ⟨_, rfl, hasType_bag.mpr ⟨base, zs, rfl, hzg.1,
+    exact ⟨_, rfl, hasType_bag.mpr ⟨base, zs, rfl, hb, hzg.1,
       distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
 
 /-- The intersection of bags, which takes the least counts. -/
@@ -467,11 +467,11 @@ section
 variable {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {Γ : List (Id × Ty)}
 
 /-- A finite map of keys of a type and values of a type, with a default value. -/
-theorem Typed.finiteMap (hO : O.Sound) {ps : List ExprPair} {d : Expr} {kt vt t u : Ty}
+theorem Typed.finiteMap (hO : O.Sound) {ps : List ExprPair} {d : Expr} {t u : Ty}
     (hp : ∀ k v, ExprPair.ExprPair k v ∈ ps → Typed O P S C Φ Γ k t ∧ Typed O P S C Φ Γ v u)
     (hd : Typed O P S C Φ Γ d u)
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
-    Typed O P S C Φ Γ (.FiniteMap ps d kt vt) (.MapType t u) :=
+    Typed O P S C Φ Γ (.FiniteMap ps d t u) (.MapType t u) :=
   .op (args := d :: pairArgs ps) (As := u :: pairTys t u ps)
     (by simp [pairArgs_length (t := t) (u := u)])
     (fun a A h => by
@@ -494,19 +494,19 @@ theorem Typed.finiteMap (hO : O.Sound) {ps : List ExprPair} {d : Expr} {kt vt t 
       obtain ⟨zs, hzs, hzg, hzk⟩ := eval_map_entries_good hO hEm (acc := [])
         (eval_list_mono hO hm2 h2) hts (fun x hx => hx) (fun x hx => by simp [map_keys] at hx)
         ⟨fun _ _ h => (by cases h), by simp [map_keys]⟩
-      refine ⟨.MapV (O.resolve (env_types env) kt) (O.resolve (env_types env) vt) zs dv,
-        ⟨m, ?_⟩, hasType_map.mpr ⟨_, _, zs, dv, rfl, hdu, hzg.1,
+      refine ⟨.MapV (O.resolve (env_types env) t) (O.resolve (env_types env) u) zs dv,
+        ⟨m, ?_⟩, hasType_map.mpr ⟨_, _, zs, dv, rfl, rfl, rfl, hdu, hzg.1,
           distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
       rw [eval, hzs]
       dsimp only
       rw [eval_mono hO hm1 h1]
 
 /-- A finite bag of elements of a type, with integer counts. -/
-theorem Typed.finiteBag (hO : O.Sound) {ps : List ExprPair} {base t : Ty}
+theorem Typed.finiteBag (hO : O.Sound) {ps : List ExprPair} {t : Ty}
     (hp : ∀ k c, ExprPair.ExprPair k c ∈ ps →
       Typed O P S C Φ Γ k t ∧ Typed O P S C Φ Γ c .IntegerType)
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
-    Typed O P S C Φ Γ (.FiniteBag ps base) (.BagType t) :=
+    Typed O P S C Φ Γ (.FiniteBag ps t) (.BagType t) :=
   .op (args := pairArgs ps) (As := pairTys t .IntegerType ps)
     (pairArgs_length ps)
     (fun a A h => by
@@ -520,8 +520,8 @@ theorem Typed.finiteBag (hO : O.Sound) {ps : List ExprPair} {base t : Ty}
     obtain ⟨zs, hzs, hzg, hzk⟩ := eval_bag_entries_good hO hEm (acc := [])
       (eval_list_mono hO (by omega) hn) hts (fun x hx => hx)
       (fun x hx => by simp [bag_elems] at hx) ⟨fun _ _ h => (by cases h), by simp [bag_elems]⟩
-    refine ⟨.BagV (O.resolve (env_types env) base) zs, ⟨Max.max n N, ?_⟩,
-      hasType_bag.mpr ⟨_, zs, rfl, hzg.1, distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
+    refine ⟨.BagV (O.resolve (env_types env) t) zs, ⟨Max.max n N, ?_⟩,
+      hasType_bag.mpr ⟨_, zs, rfl, rfl, hzg.1, distinct_of_nodup hO (hEm.sub hzk) hzg.2⟩⟩
     rw [eval, hzs]
 
 end
