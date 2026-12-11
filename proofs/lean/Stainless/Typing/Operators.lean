@@ -87,6 +87,112 @@ theorem evals_ensuring (hO : O.Sound) {env : Env} {body post : Expr} {res : Id} 
   rw [eval_bool_ok.mpr (eval_mono hO (Int.le_max_right n m) hm)]
   rfl
 
+theorem evals_gt (hO : O.Sound) {env : Env} {a b : Expr} {i j : Int}
+    (ha : Evals O P env a (.IntV i)) (hb : Evals O P env b (.IntV j)) :
+    Evals O P env (.GreaterThan a b) (.BoolV (decide (j < i))) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
+  rfl
+
+theorem evals_le (hO : O.Sound) {env : Env} {a b : Expr} {i j : Int}
+    (ha : Evals O P env a (.IntV i)) (hb : Evals O P env b (.IntV j)) :
+    Evals O P env (.LessEquals a b) (.BoolV (!decide (j < i))) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
+  rfl
+
+theorem evals_ge (hO : O.Sound) {env : Env} {a b : Expr} {i j : Int}
+    (ha : Evals O P env a (.IntV i)) (hb : Evals O P env b (.IntV j)) :
+    Evals O P env (.GreaterEquals a b) (.BoolV (!decide (i < j))) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
+  rfl
+
+theorem evals_equals_int (hO : O.Sound) {env : Env} {a b : Expr} {i j : Int}
+    (ha : Evals O P env a (.IntV i)) (hb : Evals O P env b (.IntV j)) :
+    Evals O P env (.Equals a b) (.BoolV (decide (i = j))) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
+  dsimp only
+  rw [hO.value_eq]
+  simp
+
+theorem evals_equals_bool (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
+    (ha : Evals O P env a (.BoolV x)) (hb : Evals O P env b (.BoolV y)) :
+    Evals O P env (.Equals a b) (.BoolV (decide (x = y))) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
+  dsimp only
+  rw [hO.value_eq]
+  simp
+
+theorem evals_and (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
+    (ha : Evals O P env a (.BoolV x)) (hb : Evals O P env b (.BoolV y)) :
+    Evals O P env (.And [a, b]) (.BoolV (x && y)) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_and, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
+  cases x
+  · rfl
+  · simp only [dite_true]
+    rw [eval_and, eval_bool_ok.mpr (eval_mono hO (Int.le_max_right n m) hm)]
+    cases y
+    · rfl
+    · simp only [dite_true]; rw [eval_and]; rfl
+
+theorem evals_or (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
+    (ha : Evals O P env a (.BoolV x)) (hb : Evals O P env b (.BoolV y)) :
+    Evals O P env (.Or [a, b]) (.BoolV (x || y)) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_or, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
+  cases x
+  · simp only [Bool.false_eq_true, dite_false]
+    rw [eval_or, eval_bool_ok.mpr (eval_mono hO (Int.le_max_right n m) hm)]
+    cases y
+    · simp only [Bool.false_eq_true, dite_false]; rw [eval_or]; rfl
+    · rfl
+  · rfl
+
+theorem evals_implies (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
+    (ha : Evals O P env a (.BoolV x)) (hb : Evals O P env b (.BoolV y)) :
+    Evals O P env (.Implies a b) (.BoolV (!x || y)) := by
+  obtain ⟨n, hn⟩ := ha
+  obtain ⟨m, hm⟩ := hb
+  refine ⟨max n m, ?_⟩
+  rw [eval, eval_bool_ok.mpr (eval_mono hO (Int.le_max_left n m) hn)]
+  cases x
+  · rfl
+  · simp only [dite_true]
+    rw [eval_bool_ok.mpr (eval_mono hO (Int.le_max_right n m) hm)]
+    cases y <;> rfl
+
+/-- A Boolean operation under a context. -/
+theorem semTyped_boolOp {Φ : Env → Prop} {Γ : List (Id × Ty)} {a b : Expr}
+    (op : Expr) (f : Bool → Bool → Bool)
+    (hop : ∀ env x y, Evals O P env a (.BoolV x) → Evals O P env b (.BoolV y) →
+      Evals O P env op (.BoolV (f x y)))
+    (ha : SemTypedIn O P Φ Γ a .BooleanType) (hb : SemTypedIn O P Φ Γ b .BooleanType) :
+    SemTypedIn O P Φ Γ op .BooleanType := by
+  intro env hs hφ
+  obtain ⟨va, hva, hta⟩ := ha env hs hφ
+  obtain ⟨vb, hvb, htb⟩ := hb env hs hφ
+  obtain ⟨x, rfl⟩ := hasType_bool.mp hta
+  obtain ⟨y, rfl⟩ := hasType_bool.mp htb
+  exact ⟨_, hop env x y hva hvb, hasType_bool.mpr ⟨_, rfl⟩⟩
+
 /-- An integer operation under a context. -/
 theorem semTyped_intOp (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {a b : Expr}
     (op : Expr → Expr → Expr) (T : Ty) (f : Int → Int → Value)

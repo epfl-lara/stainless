@@ -139,6 +139,22 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.Times a b) .IntegerType
   | lt {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
       Typed O P S C Φ Γ (.LessThan a b) .BooleanType
+  | gt {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.GreaterThan a b) .BooleanType
+  | le {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.LessEquals a b) .BooleanType
+  | ge {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.GreaterEquals a b) .BooleanType
+  | eqInt {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.Equals a b) .BooleanType
+  | eqBool {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
+      Typed O P S C Φ Γ (.Equals a b) .BooleanType
+  | and {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
+      Typed O P S C Φ Γ (.And [a, b]) .BooleanType
+  | or {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
+      Typed O P S C Φ Γ (.Or [a, b]) .BooleanType
+  | implies {Φ Γ a b} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ b .BooleanType →
+      Typed O P S C Φ Γ (.Implies a b) .BooleanType
   | not {Φ Γ a} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ (.Not a) .BooleanType
   | assert {Φ Γ p body T} : (∀ env, Sat O P Γ env → Φ env → Evals O P env p (.BoolV true)) →
       Typed O P S C (fun env => Φ env ∧ Evals O P env p (.BoolV true)) Γ body T →
@@ -176,6 +192,7 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.FunctionInvocation f tps args) B'
   | sub {Φ Γ e T U} : Typed O P S C Φ Γ e T →
       (∀ env, Sat O P Γ env → Φ env → Subtype O P env T U) → Typed O P S C Φ Γ e U
+  | absurd {Φ Γ e T} : (∀ env, Sat O P Γ env → Φ env → False) → Typed O P S C Φ Γ e T
   | weaken {Φ Ψ Γ e T} : (∀ env, Sat O P Γ env → Ψ env → Φ env) → Typed O P S C Φ Γ e T →
       Typed O P S C Ψ Γ e T
 
@@ -249,6 +266,23 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
   | minus _ _ iha ihb => exact semTyped_minus hO iha ihb
   | times _ _ iha ihb => exact semTyped_times hO iha ihb
   | lt _ _ iha ihb => exact semTyped_lt hO iha ihb
+  | gt _ _ iha ihb =>
+    exact semTyped_intOp hO .GreaterThan _ _ (fun _ _ _ => evals_gt hO)
+      (fun _ _ _ => hasType_bool.mpr ⟨_, rfl⟩) iha ihb
+  | le _ _ iha ihb =>
+    exact semTyped_intOp hO .LessEquals _ _ (fun _ _ _ => evals_le hO)
+      (fun _ _ _ => hasType_bool.mpr ⟨_, rfl⟩) iha ihb
+  | ge _ _ iha ihb =>
+    exact semTyped_intOp hO .GreaterEquals _ _ (fun _ _ _ => evals_ge hO)
+      (fun _ _ _ => hasType_bool.mpr ⟨_, rfl⟩) iha ihb
+  | eqInt _ _ iha ihb =>
+    exact semTyped_intOp hO .Equals _ _ (fun _ _ _ => evals_equals_int hO)
+      (fun _ _ _ => hasType_bool.mpr ⟨_, rfl⟩) iha ihb
+  | eqBool _ _ iha ihb =>
+    exact semTyped_boolOp _ _ (fun _ _ _ => evals_equals_bool hO) iha ihb
+  | and _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_and hO) iha ihb
+  | or _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_or hO) iha ihb
+  | implies _ _ iha ihb => exact semTyped_boolOp _ _ (fun _ _ _ => evals_implies hO) iha ihb
   | not _ iha => exact semTyped_not hO iha
   | assert hp _ ih =>
     exact semTyped_contract (fun _ _ hp hr => evals_assert hO hp hr)
@@ -279,6 +313,7 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     exact semTyped_call hO hS (fun _ h => h.2) hf hl iha (fun env hs h => hA env hs h.1)
       (fun env hs h => hB env hs h.1) fun env hs h => hc env hs h.1
   | sub _ hsub ih => exact fun env hs hφ => reduces_sub (ih env hs hφ) (hsub env hs hφ.1)
+  | absurd h => exact fun env hs hφ => (h env hs hφ.1).elim
   | weaken hΦ _ ih => exact fun env hs hφ => ih env hs ⟨hΦ env hs hφ.1, hφ.2⟩
 
 /-- Soundness: an expression that the judgment types evaluates, in every environment of the
