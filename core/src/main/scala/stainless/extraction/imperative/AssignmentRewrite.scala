@@ -248,13 +248,13 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         transformMutation(e, e.obj, FieldAccessor(e.selector), e.value)
 
       def transformArrayUpdate(e: ArrayUpdate): Expr = {
-        val assertions = context.resolveHeapAt(e).toSeq.flatMap(updateAssertions(context, e, _, e.array, e.index))
+        val assertions = distinctAssertions(e, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.array, e.index)))
 
         asserted(e, assertions, transformMutation(e, e.array, ElementAccessor(e.index), e.value))
       }
 
       def transformMutableMapUpdate(e: MutableMapUpdate): Expr = {
-        val assertions = context.resolveHeapAt(e).toSeq.flatMap(updateAssertions(context, e, _, e.map, e.key))
+        val assertions = distinctAssertions(e, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.map, e.key)))
 
         asserted(e, assertions, transformMutation(e, e.map, ElementAccessor(e.key), e.value))
       }
@@ -364,55 +364,68 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     }
 
     private def distinctAssertions(tree: Expr, indices: Iterable[(Expr, Expr)]): Seq[Expr] =
-      indices.toSeq.distinct.map { case (first, second) => Not(Equals(first, second).copiedFrom(tree)).copiedFrom(tree) }
+      indices.toSeq
+        .distinctBy { case (first, second) => Set(first, second) }
+        .map { case (first, second) => Not(Equals(first, second).copiedFrom(tree)).copiedFrom(tree) }
 
-    private def updateAssertions(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, collection: Expr, index: Expr): Seq[Expr] = {
-      def knownValue(reference: HeapReference, condition: HeapTargetCondition): Option[HeapValue] = reference match {
-        case ExactHeapReference(value: HeapValue) => Some(value)
-        case ConditionalHeapReference(choice, thenn, elze) =>
-          condition.choices.find(_._1 == choice) match {
-            case Some((_, true)) => knownValue(thenn, condition)
-            case Some((_, false)) => knownValue(elze, condition)
-            case None => knownValue(thenn, condition).filter(knownValue(elze, condition).contains)
-          }
-        case _ => None
+    private def contentPaths(heap: HeapPointApproximation, element: HeapElement): Option[Seq[HeapTargetDependency]] = try {
+      Some(heap.resolvePathsTo(element))
+    } catch {
+      case _: HeapError => None
+    }
+
+    private def needsDistinctIndices(
+      heap: HeapPointApproximation,
+      paths: Map[HeapElement, Option[Seq[HeapTargetDependency]]],
+      first: HeapElement,
+      second: HeapElement
+    )(isExposing: (HeapElement, HeapTargetDependency) => Boolean): Boolean = {
+      val firstContents = heap.references(first)
+      val secondContents = heap.references(second)
+
+      // A shared location preserves aliasing even if its value is ambiguous.
+      firstContents match {
+        case ExactHeapReference(location: HeapLocation) if !location.isOpaque && firstContents == secondContents =>
+          return false
+        case _ =>
       }
 
-      def needsDistinctIndex(slot: HeapElement): Boolean = {
-        val contents = heap.references(slot)
-        val written = heap.references(HeapElement(slot.owner, ElementAccessor(index)))
+      lazy val firstValue = heap.dereference(firstContents)
+      lazy val secondValue = heap.dereference(secondContents)
 
-        // A shared location preserves aliasing even if its value is ambiguous.
-        contents match {
-          case ExactHeapReference(location: HeapLocation) if !location.isOpaque && contents == written =>
-            return false
-          case _ =>
-        }
+      def holdsSameValue(condition: HeapTargetCondition): Boolean =
+        firstValue.knownValue(condition).exists(secondValue.knownValue(condition).contains)
 
-        lazy val currentValue = heap.dereference(contents)
-        lazy val writtenValue = heap.dereference(written)
+      def isExposed(element: HeapElement): Boolean =
+        paths(element).forall(_.exists(dependency => isExposing(element, dependency) && !holdsSameValue(dependency.condition)))
 
-        def preservesContents(condition: HeapTargetCondition): Boolean =
-          knownValue(currentValue, condition).exists(knownValue(writtenValue, condition).contains)
+      try {
+        isExposed(first) || isExposed(second)
+      } catch {
+        case _: HeapError => true
+      }
+    }
 
-        try {
-          // Another slot of the same collection can keep the old contents alive after this slot is overwritten.
-          heap.resolvePathsTo(slot).exists { dependency =>
-            !dependency.isReachable(slot) && !preservesContents(dependency.condition)
-          }
-        } catch {
-          case _: HeapError => true
-        }
+    private def updateIndices(context: RewriteContext, heap: HeapPointApproximation, collection: Expr, index: Expr): Seq[(Expr, Expr)] = {
+      val receivers = heap.resolveValues(context.analysis.resolveLocation(heap, collection)).toSeq
+      val writtenElements = receivers.map(receiver => HeapElement(receiver, ElementAccessor(index)))
+
+      def isTouchedByWrite(first: HeapElement, second: HeapElement)(element: HeapElement, dependency: HeapTargetDependency): Boolean = {
+        val excluded = if (writtenElements.contains(element)) first +: second +: writtenElements else Seq(first, second)
+        val isWrittenPair = writtenElements.contains(first) || writtenElements.contains(second)
+
+        !excluded.exists(dependency.isReachable) && (isWrittenPair || writtenElements.exists(dependency.isReachable))
       }
 
-      val location = context.analysis.resolveLocation(heap, collection)
-      val otherIndices = heap.resolveValues(location)
-        .flatMap(heap.resolveElements)
-        .filterNot(_.index == index)
-        .filter(needsDistinctIndex)
-        .map(_.index)
+      receivers.flatMap { receiver =>
+        val elements = heap.resolveElements(receiver)
+        val paths = elements.map(element => element -> contentPaths(heap, element)).toMap
 
-      distinctAssertions(tree, otherIndices.map(index -> _))
+        elements.combinations(2).collect {
+          case Seq(first, second) if needsDistinctIndices(heap, paths, first, second)(isTouchedByWrite(first, second)) =>
+            first.index -> second.index
+        }
+      }
     }
 
     private def argumentAssertions(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, args: Seq[Expr]): Seq[Expr] = {
