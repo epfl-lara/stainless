@@ -14,6 +14,11 @@ class StaleCaptureException(tree: inox.ast.Trees#Tree) extends AliasingRewriteEx
 class UnknownVariableException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
   "a refresh targets a variable that is not declared in the function body -- this indicates a gap in AssignmentRewrite's analysis")
 
+/** A refresh of a parameter that the function does not mutate, so that the change would not reach its caller. */
+class UnmutatedParameterException(tree: inox.ast.Trees#Tree, parameter: String) extends AliasingRewriteException(tree,
+  "this mutation also changes a parameter through an alias, but the function does not mutate that parameter, so its caller would not see the change",
+  Seq(s"`$parameter` holds an object this mutation changes"))
+
 /** A refresh under a branch condition that is out of scope. */
 class ConditionOutOfScopeException(tree: inox.ast.Trees#Tree) extends AliasingRewriteException(tree,
   "this mutation affects an alias only under a branch condition that is no longer in scope here " +
@@ -327,6 +332,10 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     }
 
     private def refreshStatement(context: RewriteContext, tree: Expr, refresh: Refresh): Expr = {
+      if (!context.declared(refresh.holder.id)) {
+        throw UnmutatedParameterException(tree, refresh.holder.id.name)
+      }
+
       if (context.isOutOfScope(refresh.condition)) {
         throw ConditionOutOfScopeException(tree)
       }

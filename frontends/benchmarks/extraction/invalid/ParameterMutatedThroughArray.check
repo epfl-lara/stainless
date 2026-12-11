@@ -1,0 +1,4 @@
+[ Error  ] ParameterMutatedThroughArray.scala:9:5: this mutation also changes a parameter through an alias, but the function does not mutate that parameter, so its caller would not see the change:
+[ Error  ]   `b` holds an object this mutation changes
+               a(i).value = 5
+               ^^^^^^^^^^^^^^
