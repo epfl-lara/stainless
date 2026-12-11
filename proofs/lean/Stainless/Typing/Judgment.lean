@@ -8,6 +8,7 @@ import Stainless.Typing.Calls
 import Stainless.Typing.Instances
 import Stainless.Typing.Lambdas
 import Stainless.Typing.Data
+import Stainless.Typing.Operators
 
 /-!
 # The typing judgment
@@ -130,6 +131,38 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
         Typed O P S C (BindCase Φ O P e c xs) (xs.zip (param_types fs) ++ Γ) rhs T) →
       (∀ c fs, Ctor P c s fs → ∃ xs fs' rhs, (c, xs, fs', rhs) ∈ cs) →
       Typed O P S C Φ Γ (.MatchExpr e (cs.map ctorCase)) T
+  | plus {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.Plus a b) .IntegerType
+  | minus {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.Minus a b) .IntegerType
+  | times {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.Times a b) .IntegerType
+  | lt {Φ Γ a b} : Typed O P S C Φ Γ a .IntegerType → Typed O P S C Φ Γ b .IntegerType →
+      Typed O P S C Φ Γ (.LessThan a b) .BooleanType
+  | not {Φ Γ a} : Typed O P S C Φ Γ a .BooleanType → Typed O P S C Φ Γ (.Not a) .BooleanType
+  | assert {Φ Γ p body T} : (∀ env, Sat O P Γ env → Φ env → Evals O P env p (.BoolV true)) →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env p (.BoolV true)) Γ body T →
+      Typed O P S C Φ Γ (.Assert p body) T
+  | require {Φ Γ p body T} : (∀ env, Sat O P Γ env → Φ env → Evals O P env p (.BoolV true)) →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env p (.BoolV true)) Γ body T →
+      Typed O P S C Φ Γ (.Require p body) T
+  | assume {Φ Γ p body T} : (∀ env, Sat O P Γ env → Φ env → Evals O P env p (.BoolV true)) →
+      Typed O P S C (fun env => Φ env ∧ Evals O P env p (.BoolV true)) Γ body T →
+      Typed O P S C Φ Γ (.Assume p body) T
+  | ensuring {Φ Γ body res post T} : Typed O P S C Φ Γ body T →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env body v →
+        Evals O P (env_bind env res v) post (.BoolV true)) →
+      Typed O P S C Φ Γ (.Ensuring body res post) (.RefinementType res T post)
+  | refine {Φ Γ e x A p} : Typed O P S C Φ Γ e A →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env e v → Holds O P (env_bind env x v) p) →
+      Typed O P S C Φ Γ e (.RefinementType x A p)
+  | unrefine {Φ Γ e x A p} : Typed O P S C Φ Γ e (.RefinementType x A p) → Typed O P S C Φ Γ e A
+  | dpair {Φ Γ a b x A B} : Typed O P S C Φ Γ a A → Typed O P S C Φ Γ b B → NotFree x B →
+      Typed O P S C Φ Γ (.Tuple [a, b]) (.SigmaType [.Param x A] B)
+  | fst {Φ Γ e x A ps B} : Typed O P S C Φ Γ e (.SigmaType (.Param x A :: ps) B) →
+      Typed O P S C Φ Γ (.TupleSelect e 1) A
+  | snd {Φ Γ e x A B} : Typed O P S C Φ Γ e (.SigmaType [.Param x A] B) → NotFree x B →
+      Typed O P S C Φ Γ (.TupleSelect e 2) B
   | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
   | call {Φ Γ f s tps args As' B'} : S f = some s →
       args.length = As'.length → (∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A) →
@@ -212,6 +245,33 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     exact semTyped_match hO hV ihe hs hctor ihr
       (fun c xs tys vars tps vs bs h hv hbs =>
         ⟨⟨tys, vars, tps, vs, bs, rfl, h.1, hv, hbs⟩, hI.append h.2 bs⟩) hexh
+  | plus _ _ iha ihb => exact semTyped_plus hO iha ihb
+  | minus _ _ iha ihb => exact semTyped_minus hO iha ihb
+  | times _ _ iha ihb => exact semTyped_times hO iha ihb
+  | lt _ _ iha ihb => exact semTyped_lt hO iha ihb
+  | not _ iha => exact semTyped_not hO iha
+  | assert hp _ ih =>
+    exact semTyped_contract (fun _ _ hp hr => evals_assert hO hp hr)
+      (fun env hs h => hp env hs h.1) (fun _ h hp => ⟨⟨h.1, hp⟩, h.2⟩) ih
+  | require hp _ ih =>
+    exact semTyped_contract (fun _ _ hp hr => evals_require hO hp hr)
+      (fun env hs h => hp env hs h.1) (fun _ h hp => ⟨⟨h.1, hp⟩, h.2⟩) ih
+  | assume hp _ ih =>
+    exact semTyped_contract (fun _ _ hp hr => evals_assume hO hp hr)
+      (fun env hs h => hp env hs h.1) (fun _ h hp => ⟨⟨h.1, hp⟩, h.2⟩) ih
+  | ensuring _ hp ih => exact semTyped_ensuring hO ih fun env hs h => hp env hs h.1
+  | refine _ hp ih => exact semTyped_refine ih fun env hs h => hp env hs h.1
+  | unrefine _ ih => exact semTyped_unrefine ih
+  | dpair _ _ hx iha ihb =>
+    intro env hs hφ
+    obtain ⟨va, hva, hA⟩ := iha env hs hφ
+    obtain ⟨vb, hvb, hB⟩ := ihb env hs hφ
+    exact reduces_pair hO hva hA hvb (hasType_bind hO hV hx hB)
+  | fst _ ih => exact fun env hs hφ => reduces_first (ih env hs hφ)
+  | snd _ hx ih =>
+    intro env hs hφ
+    obtain ⟨a, r, -, hr, -, hB⟩ := reduces_second (ih env hs hφ)
+    exact ⟨r, hr, hasType_of_bind hO hV hx hB⟩
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha

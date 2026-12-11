@@ -392,6 +392,24 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     · exact ⟨_, _, _, List.mem_cons_self⟩
     · exact ⟨_, _, _, List.mem_cons_of_mem _ List.mem_cons_self⟩
 
+/-- A postcondition proved from the body: `inc(x: Int) = (x + 1) ensuring (res => x < res)` has
+the refinement type `{res: Int | x < res}`. -/
+example (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop} :
+    Typed O P S C (fun _ => True) [("x", .IntegerType)]
+      (.Ensuring (.Plus (.Variable "x") (.IntegerLiteral 1)) "res"
+        (.LessThan (.Variable "x") (.Variable "res")))
+      (.RefinementType "res" .IntegerType (.LessThan (.Variable "x") (.Variable "res"))) := by
+  refine .ensuring (.plus (.var .head) .int) ?_
+  rintro env ⟨env', w, rfl, -, hw⟩ - v hv
+  obtain ⟨i, rfl⟩ := hasType_int.mp hw
+  have hx : Evals O P (env_bind env' "x" (.IntV i)) (.Variable "x") (.IntV i) := evals_var
+  have hv' := Evals.unique hO hv (evals_plus hO hx ⟨0, by rw [eval]⟩)
+  subst hv'
+  have := evals_lt hO (evals_var_tail (y := "res") (v := .IntV (i + 1)) (by decide) hx)
+    (evals_var (env := env_bind env' "x" (.IntV i)) (x := "res") (v := .IntV (i + 1)))
+  have h : decide (i < i + 1) = true := decide_eq_true (by omega)
+  rwa [h] at this
+
 end
 
 end Stainless.Typing
