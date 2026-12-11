@@ -6,16 +6,18 @@ import Stainless.Typing.Match
 /-!
 # Data types in the judgment
 
-The open rules for the values of monomorphic sorts without invariants: a constructor applied to
-arguments of its fields' types (`semTyped_adt`), the test of a constructor (`semTyped_isCtor`),
-and the selection of a field where the test of its constructor holds (`semTyped_field`), which
-the condition of an `if` gives its branch.
+The open rules for the values of sorts: a constructor of a sort without an invariant applied to
+arguments whose values have its fields' types (`semTyped_adt`), the test of a constructor
+(`semTyped_isCtor`), and the selection of a field where the test of its constructor holds
+(`semTyped_field`), which the condition of an `if` gives its branch. A sort's type parameters
+are bound to its type arguments in the fields' types, so the rules hold for polymorphic sorts.
 
-The fields' types are ones whose values don't depend on the environment (`Closed`): the
-primitive types (`Prim.closed`), and the monomorphic sorts without invariants
-(`closed_adt`), so a sort's fields may be of the sort itself, as a list's tail is. The fields'
-types then don't refer to the earlier fields, and a field selected from a value has its type in
-every environment.
+For monomorphic sorts, the premises on the fields' types hold where these types are ones whose
+values don't depend on the environment (`Closed`): the primitive types (`Prim.closed`), and the
+monomorphic sorts without invariants (`closed_adt`), so a sort's fields may be of the sort
+itself, as a list's tail is. The fields' types then don't refer to the earlier fields, and a
+field selected from a value has its type in every environment (`Typed.adtClosed` and
+`Typed.fieldClosed`).
 -/
 
 namespace Stainless.Typing
@@ -62,17 +64,41 @@ theorem paramsHaveTypes_closed : ∀ {fields : List Param} {env env' : Env} {vs 
       exact paramsHaveTypes_cons.mpr ⟨hcl A List.mem_cons_self _ _ _ hv,
         paramsHaveTypes_closed (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) hvs⟩
 
-/-- ADT introduction under a context: a constructor of a monomorphic sort without an invariant,
-applied to arguments of its fields' types, which are closed. -/
+/-- ADT introduction under a context, for a sort with type parameters and without an invariant:
+the arguments' types give the values of the fields' types where the sort's type parameters are
+bound to the type arguments. -/
 theorem semTyped_adt (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id}
-    {fields : List Param} {args : List Expr} (hc : Ctor P c s fields) (hs : SortDef P s [] none)
-    (hcl : ∀ A ∈ param_types fields, Closed O P A) (hl : args.length = fields.length)
-    (ha : ∀ a A, (a, A) ∈ args.zip (param_types fields) → SemTypedIn O P Φ Γ a A) :
-    SemTypedIn O P Φ Γ (.ADT c [] args) (.ADTType s []) := by
+    {fields : List Param} {tparams : List Id} {targs As' : List Ty} {args : List Expr}
+    (hc : Ctor P c s fields) (hs : SortDef P s tparams none) (hl : args.length = As'.length)
+    (ha : ∀ a A, (a, A) ∈ args.zip As' → SemTypedIn O P Φ Γ a A)
+    (hf : ∀ env, Sat O P Γ env → Φ env → ∀ vs, ArgsHaveTypes O P env vs As' →
+      ParamsHaveTypes O P (.Env (bind_types tparams targs (env_types env)) []) vs fields) :
+    SemTypedIn O P Φ Γ (.ADT c targs args) (.ADTType s targs) := by
   intro env hs' hφ
-  obtain ⟨vs, hvs, hts⟩ := reduces_args hO (hl.trans (param_types_length _).symm)
-    fun a A h => ha a A h env hs' hφ
-  exact reduces_adt hO hvs hc hs (paramsHaveTypes_closed hcl hts) fun f hf => by cases hf
+  obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ha a A h env hs' hφ
+  exact reduces_adt hO hvs hc hs (hf env hs' hφ vs hts) fun f hf => by cases hf
+
+/-- ADT elimination under a context, for a sort with type parameters: the selection of a field
+of a constructor, where the test of the constructor holds, has a type `T'` that the field's
+type gives where the sort's type parameters are bound to the type arguments. -/
+theorem semTyped_field (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr}
+    {c s s' sel : Id} {tparams : List Id} {targs : List Ty} {inv : Option Id}
+    {fields : List Param} {t T' : Ty}
+    (he : SemTypedIn O P Φ Γ e (.ADTType s targs)) (hs : SortDef P s tparams inv)
+    (hc : Ctor P c s' fields) (hsel : field_type fields sel = some t)
+    (hT : ∀ env, Sat O P Γ env → Φ env → ∀ vs w,
+      HasType O P (field_env (.Env (bind_types tparams targs (env_types env)) []) fields vs sel)
+        w t → HasType O P env w T')
+    (hk : ∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) :
+    SemTypedIn O P Φ Γ (.ADTSelector e sel) T' := by
+  intro env hs' hφ
+  obtain ⟨v, hv, ht⟩ := he env hs' hφ
+  obtain ⟨d, vs, -, -, -, rfl, -⟩ := hasType_adt.mp ht
+  have hcd := Evals.unique hO (hk env hs' hφ) (evals_isConstructor hv)
+  have hcd' : c = d := of_decide_eq_true (Value.BoolV.inj hcd).symm
+  subst hcd'
+  obtain ⟨w, hw, hwt⟩ := reduces_selector hv ht hc hs hsel
+  exact ⟨w, hw, hT env hs' hφ vs w hwt⟩
 
 /-- The test of a constructor, under a context. -/
 theorem semTyped_isCtor {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {c s : Id}
@@ -82,25 +108,6 @@ theorem semTyped_isCtor {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {c
   obtain ⟨v, hv, ht⟩ := he env hs hφ
   obtain ⟨d, vs, -, -, -, rfl, -⟩ := hasType_adt.mp ht
   exact ⟨_, evals_isConstructor hv, hasType_bool.mpr ⟨_, rfl⟩⟩
-
-/-- ADT elimination under a context: the selection of a field of a constructor, where the test
-of the constructor holds, has the field's type, which is closed. -/
-theorem semTyped_field (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr}
-    {c s s' sel : Id} {inv : Option Id} {fields : List Param} {t : Ty}
-    (he : SemTypedIn O P Φ Γ e (.ADTType s [])) (hs : SortDef P s [] inv)
-    (hc : Ctor P c s' fields) (hsel : field_type fields sel = some t) (hcl : Closed O P t)
-    (hk : ∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) :
-    SemTypedIn O P Φ Γ (.ADTSelector e sel) t := by
-  intro env hs' hφ
-  obtain ⟨v, hv, ht⟩ := he env hs' hφ
-  obtain ⟨d, vs, -, -, -, rfl, -⟩ := hasType_adt.mp ht
-  have hcd := Evals.unique hO (hk env hs' hφ) (evals_isConstructor hv)
-  have hcd' : c = d := of_decide_eq_true (Value.BoolV.inj hcd).symm
-  subst hcd'
-  obtain ⟨w, hw, hwt⟩ := reduces_selector hv ht hc hs hsel
-  exact ⟨w, hw, hcl _ _ _ hwt⟩
-
-/-! ## Pattern matching -/
 
 /-- The pattern of the constructor `c` that binds its fields to `xs`. -/
 def ctorPattern (c : Id) (xs : List Id) : Pattern :=

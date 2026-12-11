@@ -199,12 +199,12 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     subst hg
     refine ⟨_, hdef, rfl, by simp [notFree_adt],
       .ite (.isCtor (.var .head))
-        (.ite (.isCtor (.field (.var .head) hs hcons (by simp [field_type]) hcl fun _ _ h => h.2))
+        (.ite (.isCtor (.fieldClosed (.var .head) hs hcons (by simp [field_type]) hcl fun _ _ h => h.2))
           (.callClosed (s := ⟨[], ["l"], [.ADTType "List" []], .IntegerType⟩)
             (by simp [Sig.union, Sig.extend]) (by simpa using hcl) Prim.int.closed rfl
-            (Typed.single (.field (.var .head) hs hcons (by simp [field_type]) hcl
+            (Typed.single (.fieldClosed (.var .head) hs hcons (by simp [field_type]) hcl
               fun _ _ h => h.1.2)) ?_)
-          (.field (.var .head) hs hcons (by simp [field_type]) Prim.int.closed
+          (.fieldClosed (.var .head) hs hcons (by simp [field_type]) Prim.int.closed
             fun _ _ h => h.1.2))
         .int⟩
     rintro env - ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, -⟩, -⟩ ws hws

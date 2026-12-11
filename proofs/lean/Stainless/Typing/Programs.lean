@@ -336,6 +336,27 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     exact hasType_refinement.mpr ⟨hv, holds_iff.mpr
       ⟨_, evals_var_tail (by decide) evals_var, rfl⟩⟩
 
+/-- A constructor of a monomorphic sort without an invariant, applied to arguments of its
+fields' types, which are closed. -/
+theorem Typed.adtClosed (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id} {fields : List Param} {args : List Expr}
+    (hc : Ctor P c s fields) (hs : SortDef P s [] none)
+    (hcl : ∀ A ∈ param_types fields, Closed O P A) (hl : args.length = fields.length)
+    (ha : ∀ a A, (a, A) ∈ args.zip (param_types fields) → Typed O P S C Φ Γ a A) :
+    Typed O P S C Φ Γ (.ADT c [] args) (.ADTType s []) :=
+  .adt hc hs (hl.trans (param_types_length _).symm) ha
+    fun _ _ _ _ hv => paramsHaveTypes_closed hcl hv
+
+/-- The selection of a field of a closed type, of a value of a monomorphic sort, where the test
+of the field's constructor holds. -/
+theorem Typed.fieldClosed {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {e : Expr} {c s s' sel : Id} {inv : Option Id} {fields : List Param}
+    {t : Ty} (he : Typed O P S C Φ Γ e (.ADTType s [])) (hs : SortDef P s [] inv)
+    (hc : Ctor P c s' fields) (hsel : field_type fields sel = some t) (hcl : Closed O P t)
+    (hk : ∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) :
+    Typed O P S C Φ Γ (.ADTSelector e sel) t :=
+  .field he hs hc hsel (fun _ _ _ _ _ hw => hcl _ _ _ hw) hk
+
 theorem notFree_adt (x s : Id) : NotFree x (.ADTType s []) := by
   intro ps h
   have : pair_type [] (.ADTType s []) (.ADTType s []) = some [] := by
@@ -354,10 +375,10 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     Typed O P Sig.empty (fun _ _ _ => True) (fun _ => True) []
         (.ADT "Some" [] [.IntegerLiteral 3]) (.ADTType "Opt" []) ∧
       SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
-  refine ⟨.adt hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
+  refine ⟨.adtClosed hO hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
     (by simp [notFree_adt]) (C := fun _ _ _ => True)
     (.ite (.isCtor (.var .head))
-      (.field (.var .head) hs hsome (by simp [field_type]) (Prim.int.closed) fun _ _ h => h.2)
+      (.fieldClosed (.var .head) hs hsome (by simp [field_type]) (Prim.int.closed) fun _ _ h => h.2)
       .int)⟩
   · simp only [param_types, List.mem_singleton]
     rintro A rfl
@@ -411,5 +432,36 @@ example (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop} :
   rwa [h] at this
 
 end
+
+/-- Polymorphic data types: with `Box[T]` a sort of the constructor `Box(v: T)`, `Box[Int](3)`
+is a value of `Box[Int]`, and `if (b is Box) b.v else 0` is an integer for `b` of `Box[Int]`. -/
+example (hO : O.Sound) {S : Sig} {C : Env → Id → List Value → Prop}
+    (hbox : Ctor P "Box" "Box" [.Param "v" (.TypeParameter "T")])
+    (hs : SortDef P "Box" ["T"] none) :
+    Typed O P S C (fun _ => True) []
+        (.ADT "Box" [.IntegerType] [.IntegerLiteral 3]) (.ADTType "Box" [.IntegerType]) ∧
+      Typed O P S C (fun _ => True) [("b", .ADTType "Box" [.IntegerType])]
+        (.IfExpr (.IsConstructor (.Variable "b") "Box") (.ADTSelector (.Variable "b") "v")
+          (.IntegerLiteral 0)) .IntegerType := by
+  have lookup_T (env : Env) : lookup_type (env_types (.Env (bind_types ["T"] [.IntegerType]
+      (env_types env)) [])) "T" = some (.TypeBinding "T" .IntegerType (env_types env)) := by
+    simp [bind_types, env_types, lookup_type]
+  refine ⟨.adt hbox hs (As' := [.IntegerType]) rfl ?_ ?_,
+    .ite (.isCtor (.var .head))
+      (.field (.var .head) hs hbox (t := .TypeParameter "T") (by simp [field_type]) ?_
+        fun _ _ h => h.2) .int⟩
+  · intro a A h
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact .int
+  · intro env _ _ vs hvs
+    cases hvs with
+    | cons hv hvs =>
+      cases hvs
+      exact paramsHaveTypes_cons.mpr
+        ⟨(hasType_typeParameter (lookup_T env)).mpr (Prim.int.hasType_env hv), paramsHaveTypes_nil⟩
+  · intro env _ _ vs w hw
+    cases vs <;> simp only [field_env, ↓reduceIte] at hw <;>
+      exact Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp hw)
 
 end Stainless.Typing
