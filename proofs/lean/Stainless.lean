@@ -15,6 +15,7 @@ import Stainless.Typing.Arrows
 import Stainless.Typing.Erasure
 import Stainless.Typing.Calls
 import Stainless.Typing.Lambdas
+import Stainless.Typing.Data
 import Stainless.Typing.Judgment
 import Stainless.Typing.Programs
 import Stainless.Typing.Recursion

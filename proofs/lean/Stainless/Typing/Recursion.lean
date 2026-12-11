@@ -144,6 +144,88 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
     simp [m, lastArgs, env_vars, Binding.value]
   · simp [Sig.extend, hgf, Sig.empty] at hg
 
+theorem select_field_mem : ∀ {fields : List Param} {vs : List Value} {sel : Id} {w : Value},
+    select_field fields vs sel = .Ok w → w ∈ vs
+  | [], _, _, _, h => by simp [select_field] at h
+  | .Param _ _ :: _, [], _, _, h => by simp [select_field] at h
+  | .Param f _ :: fs, v :: vs, sel, w, h => by
+    simp only [select_field] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (select_field_mem h)
+
+/-- A selected field is a field of the value of the selection's expression. -/
+theorem evals_selector_inv (hO : O.Sound) {env : Env} {e : Expr} {sel : Id} {w : Value}
+    (h : Evals O P env (.ADTSelector e sel) w) :
+    ∃ c tps vs, Evals O P env e (.ADTV c tps vs) ∧ w ∈ vs := by
+  obtain ⟨n, hn⟩ := h
+  rw [eval] at hn
+  split at hn
+  · next v hv =>
+    split at hn
+    · next c tps vs =>
+      obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+      dsimp only at hn
+      split at hn
+      · next k _ =>
+        obtain ⟨d, s, fields⟩ := k
+        exact ⟨c, tps, vs, ⟨n, hv⟩, select_field_mem hn⟩
+      all_goals cases hn
+    all_goals cases hn
+  all_goals cases hn
+
+/-- A recursive function on lists is total: with `List` a sort of the constructors `Nil` and
+`Cons(h: Int, t: List)`, `last(l: List): Int = if (l is Cons) (if (l.t is Cons) last(l.t) else
+l.h) else 0`, by the size of the argument's value. The call is on a field of the argument, which
+is smaller. -/
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    (hcons : Ctor P "Cons" "List" [.Param "h" .IntegerType, .Param "t" (.ADTType "List" [])])
+    (hs : SortDef P "List" [] none)
+    (hdef : Defines P "last" [] ["l"] (.IfExpr (.IsConstructor (.Variable "l") "Cons")
+      (.IfExpr (.IsConstructor (.ADTSelector (.Variable "l") "t") "Cons")
+        (.FunctionInvocation "last" [] [.ADTSelector (.Variable "l") "t"])
+        (.ADTSelector (.Variable "l") "h"))
+      (.IntegerLiteral 0))) :
+    SigSound O P ((Sig.empty.extend "last" ⟨[], ["l"], [.ADTType "List" []], .IntegerType⟩).union
+      Sig.empty) := by
+  let m : Id → List Value → Nat := fun _ vs => match vs with
+    | [v] => sizeOf v
+    | _ => 0
+  have hcl := closed_adt (O := O) hO hs
+  refine sigSound_rec hO hV hT sigSound_empty m fun g s hg => ?_
+  by_cases hgf : g = "last"
+  · subst hgf
+    simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg
+    subst hg
+    refine ⟨_, hdef, rfl, by simp [notFree_adt],
+      .ite (.isCtor (.var .head))
+        (.ite (.isCtor (.field (.var .head) hs hcons (by simp [field_type]) hcl fun _ _ h => h.2))
+          (.callClosed (s := ⟨[], ["l"], [.ADTType "List" []], .IntegerType⟩)
+            (by simp [Sig.union, Sig.extend]) (by simpa using hcl) Prim.int.closed rfl
+            (Typed.single (.field (.var .head) hs hcons (by simp [field_type]) hcl
+              fun _ _ h => h.1.2)) ?_)
+          (.field (.var .head) hs hcons (by simp [field_type]) Prim.int.closed
+            fun _ _ h => h.1.2))
+        .int⟩
+    rintro env - ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, -⟩, -⟩ ws hws
+    obtain ⟨lv, vs', bs', rfl, rfl, hbs'⟩ := bind_all_cons_inv hbs
+    cases vs' <;> simp [bind_all] at hbs'
+    subst hbs'
+    obtain ⟨w, ws', rfl, hw, hws'⟩ := evalsList_cons_inv hws
+    have : ws' = [] := EvalsList.unique hO hws' evalsList_nil
+    subst this
+    obtain ⟨c, tps', fvs, hl, hmem⟩ := evals_selector_inv hO hw
+    have hlv : lv = .ADTV c tps' fvs := by
+      simpa [lookup_var] using lookup_of_evals_var hl
+    subst hlv
+    have := List.sizeOf_lt_of_mem hmem
+    intro _
+    simp only [lastArgs, env_vars, List.length_cons, List.length_nil, Nat.sub_self,
+      List.drop_zero, List.map_cons, List.map_nil, Binding.value]
+    simp only [m, Value.ADTV.sizeOf_spec]
+    omega
+  · simp [Sig.extend, hgf, Sig.empty] at hg
+
 end
 
 end Stainless.Typing

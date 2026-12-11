@@ -7,6 +7,7 @@ import Stainless.Typing.Erasure
 import Stainless.Typing.Calls
 import Stainless.Typing.Instances
 import Stainless.Typing.Lambdas
+import Stainless.Typing.Data
 
 /-!
 # The typing judgment
@@ -15,7 +16,9 @@ A typing judgment for a first fragment of Stainless's expressions, and its sound
 expression that the judgment types evaluates, in every environment of the context, to a value
 of the type (`Typed.sound`). The judgment is SystemFR's, on the rules that hold of the
 semantics: variables, literals, `let`, `if`, pairs and their projections, lambdas and their
-applications, calls to the program's functions, and subsumption, whose side condition is the inclusion of the
+applications, calls to the program's functions, the values of data types (constructors,
+constructor tests, and fields selected where the test of their constructor holds, see
+`Typing/Data.lean`), and subsumption, whose side condition is the inclusion of the
 types' values. Function types are total, so soundness is stated of programs whose function types
 are (`Total`).
 
@@ -109,6 +112,16 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ f (.PiType ps B) → args.length = ps.length →
       (∀ a A, (a, A) ∈ args.zip (param_types ps) → Typed O P S C Φ Γ a A) →
       Typed O P S C Φ Γ (.Application f args) B
+  | adt {Φ Γ c s fields args} : Ctor P c s fields → SortDef P s [] none →
+      (∀ A ∈ param_types fields, Closed O P A) → args.length = fields.length →
+      (∀ a A, (a, A) ∈ args.zip (param_types fields) → Typed O P S C Φ Γ a A) →
+      Typed O P S C Φ Γ (.ADT c [] args) (.ADTType s [])
+  | isCtor {Φ Γ e c s args} : Typed O P S C Φ Γ e (.ADTType s args) →
+      Typed O P S C Φ Γ (.IsConstructor e c) .BooleanType
+  | field {Φ Γ e c s s' sel inv fields t} : Typed O P S C Φ Γ e (.ADTType s []) →
+      SortDef P s [] inv → Ctor P c s' fields → field_type fields sel = some t → Closed O P t →
+      (∀ env, Sat O P Γ env → Φ env → Evals O P env (.IsConstructor e c) (.BoolV true)) →
+      Typed O P S C Φ Γ (.ADTSelector e sel) t
   | erased {Φ Γ e T} : Erasable T → Typed O P S C Φ Γ e T → Typed O P S C Φ Γ e (erase T)
   | call {Φ Γ f s tps args As' B'} : S f = some s →
       args.length = As'.length → (∀ a A, (a, A) ∈ args.zip As' → Typed O P S C Φ Γ a A) →
@@ -183,6 +196,10 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     exact semTyped_lams hO hV hg (fun x => notFree_erase x _) (fun _ _ => hasType_erase hO hB)
       (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
+  | adt hc hs hcl hl _ ih => exact semTyped_adt hO hc hs hcl hl ih
+  | isCtor _ ih => exact semTyped_isCtor ih
+  | field _ hs hc hsel hcl hk ih =>
+    exact semTyped_field hO ih hs hc hsel hcl fun env hs' h => hk env hs' h.1
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha

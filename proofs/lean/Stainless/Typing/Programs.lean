@@ -68,6 +68,24 @@ theorem Typed.callPrim {S : Sig} {C : Env → Id → List Value → Prop} {Φ : 
     Typed O P S C Φ Γ (.FunctionInvocation f tps args) s.result :=
   .call hf hl ha (fun _ _ _ _ hv => hv.prim hAs) (fun _ _ _ _ _ _ _ _ hr => hB.hasType_env hr) hc
 
+theorem ArgsHaveTypes.closed {env env' : Env} : ∀ {vs : List Value} {As : List Ty},
+    (∀ A ∈ As, Closed O P A) → ArgsHaveTypes O P env vs As → ArgsHaveTypes O P env' vs As
+  | _, _, _, .nil => .nil
+  | _, _, hp, .cons hv hvs =>
+    .cons (hp _ List.mem_cons_self _ _ _ hv)
+      (ArgsHaveTypes.closed (fun A hA => hp A (List.mem_cons_of_mem _ hA)) hvs)
+
+/-- A call to a function of closed types (such as primitive types and monomorphic sorts without
+invariants) has the signature's types. -/
+theorem Typed.callClosed {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {f : Id} {s : Signature} {tps : List Ty} {args : List Expr}
+    (hf : S f = some s) (hAs : ∀ A ∈ s.types, Closed O P A) (hB : Closed O P s.result)
+    (hl : args.length = s.types.length)
+    (ha : ∀ a A, (a, A) ∈ args.zip s.types → Typed O P S C Φ Γ a A)
+    (hc : ∀ env, Sat O P Γ env → Φ env → ∀ vs, EvalsList O P env args vs → C env f vs) :
+    Typed O P S C Φ Γ (.FunctionInvocation f tps args) s.result :=
+  .call hf hl ha (fun _ _ _ _ hv => hv.closed hAs) (fun _ _ _ _ _ _ _ _ hr => hB _ _ _ hr) hc
+
 /-- A call to a polymorphic function has the signature's types with the type arguments for the
 type parameters: the arguments' types `As'` are the parameter types, and the result type is
 `B'`, up to that instantiation (`TR`). The result type doesn't refer to the parameters. -/
@@ -317,6 +335,35 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     subst hw'
     exact hasType_refinement.mpr ⟨hv, holds_iff.mpr
       ⟨_, evals_var_tail (by decide) evals_var, rfl⟩⟩
+
+theorem notFree_adt (x s : Id) : NotFree x (.ADTType s []) := by
+  intro ps h
+  have : pair_type [] (.ADTType s []) (.ADTType s []) = some [] := by
+    simp [pair_type, pair_types, join_pairs]
+  rw [this] at h
+  cases h
+  simp
+
+/-- Data types: with `Opt` a sort of the constructors `None` and `Some(v: Int)`, `Some(3)` is a
+value of `Opt`, and `get(o: Opt): Int = if (o is Some) o.v else 0` is total. The selection
+`o.v` is typed where the test `o is Some` holds, which the `if` gives its branch. -/
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    (hsome : Ctor P "Some" "Opt" [.Param "v" .IntegerType]) (hs : SortDef P "Opt" [] none)
+    (hdef : Defines P "get" [] ["o"] (.IfExpr (.IsConstructor (.Variable "o") "Some")
+      (.ADTSelector (.Variable "o") "v") (.IntegerLiteral 0))) :
+    Typed O P Sig.empty (fun _ _ _ => True) (fun _ => True) []
+        (.ADT "Some" [] [.IntegerLiteral 3]) (.ADTType "Opt" []) ∧
+      SigSound O P (Sig.empty.extend "get" ⟨[], ["o"], [.ADTType "Opt" []], .IntegerType⟩) := by
+  refine ⟨.adt hsome hs ?_ rfl ?_, sigSound_extend hO hV hT sigSound_empty hdef rfl
+    (by simp [notFree_adt]) (C := fun _ _ _ => True)
+    (.ite (.isCtor (.var .head))
+      (.field (.var .head) hs hsome (by simp [field_type]) (Prim.int.closed) fun _ _ h => h.2)
+      .int)⟩
+  · simp only [param_types, List.mem_singleton]
+    rintro A rfl
+    exact Prim.int.closed
+  · simpa [param_types] using Typed.single (O := O) (P := P) (S := Sig.empty)
+      (C := fun _ _ _ => True) (Φ := fun _ => True) (Γ := []) .int
 
 end
 
