@@ -295,6 +295,9 @@ trait HeapApproximationPoints extends HeapApproximations {
     /** The path, as written in the source. */
     def asString: String = HeapAccessor.asString(variable, accessors)
 
+    /** Whether the variable holds the target itself, through no slot. */
+    def isDirect: Boolean = slots.isEmpty
+
     /** The values the path goes through or ends at. */
     def values: Set[HeapValue] = target match {
       case value: HeapValue => slots.map(_.owner).toOrderedSet + value
@@ -1169,6 +1172,13 @@ trait HeapApproximationPoints extends HeapApproximations {
 
       resolveDependencyGraph(graph).dependenciesOn(graph.targets)
     }
+
+    /** Whether `slot` holds its original, first registered at `site`: whether `site` is the first read of a slot nothing assigned. */
+    def isFirstReadAt(slot: HeapSlot, site: ExpressionID): Boolean =
+      resolveValues(slot).exists {
+        case original: HeapOriginalValue => original.slot == slot && original.site == site
+        case _ => false
+      }
 
     /** Whether every variable path reaching what `source` points to goes through `source`, none of it being hidden behind an opaque location. */
     def isFresh(source: HeapObject): Boolean = {

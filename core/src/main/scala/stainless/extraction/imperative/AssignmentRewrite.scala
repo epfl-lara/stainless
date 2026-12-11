@@ -67,8 +67,8 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
   }
 
   /** What the rewrite knows at an expression: the analysis of the function it is in, the variables the body declares, those in
-   * scope with their declarations, the calls whose results variables in scope hold, those of these variables a write back reads, and
-   * the calls of the body whose results a write back reads.
+   * scope with their declarations, the calls whose results variables in scope hold, those of these variables a write back reads, the
+   * calls of the body whose results a write back reads, and the reads of elements already checked where they were first met.
    */
   case class RewriteContext(
     analysis: HeapApproximationAnalysis,
@@ -76,7 +76,8 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
     writingCalls: Set[ExpressionID],
     scope: Map[Identifier, ValDef],
     resultCalls: Map[Identifier, ProgramPoint],
-    pendingResults: Set[Identifier]
+    pendingResults: Set[Identifier],
+    checkedReads: Set[ExpressionID]
   ) {
     /** The context in the function whose full body is `fullBody`: its own analysis when it has one, with `params` in scope. */
     def withFunction(fullBody: Expr, params: Seq[ValDef]): RewriteContext = {
@@ -102,6 +103,10 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         pendingResults = if (isPending) pendingResults + vd.id else pendingResults
       )
     }
+
+    /** The context where the reads `reads` are already checked. */
+    def withCheckedReads(reads: Seq[Expr]): RewriteContext =
+      copy(checkedReads = checkedReads ++ reads.map(ExpressionID(_)))
 
     /** Whether the call `e` has its result read by a write back, so that it writes into its arguments. */
     def isWritingCall(e: Expr): Boolean =
@@ -141,7 +146,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         case _ => OrderedSet.empty
       }(body)
 
-      RewriteContext(analysis, declared, writingCalls, analysis.graph.parameters.map(vd => vd.id -> vd).toOrderedMap, OrderedMap.empty, OrderedSet.empty)
+      RewriteContext(analysis, declared, writingCalls, analysis.graph.parameters.map(vd => vd.id -> vd).toOrderedMap, OrderedMap.empty, OrderedSet.empty, OrderedSet.empty)
     }
 
     private def isWrittenBack(vd: ValDef, rest: Expr): Boolean = exprOps.exists {
@@ -157,8 +162,8 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
   }
 
   /** Rewrites `body` from its heap `analysis`, in two passes. `transformAssignment` makes the refreshes of each mutation, write back
-   * and call that mutates a capture follow it, and each update and call assert the distinct indices it relies on. `transformDeclaration`
-   * then makes each variable assigned a `var`.
+   * and call that mutates a capture follow it, and each update, first read of an element and call assert the distinct indices it relies
+   * on. `transformDeclaration` then makes each variable assigned a `var`.
    */
   class AssignmentRewriter(body: Expr, analysis: HeapApproximationAnalysis)(using symbols: Symbols) {
     private lazy val capturedMutations: Map[Identifier, Set[Identifier]] = analysis.functionAnalyses
@@ -226,38 +231,60 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         builder(children.map(transformAssignment(context, _))).copiedFrom(e)
       }
 
-      def refreshed(e: Expr, refreshes: Seq[Refresh]): Expr =
-        transformAssignment(context, Block(refreshes.map(refreshStatement(context, e, _)), UnitLiteral().copiedFrom(e)).copiedFrom(e))
+      def refreshed(e: Expr, refreshes: Seq[Refresh], within: RewriteContext): Expr =
+        transformAssignment(within, Block(refreshes.map(refreshStatement(context, e, _)), UnitLiteral().copiedFrom(e)).copiedFrom(e))
 
       def asserted(e: Expr, assertions: Seq[Expr], rest: Expr): Expr =
         assertions.foldRight(rest)(withAssertion(context, e, _, _))
 
       def transformWriteBack(e: Assignment): Expr = (e, context.resolveHeapAt(e)) match {
-        case (ParameterWriteBack(target), Some(heap)) => refreshed(e, writeBackRefreshes(context, e, heap, target))
-        case (ParameterWriteBack(_), None) if context.isAnalyzed(e) => refreshed(e, Seq.empty)
+        case (ParameterWriteBack(target), Some(heap)) => refreshed(e, writeBackRefreshes(context, e, heap, target), context)
+        case (ParameterWriteBack(_), None) if context.isAnalyzed(e) => refreshed(e, Seq.empty, context)
         case _ => transformChildren(e)
       }
 
-      def transformMutation(e: Expr, receiver: Expr, accessor: HeapAccessor, value: Expr): Expr = context.resolveHeapAt(e) match {
-        case Some(heap) => refreshed(e, mutationRefreshes(context, e, heap, receiver, accessor, value))
-        case None if context.isAnalyzed(e) => refreshed(e, Seq.empty)
-        case None => transformChildren(e)
+      def readIndicesOf(read: Expr, collection: Expr, index: Expr): Seq[(Expr, Expr)] = {
+        if (!symbols.isMutableType(read.getType) || context.checkedReads(ExpressionID(read))) {
+          return Seq.empty
+        }
+
+        context.resolveHeapAt(read).toSeq.flatMap(readIndices(context, read, _, collection, index))
+      }
+
+      def readIndicesAt(e: Expr): Seq[(Expr, Expr)] = e match {
+        case read: ArraySelect => readIndicesOf(read, read.array, read.index)
+        case read: MutableMapApply => readIndicesOf(read, read.map, read.key)
+        case _ => Seq.empty
+      }
+
+      def transformRead(e: Expr): Expr =
+        asserted(e, distinctAssertions(e, readIndicesAt(e)), transformChildren(e))
+
+      def transformMutation(e: Expr, receiver: Expr, accessor: HeapAccessor, value: Expr, writtenIndices: Seq[(Expr, Expr)]): Expr = {
+        val heap = context.resolveHeapAt(e)
+
+        if (heap.isEmpty && !context.isAnalyzed(e)) {
+          return transformChildren(e)
+        }
+
+        val reads = exprOps.collectPreorder[Expr] {
+          case read @ (_: ArraySelect | _: MutableMapApply) => Seq(read)
+          case _ => Seq.empty
+        }(receiver)
+        val assertions = distinctAssertions(e, reads.flatMap(readIndicesAt) ++ writtenIndices)
+        val refreshes = heap.toSeq.flatMap(mutationRefreshes(context, e, _, receiver, accessor, value))
+
+        asserted(e, assertions, refreshed(e, refreshes, context.withCheckedReads(reads)))
       }
 
       def transformFieldAssignment(e: FieldAssignment): Expr =
-        transformMutation(e, e.obj, FieldAccessor(e.selector), e.value)
+        transformMutation(e, e.obj, FieldAccessor(e.selector), e.value, Seq.empty)
 
-      def transformArrayUpdate(e: ArrayUpdate): Expr = {
-        val assertions = distinctAssertions(e, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.array, e.index)))
+      def transformArrayUpdate(e: ArrayUpdate): Expr =
+        transformMutation(e, e.array, ElementAccessor(e.index), e.value, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.array, e.index)))
 
-        asserted(e, assertions, transformMutation(e, e.array, ElementAccessor(e.index), e.value))
-      }
-
-      def transformMutableMapUpdate(e: MutableMapUpdate): Expr = {
-        val assertions = distinctAssertions(e, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.map, e.key)))
-
-        asserted(e, assertions, transformMutation(e, e.map, ElementAccessor(e.key), e.value))
-      }
+      def transformMutableMapUpdate(e: MutableMapUpdate): Expr =
+        transformMutation(e, e.map, ElementAccessor(e.key), e.value, context.resolveHeapAt(e).toSeq.flatMap(updateIndices(context, _, e.map, e.key)))
 
       def transformApplyLetRec(e: ApplyLetRec): Expr = {
         val heap = context.resolveHeapAt(e)
@@ -303,6 +330,8 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         case e: FieldAssignment => transformFieldAssignment(e)
         case e: ArrayUpdate => transformArrayUpdate(e)
         case e: MutableMapUpdate => transformMutableMapUpdate(e)
+        case e: ArraySelect => transformRead(e)
+        case e: MutableMapApply => transformRead(e)
         case e: ApplyLetRec => transformApplyLetRec(e)
         case e: FunctionInvocation if context.isWritingCall(e) => asserted(e, context.resolveHeapAt(e).toSeq.flatMap(argumentAssertions(context, e, _, e.args)), transformChildren(e))
         case e: Application if context.isWritingCall(e) => asserted(e, context.resolveHeapAt(e).toSeq.flatMap(argumentAssertions(context, e, _, e.args)), transformChildren(e))
@@ -426,6 +455,23 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
             first.index -> second.index
         }
       }
+    }
+
+    private def readIndices(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, collection: Expr, index: Expr): Seq[(Expr, Expr)] = {
+      def isSharedThroughSlots(read: HeapElement, other: HeapElement)(element: HeapElement, dependency: HeapTargetDependency): Boolean =
+        !dependency.isDirect && !dependency.isReachable(read) && !dependency.isReachable(other)
+
+      heap.resolveValues(context.analysis.resolveLocation(heap, collection)).toSeq
+        .map(receiver => HeapElement(receiver, ElementAccessor(index)))
+        .filter(read => heap.isFirstReadAt(read, ExpressionID(tree)))
+        .flatMap { read =>
+          val others = heap.resolveElements(read.owner).filter(_ != read)
+          val paths = (read +: others).map(element => element -> contentPaths(heap, element)).toMap
+
+          others
+            .filter(other => needsDistinctIndices(heap, paths, read, other)(isSharedThroughSlots(read, other)))
+            .map(other => index -> other.index)
+        }
     }
 
     private def argumentAssertions(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, args: Seq[Expr]): Seq[Expr] = {
