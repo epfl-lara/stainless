@@ -52,34 +52,9 @@ object i1251b {
     assert(cond2 ==> (bbbb3.fff.ff1(j).f.value == b3Old1j))
   }
 
-  def mutateArrReplace(arr: Array[Box], i: Int, v: Int): Unit = {
-    require(0 <= i && i < arr.length)
-    arr(i) = Box(v)
-  }
-
   def mutateArrModify(arr: Array[Box], i: Int, v: Int): Unit = {
     require(0 <= i && i < arr.length)
     arr(i).value = v
-  }
-
-  def h2Replace(arr1: Array[Box], arr2: Array[Box], cond: Boolean, i: Int, j: Int): Unit = {
-    require(0 <= i && i < arr1.length && i < arr2.length)
-    require(0 <= j && j < arr1.length && j < arr2.length)
-
-    val old1i = arr1(i).value
-    val old1j = arr1(j).value
-    val old2i = arr2(i).value
-    val old2j = arr2(j).value
-
-    val arr = if (cond) arr1 else arr2
-
-    mutateArrReplace(arr, i, 456)
-
-    assert((i != j) ==> (arr1(j).value == old1j && arr2(j).value == old2j))
-    assert(cond ==> (arr2(i).value == old2i && arr2(j).value == old2j))
-    assert(cond ==> (arr1(i).value == 456))
-    assert(!cond ==> (arr1(i).value == old1i && arr1(j).value == old1j))
-    assert(!cond ==> (arr2(i).value == 456))
   }
 
   def h2Modify(arr1: Array[Box], arr2: Array[Box], cond: Boolean, i: Int, j: Int): Unit = {

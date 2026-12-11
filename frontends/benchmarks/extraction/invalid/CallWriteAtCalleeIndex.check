@@ -1,0 +1,5 @@
+[ Error  ] CallWriteAtCalleeIndex.scala:15:5: this call replaces an element of a collection whose other elements are known here, at a position the call cannot compare with theirs:
+[ Error  ]   it replaces the element `k` of the Array passed as `a`, indexed by `k` of the callee
+[ Error  ]   the element `1` of the Array passed as `a` may be the same element
+               putNext(a, i, 5)
+               ^^^^^^^^^^^^^^^^

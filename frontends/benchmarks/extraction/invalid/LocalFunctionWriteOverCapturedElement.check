@@ -1,0 +1,5 @@
+[ Error  ] LocalFunctionWriteOverCapturedElement.scala:13:5: this call replaces an element of a collection whose other elements are known here, at a position the call cannot compare with theirs:
+[ Error  ]   it may replace an element of the Array passed as `a`, which `a` reaches
+[ Error  ]   the element `1` of the Array passed as `a` may be the same element
+               put()
+               ^^^^^

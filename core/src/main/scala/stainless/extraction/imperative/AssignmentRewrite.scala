@@ -288,7 +288,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
 
       def transformApplyLetRec(e: ApplyLetRec): Expr = {
         val heap = context.resolveHeapAt(e)
-        val assertions = heap.toSeq.filter(_ => context.isWritingCall(e) || capturedMutations(e.id).nonEmpty).flatMap(argumentAssertions(context, e, _, e.args))
+        val assertions = heap.toSeq.filter(_ => context.isWritingCall(e) || capturedMutations(e.id).nonEmpty).flatMap(callAssertions(context, e, _, e.args))
         val called = heap match {
           case Some(heap) if capturedMutations(e.id).nonEmpty =>
             val result = ValDef.fresh("result", e.getType).copiedFrom(e)
@@ -333,7 +333,7 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
         case e: ArraySelect => transformRead(e)
         case e: MutableMapApply => transformRead(e)
         case e: ApplyLetRec => transformApplyLetRec(e)
-        case e: FunctionInvocation if context.isWritingCall(e) => asserted(e, context.resolveHeapAt(e).toSeq.flatMap(argumentAssertions(context, e, _, e.args)), transformChildren(e))
+        case e: FunctionInvocation if context.isWritingCall(e) => asserted(e, context.resolveHeapAt(e).toSeq.flatMap(callAssertions(context, e, _, e.args)), transformChildren(e))
         case e: Application if context.isWritingCall(e) => asserted(e, context.resolveHeapAt(e).toSeq.flatMap(argumentAssertions(context, e, _, e.args)), transformChildren(e))
         case e: Annotated => transformAnnotated(e)
         case _ => transformChildren(e)
@@ -502,6 +502,15 @@ trait AssignmentRewrites extends HeapApproximationAnalyses {
       } yield indices
 
       distinctAssertions(tree, differences)
+    }
+
+    private def callAssertions(context: RewriteContext, tree: Expr, heap: HeapPointApproximation, args: Seq[Expr]): Seq[Expr] = {
+      val before = context.analysis.resolveParentHeap(context.analysis.graph.points(ExpressionID(tree)))
+      val replaced = heap.resolveReplacedElements(before).flatMap { element =>
+        before.resolveElements(element.owner).filter(_ != element).map(other => element.index -> other.index)
+      }
+
+      argumentAssertions(context, tree, heap, args) ++ distinctAssertions(tree, replaced)
     }
 
     private def pathRefresh(context: RewriteContext, tree: Expr, identifier: Identifier, accessors: Seq[HeapAccessor], value: Expr, condition: Set[HeapTargetCondition]): Refresh = {

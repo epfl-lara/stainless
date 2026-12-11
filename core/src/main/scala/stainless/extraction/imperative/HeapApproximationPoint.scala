@@ -1050,6 +1050,20 @@ trait HeapApproximationPoints extends HeapApproximations {
         case location: HeapValueLocation if !before.contains(location) => location
       }
 
+    /** The elements of mutable type that hold something else than in `before`, apart from those that only registered their original. */
+    def resolveReplacedElements(before: HeapPointApproximation)(using symbols: Symbols): Seq[HeapElement] = {
+      def holdsOriginal(element: HeapElement): Boolean =
+        resolveValues(element).forall {
+          case original: HeapOriginalValue => original.slot == element
+          case _ => false
+        }
+
+      objects.keySet.toSeq.collect {
+        case element: HeapElement if symbols.isMutableType(element.tpe) && before.references.get(element) != references.get(element) && !holdsOriginal(element) =>
+          element
+      }
+    }
+
     /** Imports the slots `other` assigned, the locations it created and the originals it registered. */
     def withOverride(other: HeapPointApproximation): HeapPointApproximation = {
       val sources = other.references.sources.filter {
