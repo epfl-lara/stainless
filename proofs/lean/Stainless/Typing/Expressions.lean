@@ -95,6 +95,33 @@ theorem Typed.error {T : Ty} (h : ∀ env, Sat O P Γ env → Φ env → False) 
     Typed O P S C Φ Γ .Error T :=
   .absurd h
 
+
+/-- A constructor applied with a size annotation: the value of the constructor, whatever the
+size, which is an integer. -/
+theorem Typed.sizedADT (hO : O.Sound) {c : Id} {tps : List Ty} {args : List Expr} {size : Expr}
+    {T : Ty} (ha : Typed O P S C Φ Γ (.ADT c tps args) T)
+    (hs : Typed O P S C Φ Γ size .IntegerType) :
+    Typed O P S C Φ Γ (.SizedADT c tps args size) T :=
+  .op (args := [.ADT c tps args, size]) (As := [T, .IntegerType]) rfl (by
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+      or_false, Prod.mk.injEq]
+    rintro _ _ (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+    · exact ha
+    · exact hs) fun env _ _ vs hvs hts => by
+    obtain ⟨v, vs', rfl, ⟨n, hn⟩, hvs'⟩ := evalsList_cons_inv hvs
+    obtain ⟨w, _, rfl, ⟨k, hk⟩, -⟩ := evalsList_cons_inv hvs'
+    cases hts with
+    | cons hT _ =>
+      refine ⟨v, ⟨Max.max n k, ?_⟩, hT⟩
+      have hn' := eval_mono hO (Int.le_max_left n k) hn
+      have hk' := eval_mono hO (Int.le_max_right n k) hk
+      rw [eval]; rw [eval] at hn'
+      split at hn'
+      · rw [hk']
+        exact hn'
+      · cases hn'
+      · cases hn'
+
 end
 
 end Stainless.Typing
