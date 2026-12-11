@@ -303,6 +303,11 @@ theorem resolve_all_eq {rho : List IdPair} {ts us : List Ty} {ps : List IdPair}
     erase_all (O.resolve_all tenv ts) = erase_all (O.resolve_all tenv us) :=
   res_types hO tenv ts (fun t _ => res_all hO _ t (Nat.lt_succ_self _)) rho us ps h
 
+theorem resolve_type_eq {rho : List IdPair} {t u : Ty} {ps : List IdPair}
+    (tenv : List TypeBinding) (h : pair_type rho t u = some ps) :
+    erase (O.resolve tenv t) = erase (O.resolve tenv u) :=
+  res_all hO _ t (Nat.lt_succ_self _) tenv rho u ps h
+
 theorem resolve_params_eq {rho : List IdPair} {ps qs : List Param} {xs : List IdPair}
     (tenv : List TypeBinding) (h : pair_params rho ps qs = some xs) :
     erase_params (O.resolve_params tenv ps) = erase_params (O.resolve_params tenv qs) :=
