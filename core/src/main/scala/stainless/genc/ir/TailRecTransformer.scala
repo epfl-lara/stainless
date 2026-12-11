@@ -3,7 +3,6 @@ package genc
 package ir
 
 import inox.collections.*
-import inox.utils.UniqueCounter
 
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
@@ -115,9 +114,9 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     */
   private def rewriteToALoop(fd: FunDef): FunDef = fd.body match {
     case FunBodyAST(body) =>
-      val newParams = fd.params.map(p => ValDef(freshId(p.id), p.typ, isVar = true))
+      val newParams = fd.params.map(p => ValDef(freshNames(p.id), p.typ, isVar = true))
       val newParamMap = fd.params.zip(newParams).toOrderedMap
-      lazy val labelName = freshId("label")
+      lazy val labelName = freshNames("label")
       val bodyWithNewParams = replaceBindings(newParamMap, body)
       val declarations = newParamMap.toList.map { case (old, nw) => Decl(nw, Some(Binding(old))) }
       val (newBody, usesLabel) = replaceRecursiveCalls(fd, bodyWithNewParams, newParams.toList, labelName)
@@ -145,7 +144,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
         case While(cond, loopBody) =>
           While(this.rec(cond), this.rec(loopBody)(using true)) -> inNestedLoop
         case Return(App(FunVal(fdcall), _, args)) if fdcall == fd && args.length == valdefs.length =>
-          val tmpValDefs = valdefs.map(vd => ValDef(freshId(vd.id), vd.typ, isVar = false))
+          val tmpValDefs = valdefs.map(vd => ValDef(freshNames(vd.id), vd.typ, isVar = false))
           val tmpDecls = tmpValDefs.zip(args).map { case (vd, arg) => Decl(vd, Some(arg)) }
           val valdefAssign = valdefs.zip(tmpValDefs).map { case (vd, tmp) => Assign(Binding(vd), Binding(tmp)) }
           val jump =
@@ -185,6 +184,8 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   }
 
   override protected def rec(prog: from.Prog)(using Unit): to.Prog = {
+    // The variables and the labels of the loops get names that the program does not use
+    freshNames.reserve(prog)
     super.rec {
       val newFdsMap = prog.functions.map { fd => 
         val fdWithTailRecUnitInReturn = putTailRecursiveUnitCallInReturn(fd)
@@ -201,7 +202,5 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     }
   }
 
-  private def freshId(id: String): to.Id = id + "_" + freshCounter.next(id)
-
-  private val freshCounter = new UniqueCounter[String]()
+  private val freshNames = new FreshNames[from.type](from)
 }
