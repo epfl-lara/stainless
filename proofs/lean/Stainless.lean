@@ -24,5 +24,6 @@ import Stainless.Typing.Primitives
 import Stainless.Typing.Arith
 import Stainless.Typing.Literals
 import Stainless.Typing.Expressions
+import Stainless.Typing.Subtyping
 import Stainless.Instance
 import Stainless.Typing.Instances
