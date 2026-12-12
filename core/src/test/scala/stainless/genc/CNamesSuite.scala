@@ -15,7 +15,7 @@ class CNamesSuite extends AnyFunSuite:
     val names: Seq[String] = path.split('.').toSeq
     Path(names.last, names.init)
 
-  private def names(definitions: Definition*): Seq[String] = CNames.names(definitions, CNames.reserved)
+  private def names(definitions: Definition*): Seq[String] = CNames.names(definitions, CNames.keywords)
 
   test("A definition has its source name when no other definition has it"):
     assert(names(definition("pkg.A.f"), definition("pkg.B.g")) == Seq("f", "g"))
@@ -40,6 +40,8 @@ class CNamesSuite extends AnyFunSuite:
 
   test("A definition that has a reserved name is qualified, or numbered when nothing encloses it"):
     assert(names(definition("A.register"), definition("while")) == Seq("A_register", "while_1"))
+    assert(CNames.names(Seq(definition("A.remove")), CNames.reserved(Seq("stdio.h"))) == Seq("A_remove"))
+    assert(CNames.names(Seq(definition("A.remove")), CNames.reserved(Seq("string.h"))) == Seq("remove"))
 
   test("The definitions that their paths do not tell apart are numbered"):
     assert(names(definition("A.f"), definition("A.f")) == Seq("f", "f_1"))
@@ -77,3 +79,10 @@ class CNamesSuite extends AnyFunSuite:
   test("The allocator gives the first free name"):
     val allocator: CNames.Allocator = new CNames.Allocator(Seq("x", "x_2"))
     assert(Seq(allocator("x"), allocator("x"), allocator("y"), allocator("x")) == Seq("x_1", "x_3", "y", "x_4"))
+
+  test("The reserved names are the keywords and the names of the included standard headers"):
+    val reserved: Set[String] = CNames.reserved(Seq("stdio.h", "inttypes.h", "project.h"))
+    assert(Seq("while", "typeof", "remove", "printf", "FILE", "EOF", "PRId32", "int32_t").forall(reserved))
+    assert(!reserved("abs") && !reserved("strlen") && !reserved("project"))
+    assert(CLibrary.names("tgmath.h")("sqrtf") && CLibrary.names("tgmath.h")("creall"))
+    assert(CLibrary.names("project.h").isEmpty)

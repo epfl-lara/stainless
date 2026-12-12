@@ -791,6 +791,11 @@ private class S2IRImpl(override val s: tt.type,
 
   private val scopes = ListBuffer[Scope]()
 
+  /** The headers that the generated code includes: those that every generated file includes, and those of the
+    * functions and of the types that the program defines in C.
+    */
+  private val includes = LinkedHashSet[String]("limits.h") ++= CPrinter.requiredIncludes
+
   private def newScope(ofVariables: Boolean): Scope = {
     val scope = new Scope(ofVariables)
     scopes += scope
@@ -804,9 +809,11 @@ private class S2IRImpl(override val s: tt.type,
     *   - A variable has its source name, followed by a number if a definition at file scope or an earlier
     *     variable of its function has that name, or if C reserves it.
     *   - A field has its source name, followed by a number if C reserves it.
+    *
+    * C reserves its keywords and the names of the standard headers that the generated code includes.
     */
   def names(): Map[CIR.Id, CIR.Id] = {
-    val reserved = CNames.reserved
+    val reserved = CNames.reserved(includes)
     val result = MutableOrderedMap[CIR.Id, CIR.Id]()
 
     val globalNames = CNames.names(globals.values.map(_.definition).toSeq, reserved)
@@ -929,6 +936,8 @@ private class S2IRImpl(override val s: tt.type,
         val cIncludes =
           if (cIncludes0.isEmpty) Nil
           else { cIncludes0 split ':' }.toSeq
+        includes ++= headerIncludes
+        includes ++= cIncludes
         CIR.FunBodyManual(headerIncludes, cIncludes, code.stripMargin)
       } else if (fa.isDropped) {
         CIR.FunDropped(fa.isVal)
@@ -988,6 +997,7 @@ private class S2IRImpl(override val s: tt.type,
         CIR.DroppedType
       } else if (cd.isManuallyTyped) {
         val typeDef = cd.getManualType
+        includes ++= typeDef.include
         CIR.TypeDefType(buildId(ct), typeDef.alias, typeDef.include, cd.isExported)
       } else {
         CIR.ClassType(rec(ct))
