@@ -554,6 +554,10 @@ inductive ER :
       ER S tys₁ elem₁ tys₂ elem₂ →
       ER S tys₁ set₁ tys₂ set₂ →
       ER S tys₁ (.ExtElementOfSet elem₁ set₁) tys₂ (.ExtElementOfSet elem₂ set₂)
+  | extSubsetOf_ {S tys₁ tys₂} {lhs₁ lhs₂ rhs₁ rhs₂} :
+      ER S tys₁ lhs₁ tys₂ lhs₂ →
+      ER S tys₁ rhs₁ tys₂ rhs₂ →
+      ER S tys₁ (.ExtSubsetOf lhs₁ rhs₁) tys₂ (.ExtSubsetOf lhs₂ rhs₂)
   | noTree_ {S tys₁ tys₂} :
       ER S tys₁ .NoTree tys₂ .NoTree
   | choose_ {S tys₁ tys₂} {res tps₁ tps₂ args₁ args₂ tpe₁ tpe₂ pred₁ pred₂} :

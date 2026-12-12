@@ -190,6 +190,7 @@ object Semantics {
   final case class PropAssume(pred: Expr, body: Expr) extends Expr
   final case class ExtEquals(lhs: Expr, rhs: Expr) extends Expr
   final case class ExtElementOfSet(elem: Expr, set: Expr) extends Expr
+  final case class ExtSubsetOf(lhs: Expr, rhs: Expr) extends Expr
   final case class NoTree() extends Expr
   final case class Choose(res: Id, tps: List[Type], args: List[Expr], tpe: Type, pred: Expr) extends Expr
   final case class Require(pred: Expr, body: Expr) extends Expr
@@ -1465,6 +1466,8 @@ object Semantics {
       case ExtEquals(lhs, rhs) =>
         Ok(PropV(e, env))
       case ExtElementOfSet(elem, set) =>
+        Ok(PropV(e, env))
+      case ExtSubsetOf(lhs, rhs) =>
         Ok(PropV(e, env))
       case NoTree() =>
         Stuck()
@@ -3809,6 +3812,12 @@ object Semantics {
         case Cons(x, rest) => (ext_equal(v_P, v, x) || ext_member(v_P, rest, v))
       })
 
+    def ext_subset(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (ext_member(v_P, ys, x) && ext_subset(v_P, rest, ys))
+      })
+
     def append_pairs(xs: List[IdPair], ys: List[IdPair]): List[IdPair] =
       ((xs) match {
         case Nil() => ys
@@ -4427,6 +4436,11 @@ object Semantics {
       case ExtElementOfSet(elem1, set1) =>
         ((f) match {
           case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
+          case _ => None()
+        })
+      case ExtSubsetOf(lhs1, rhs1) =>
+        ((f) match {
+          case ExtSubsetOf(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
           case _ => None()
         })
       case NoTree() =>

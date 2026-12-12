@@ -177,6 +177,7 @@ theorem er_refl {tys₁ tys₂ : List TypeBinding} (ht : TER tys₁ tys₂) :
   | (.PropAssume pred body), _, hS => .propAssume_ (er_refl ht pred hS) (er_refl ht body hS)
   | (.ExtEquals lhs rhs), _, hS => .extEquals_ (er_refl ht lhs hS) (er_refl ht rhs hS)
   | (.ExtElementOfSet elem set), _, hS => .extElementOfSet_ (er_refl ht elem hS) (er_refl ht set hS)
+  | (.ExtSubsetOf lhs rhs), _, hS => .extSubsetOf_ (er_refl ht lhs hS) (er_refl ht rhs hS)
   | .NoTree, _, _ => .noTree_
   | (.Choose res tps args tpe pred), _, hS => .choose_ (trs_refl ht tps (fun _ => trivial)) (ers_refl ht args hS) (tr_refl ht tpe hS) (er_refl ht pred (fun x => Or.inr (hS x)))
   | (.Require pred body), _, hS => .require_ (er_refl ht pred hS) (er_refl ht body hS)
