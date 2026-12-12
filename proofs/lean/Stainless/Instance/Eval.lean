@@ -671,6 +671,7 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
     case propEquals_ => exact ev_prop h0 hr
     case propIf_ => exact ev_prop h0 hr
     case extEquals_ => exact ev_prop h0 hr
+    case extElementOfSet_ => exact ev_prop h0 hr
     case uninterpretedCall_ =>
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
       split

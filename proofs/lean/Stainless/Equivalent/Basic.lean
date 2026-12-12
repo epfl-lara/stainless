@@ -764,6 +764,50 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
           Value.BagV.injEq, Value.MapV.injEq, Value.ADTV.injEq, Value.ArrayV.injEq, reduceCtorEq, false_and,
           exists_false, Bool.false_eq_true] <;> (try grind))
 
+/-- Equivalent values contain closures alike. -/
+theorem has_closure_eqv_k : ∀ s : Nat,
+    (∀ v w, sizeOf v < s → equiv_value v w = true → has_closure v = has_closure w) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_has_closure vs = any_has_closure ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | s + 1 => by
+    have ih := has_closure_eqv_k s
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    · have hi := (eqv_iff v w).1 h
+      cases v <;> simp only [Inv] at hi
+      case TupleV vs =>
+        obtain ⟨ws, rfl, hw⟩ := hi
+        simp only [has_closure]
+        exact ih.2 vs ws (by simp at hs; omega) hw
+      case ADTV c tps vs =>
+        obtain ⟨ws, rfl, hw⟩ := hi
+        simp only [has_closure]
+        exact ih.2 vs ws (by simp at hs; omega) hw
+      case ClosureV ps b env =>
+        cases env; simp only at hi
+        obtain ⟨_, _, _, _, rfl, -⟩ := hi
+        rfl
+      case PropV t env =>
+        cases env; simp only at hi
+        obtain ⟨_, _, _, rfl, -⟩ := hi
+        rfl
+      case SetV => obtain ⟨_, rfl, -⟩ := hi; rfl
+      case BagV => obtain ⟨_, rfl, -⟩ := hi; rfl
+      case MapV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
+      case ArrayV => obtain ⟨_, rfl, -⟩ := hi; rfl
+      all_goals subst hi; rfl
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · simp at h
+      · rename_i v vs w ws
+        simp only [values_cons, Bool.and_eq_true] at h
+        simp only [any_has_closure]
+        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2 vs ws (by simp at hs; omega) h.2]
+
+theorem has_closure_eqv {v w : Value} (h : equiv_value v w = true) :
+    has_closure v = has_closure w :=
+  (has_closure_eqv_k _).1 v w (Nat.lt_succ_self _) h
+
 /-! ## A value is equivalent to itself -/
 
 theorem lookup_size {vars : List Binding} {x : Id} {v : Value} (h : lookup_var vars x = .Ok v) :
@@ -1307,7 +1351,9 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv]
+  rw [set_contains_eq hR hx hv, has_closure_eqv hv]
+  split
+  · simp [RR, EVs, show equiv_values xs ys = true from hx, show equiv_value v w = true from hv]
   split
   · split
     · exact hx

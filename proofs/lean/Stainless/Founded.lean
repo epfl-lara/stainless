@@ -137,6 +137,15 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
   | nil => rfl
   | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
 
+@[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
+    ext_member_with O O.answer P xs v = ext_member O P xs v := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [ext_member_with, ext_member, ih]; rfl
+
+theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O := by
+  funext; simp
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -156,7 +165,8 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs.2.2.2] at $h:ident
   try rw [with_answer_eqs'.1] at $h:ident
   try rw [with_answer_eqs'.2.1] at $h:ident
-  try rw [with_answer_eqs'.2.2] at $h:ident))
+  try rw [with_answer_eqs'.2.2] at $h:ident
+  try rw [ext_member_with_answer_eq] at $h:ident))
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -165,7 +175,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
-    (try rw [with_answer_eqs'.2.2])
+    (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq])
   all_goals first
     | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq

@@ -189,6 +189,7 @@ object Semantics {
   final case class PropIf(cond: Expr, thenn: Expr, elze: Expr) extends Expr
   final case class PropAssume(pred: Expr, body: Expr) extends Expr
   final case class ExtEquals(lhs: Expr, rhs: Expr) extends Expr
+  final case class ExtElementOfSet(elem: Expr, set: Expr) extends Expr
   final case class NoTree() extends Expr
   final case class Choose(res: Id, tps: List[Type], args: List[Expr], tpe: Type, pred: Expr) extends Expr
   final case class Require(pred: Expr, body: Expr) extends Expr
@@ -1462,6 +1463,8 @@ object Semantics {
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
       case ExtEquals(lhs, rhs) =>
+        Ok(PropV(e, env))
+      case ExtElementOfSet(elem, set) =>
         Ok(PropV(e, env))
       case NoTree() =>
         Stuck()
@@ -3070,16 +3073,34 @@ object Semantics {
           }
       })
 
+    def has_closure(v: Value): Boolean =
+      ((v) match {
+        case ClosureV(_, _, _) => true
+        case TupleV(xs) => any_has_closure(xs)
+        case ADTV(_, _, xs) => any_has_closure(xs)
+        case _ => false
+      })
+
+    def any_has_closure(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (has_closure(x) || any_has_closure(rest))
+      })
+
     def set_insert(v_P: Program, fuel: BigInt, xs: List[Value], v: Value): Result[List[Value]] =
-      set_contains(v_P, fuel, xs, v) match {
-        case Ok(in) => (if (in) {
-          Ok(xs)
-        } else {
-          Ok(Cons(v, xs))
-        })
-        case Stuck() => Stuck()
-        case OutOfFuel() => OutOfFuel()
-      }
+      (if (has_closure(v)) {
+        Ok(Cons(v, xs))
+      } else {
+        set_contains(v_P, fuel, xs, v) match {
+          case Ok(in) => (if (in) {
+            Ok(xs)
+          } else {
+            Ok(Cons(v, xs))
+          })
+          case Stuck() => Stuck()
+          case OutOfFuel() => OutOfFuel()
+        }
+      })
 
     def set_insert_all(v_P: Program, fuel: BigInt, xs: List[Value], vs: List[Value]): Result[List[Value]] =
       ((vs) match {
@@ -3782,6 +3803,12 @@ object Semantics {
           })
       })
 
+    def ext_member(v_P: Program, xs: List[Value], v: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (ext_equal(v_P, v, x) || ext_member(v_P, rest, v))
+      })
+
     def append_pairs(xs: List[IdPair], ys: List[IdPair]): List[IdPair] =
       ((xs) match {
         case Nil() => ys
@@ -4395,6 +4422,11 @@ object Semantics {
       case ExtEquals(lhs1, rhs1) =>
         ((f) match {
           case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case _ => None()
+        })
+      case ExtElementOfSet(elem1, set1) =>
+        ((f) match {
+          case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
           case _ => None()
         })
       case NoTree() =>

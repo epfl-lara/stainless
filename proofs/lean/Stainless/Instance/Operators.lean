@@ -288,6 +288,37 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
 
+theorem has_closure_evt_k : ∀ s : Nat,
+    (∀ v w, sizeOf v < s → EVT v w → has_closure v = has_closure w) ∧
+    (∀ vs ws, sizeOf vs < s → EVTs vs ws → any_has_closure vs = any_has_closure ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | s + 1 => by
+    have ih := has_closure_evt_k s
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    · cases h with
+      | scalar => rfl
+      | tuple h' =>
+        simp only [has_closure]
+        exact ih.2 _ _ (by simp at hs; omega) h'
+      | adt h' =>
+        simp only [has_closure]
+        exact ih.2 _ _ (by simp at hs; omega) h'
+      | closure => simp [has_closure]
+      | prop => simp [has_closure]
+      | set => simp [has_closure]
+      | bag => simp [has_closure]
+      | map => simp [has_closure]
+      | array => simp [has_closure]
+    · cases h with
+      | nil => rfl
+      | cons h1 h2 =>
+        simp only [any_has_closure]
+        rw [ih.1 _ _ (by simp at hs; omega) h1, ih.2 _ _ (by simp at hs; omega) h2]
+
+/-- Values that are the same up to type instantiation both hold a closure, or neither does. -/
+theorem has_closure_ev {v w : Value} (h : EV v w) : has_closure v = has_closure w :=
+  (has_closure_evt_k _).1 v w (Nat.lt_succ_self _) (ev_iff.1 h)
+
 section
 variable {O : Oracle} {P : Program} {fuel : Int} (hR : RespectsInstances O)
 include hR
@@ -317,13 +348,15 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv]
+  rw [set_contains_eq hR hx hv, has_closure_ev hv]
   split
+  · simp [RR, EVs, show evts xs ys = true from hx, show evt v w = true from hv]
   · split
-    · exact hx
-    · simp [RR, EVs, show evts xs ys = true from hx, show evt v w = true from hv]
-  · exact trivial
-  · exact trivial
+    · split
+      · exact hx
+      · simp [RR, EVs, show evts xs ys = true from hx, show evt v w = true from hv]
+    · exact trivial
+    · exact trivial
 
 theorem set_insert_all_rr : ∀ (vs ws xs ys : List Value), EVs xs ys → EVs vs ws →
     RR EVs (set_insert_all O P fuel xs vs) (set_insert_all O P fuel ys ws)

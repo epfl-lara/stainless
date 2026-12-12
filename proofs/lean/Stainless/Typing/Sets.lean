@@ -10,9 +10,10 @@ addition of an element (`Typed.setAdd`), membership (`Typed.elementOfSet`), incl
 `Typed.setIntersection`, `Typed.setDifference`).
 
 The values of `Set[T]` are the lists of distinct values of `T`, as the oracle's equality of
-values compares them. That equality calls a sort's own equality, and it is stuck on closures, so
-the rules ask of the element type that the oracle's equality decide Lean's equality on its
-values, with some fuel (`EqDecided`), as it does on the primitive types (`eqDecided_prim`).
+values compares them. That equality calls a sort's own equality, and it is stuck on closures,
+and a set takes in a value that holds a closure without comparing it, so the rules ask of the
+element type that its values hold no closure and that the oracle's equality decide Lean's
+equality on them, with some fuel (`EqDecided`), as on the primitive types (`eqDecided_prim`).
 Then the operations compute the lists' membership, filters and unions (`set_contains_eq`,
 `set_filter_eq`, `set_insert_all_eq`), which keep the elements distinct.
 -/
@@ -23,8 +24,10 @@ open Stainless.Semantics Classical
 section
 variable {O : Oracle} {P : Program}
 
-/-- The oracle's equality decides Lean's equality on the values of `t`, with some fuel. -/
+/-- The values of `t` hold no closure, and the oracle's equality decides Lean's equality on
+them, with some fuel. -/
 def EqDecided (O : Oracle) (P : Program) (env : Env) (t : Ty) : Prop :=
+  (∀ v, HasType O P env v t → has_closure v = false) ∧
   ∀ v w, HasType O P env v t → HasType O P env w t →
     ∃ n, O.value_eq P n v w = .Ok (decide (v = w))
 
@@ -58,7 +61,7 @@ theorem eqAt_eventually (hO : O.Sound) {env : Env} {t : Ty} (hE : EqDecided O P 
       obtain ⟨N, hN⟩ := fuel_list (ps := L)
         (Q := fun b n => O.value_eq P n a b = .Ok (decide (a = b)))
         (fun b n m hnm h => (value_eq_mono_all hO hnm a b).ok h)
-        fun b hb => hE a b (hL a ha) (hL b hb)
+        fun b hb => hE.2 a b (hL a ha) (hL b hb)
       exact ⟨N, fun m hm b hb => hN m hm b hb⟩
   exact ⟨N, fun m hm a ha b hb => hN m hm a ha m (by omega) b hb⟩
 
@@ -89,21 +92,23 @@ theorem distinct_eq (hO : O.Sound) {m : Int} : ∀ {xs : List Value}, EqAt O P m
       simp [hx]
 
 theorem set_insert_eq (hO : O.Sound) {m : Int} {xs : List Value} {v : Value}
-    (h : ∀ x ∈ xs, O.value_eq P m x v = .Ok (decide (x = v))) :
+    (hc : has_closure v = false) (h : ∀ x ∈ xs, O.value_eq P m x v = .Ok (decide (x = v))) :
     set_insert O P m xs v = .Ok (if v ∈ xs then xs else v :: xs) := by
   rw [set_insert, set_contains_eq hO h]
-  by_cases hv : v ∈ xs <;> simp [hv]
+  by_cases hv : v ∈ xs <;> simp [hv, hc]
 
 theorem set_insert_all_eq (hO : O.Sound) {m : Int} : ∀ {xs vs : List Value},
-    EqAt O P m (xs ++ vs) → ∃ zs, set_insert_all O P m xs vs = .Ok zs ∧
+    (∀ v ∈ vs, has_closure v = false) → EqAt O P m (xs ++ vs) → ∃ zs, set_insert_all O P m xs vs = .Ok zs ∧
       (xs.Nodup → zs.Nodup) ∧ ∀ z, z ∈ zs ↔ z ∈ xs ∨ z ∈ vs
-  | xs, [], _ => ⟨xs, by simp [set_insert_all], id, by simp⟩
-  | xs, v :: rest, h => by
-    rw [set_insert_all, set_insert_eq hO fun x hx => h x (by simp [hx]) v (by simp)]
+  | xs, [], _, _ => ⟨xs, by simp [set_insert_all], id, by simp⟩
+  | xs, v :: rest, hc, h => by
+    rw [set_insert_all, set_insert_eq hO (hc v List.mem_cons_self)
+      fun x hx => h x (by simp [hx]) v (by simp)]
     dsimp only
     by_cases hv : v ∈ xs
     · simp only [hv, ↓reduceIte]
       obtain ⟨zs, hz, hnd, hm⟩ := set_insert_all_eq hO (xs := xs) (vs := rest)
+        (fun u hu => hc u (List.mem_cons_of_mem _ hu))
         (h.sub fun y hy => by
           simp only [List.mem_append, List.mem_cons] at hy ⊢
           rcases hy with h | h <;> simp [h])
@@ -119,6 +124,7 @@ theorem set_insert_all_eq (hO : O.Sound) {m : Int} : ∀ {xs vs : List Value},
         · exact .inr h
     · simp only [hv, ↓reduceIte]
       obtain ⟨zs, hz, hnd, hm⟩ := set_insert_all_eq hO (xs := v :: xs) (vs := rest)
+        (fun u hu => hc u (List.mem_cons_of_mem _ hu))
         (h.sub fun y hy => by
           simp only [List.mem_append, List.mem_cons] at hy ⊢
           rcases hy with (rfl | h) | h <;> simp [*])
@@ -193,12 +199,15 @@ theorem distinct_of_nodup (hO : O.Sound) {m : Int} {xs : List Value} (hE : EqAt 
 
 /-- The oracle's equality decides Lean's on the values of a primitive type. -/
 theorem eqDecided_prim (hO : O.Sound) {A : Ty} (hA : Prim A) {env : Env} :
-    EqDecided O P env A := fun v w hv hw => ⟨0, by
+    EqDecided O P env A := ⟨fun v hv => by
+    have := (Prim.hasType_iff hA).mp hv
+    cases hA <;> cases v <;> simp [prim_has_type] at this <;> rfl,
+  fun v w hv hw => ⟨0, by
   rw [hO.value_eq]
   have := (Prim.hasType_iff hA).mp hv
   have h' := (Prim.hasType_iff hA).mp hw
   cases hA <;> cases v <;> simp [prim_has_type] at this <;> cases w <;>
-    simp [prim_has_type] at h' <;> rfl⟩
+    simp [prim_has_type] at h' <;> rfl⟩⟩
 
 theorem strict_elementOfSet : BinStrict O P .ElementOfSet (fun fuel v s => match s with
     | .SetV _ xs => (match O.set_contains P fuel xs v with
@@ -342,7 +351,7 @@ theorem Typed.setAdd (hO : O.Sound) {s e : Expr} {t : Ty}
     have hEm := hN m (by omega)
     have hnd := nodup_of_distinct hO (hEm.sub fun _ h => List.mem_cons_of_mem _ h) (by omega) hd
     dsimp only
-    rw [set_insert_eq hO fun x hx' => hEm x (List.mem_cons_of_mem _ hx') v List.mem_cons_self]
+    rw [set_insert_eq hO ((hE env hs' hφ).1 v hv) fun x hx' => hEm x (List.mem_cons_of_mem _ hx') v List.mem_cons_self]
     have hsub : ∀ z ∈ (if v ∈ xs then xs else v :: xs), z ∈ v :: xs := fun z hz => by
       split at hz
       · exact List.mem_cons_of_mem _ hz
@@ -362,7 +371,8 @@ theorem Typed.setUnion (hO : O.Sound) {a b : Expr} {t : Ty}
     obtain ⟨b, xs, _, ys, N, rfl, rfl, hb, hall, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ?_⟩
     obtain ⟨hEm, hnd, -⟩ := hN m hm
-    obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO hEm
+    obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO
+      (fun u hu => (hE env hs' hφ).1 u (hall u (List.mem_append_right _ hu))) hEm
     dsimp only
     rw [hz]
     have hsub : ∀ z ∈ zs, z ∈ xs ++ ys := fun z h => List.mem_append.mpr ((hzm z).mp h)
@@ -403,7 +413,8 @@ theorem Typed.finiteSet (hO : O.Sound) {es : List Expr} {t : Ty}
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) hall
     obtain ⟨n, hn⟩ := hvs
     have hEm := hN (Max.max n N) (by omega)
-    obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO (xs := []) (vs := vs) (by simpa using hEm)
+    obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO (xs := []) (vs := vs)
+      (fun u hu => (hE env hs' hφ).1 u (hall u hu)) (by simpa using hEm)
     have hsub : ∀ z ∈ zs, z ∈ vs := fun z h => by simpa using (hzm z).mp h
     refine ⟨.SetV (O.resolve (env_types env) t) zs, ⟨Max.max n N, ?_⟩,
       hasType_set.mpr ⟨_, zs, rfl, rfl, fun u hu => hall u (hsub u hu),

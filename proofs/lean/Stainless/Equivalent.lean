@@ -233,6 +233,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     case PropEquals a b => prop_case
     case PropIf a b c => prop_case
     case ExtEquals a b => prop_case
+    case ExtElementOfSet a b => prop_case
     case UninterpretedCall g tps args =>
       eqv_pre
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
