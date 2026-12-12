@@ -821,7 +821,7 @@ private class S2IRImpl(override val s: tt.type,
 
     // The generated code cannot define a name that C reserves, nor two definitions of the same name
     val defined = globals.toSeq.filter { case (_, global) => global.isDefined && global.definition.keepsName }
-    for ((name, sameName) <- defined.groupBy { case (id, _) => result(id) }.toSeq.sortBy(_._1)) {
+    for ((name, sameName) <- defined.orderedGroupBy { case (id, _) => result(id) }.toSeq.sortBy(_._1)) {
       val pos = sameName.last._2.pos
       val kept = "the definitions that are exported or annotated with `@cCode.noMangling` keep their names in C"
       if (reserved(name))
@@ -836,7 +836,7 @@ private class S2IRImpl(override val s: tt.type,
       for ((id, name) <- scope.definitions) result(id) = scopeNames(CNames.clean(name))
     }
 
-    result.toMap
+    result.toOrderedMap
   }
 
   private def convertedField(ct: ClassType, fieldId: Identifier)(using tm: TypeMapping): CIR.ValDef = {

@@ -3,6 +3,8 @@
 package stainless
 package genc
 
+import inox.collections.{toOrderedSet, OrderedMap, OrderedSet}
+
 /** The names that the standard headers of C99 declare at file scope: their
  *  macros, functions, types and objects.
  *
@@ -17,10 +19,10 @@ package genc
 private[genc] object CLibrary:
 
   /** The names of the header `header`: none if it is not a standard header. */
-  def names(header: String): Set[String] = headers.getOrElse(header, Set.empty)
+  def names(header: String): Set[String] = headers.getOrElse(header, OrderedSet.empty)
 
   /** The names of `names`, separated by spaces. */
-  private def words(names: String*): Set[String] = names.flatMap(_.split("\\s+")).filter(_.nonEmpty).toSet
+  private def words(names: String*): Set[String] = names.flatMap(_.split("\\s+")).filter(_.nonEmpty).toOrderedSet
 
   /** The functions of `names` for `double`, `float` and `long double`. */
   private def floating(names: String): Set[String] =
@@ -68,7 +70,7 @@ private[genc] object CLibrary:
               UINT_FAST${width}_MAX"""
         )
       yield name
-    sized.toSet ++ words(
+    sized.toOrderedSet ++ words(
       """intptr_t uintptr_t INTPTR_MIN INTPTR_MAX UINTPTR_MAX intmax_t uintmax_t INTMAX_MIN INTMAX_MAX UINTMAX_MAX
          INTMAX_C UINTMAX_C PTRDIFF_MIN PTRDIFF_MAX SIG_ATOMIC_MIN SIG_ATOMIC_MAX SIZE_MAX WCHAR_MIN WCHAR_MAX
          WINT_MIN WINT_MAX"""
@@ -157,7 +159,7 @@ private[genc] object CLibrary:
        iswpunct iswspace iswupper iswxdigit iswctype wctype towlower towupper towctrans wctrans"""
   )
 
-  private val headers: Map[String, Set[String]] = Map(
+  private val headers: Map[String, Set[String]] = OrderedMap(
     "assert.h" -> assert,
     "complex.h" -> complex,
     "ctype.h" -> ctype,

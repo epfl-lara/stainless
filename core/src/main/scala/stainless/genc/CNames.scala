@@ -3,7 +3,9 @@
 package stainless
 package genc
 
-import scala.collection.mutable.{HashSet as MutableHashSet, Map as MutableMap}
+import scala.collection.mutable.LinkedHashSet
+
+import inox.collections.{orderedGroupBy, toOrderedMap, toOrderedSet, MutableOrderedMap}
 
 /** The rules that give the definitions of the generated C code their names.
  *
@@ -81,19 +83,19 @@ private[genc] object CNames:
    *  when their paths cannot tell them apart.
    */
   def qualify(definitions: Seq[Definition], reserved: Set[String]): Path => String =
-    val kept: Set[Path] = definitions.filter(_.keepsName).map(_.path).toSet
-    val levels: MutableMap[Path, Int] = MutableMap.empty
+    val kept: Set[Path] = definitions.filter(_.keepsName).map(_.path).toOrderedSet
+    val levels: MutableOrderedMap[Path, Int] = MutableOrderedMap.empty
     def qualified(path: Path): String = path.qualified(levels.getOrElse(path, 0))
     var changed: Boolean = true
     while changed do
-      val clashing: Iterable[Path] = definitions.groupBy(_.name(qualified)).flatMap: (name, sameName) =>
+      val clashing: Iterable[Path] = definitions.orderedGroupBy(_.name(qualified)).toSeq.flatMap: (name, sameName) =>
         val paths: Seq[Path] = sameName.map(_.path).distinct
         if reserved(name) || paths.sizeIs > 1 then paths else Seq.empty
       val qualifiable: Set[Path] =
-        clashing.filter(path => !kept(path) && levels.getOrElse(path, 0) < path.enclosing.size).toSet
+        clashing.filter(path => !kept(path) && levels.getOrElse(path, 0) < path.enclosing.size).toOrderedSet
       qualifiable.foreach(path => levels(path) = levels.getOrElse(path, 0) + 1)
       changed = qualifiable.nonEmpty
-    val result: Map[Path, Int] = levels.toMap
+    val result: Map[Path, Int] = levels.toOrderedMap
     path => path.qualified(result.getOrElse(path, 0))
 
   /** Gives names that differ from each other and from the names of `taken`: the
@@ -101,7 +103,7 @@ private[genc] object CNames:
    *  first number that makes it free.
    */
   final class Allocator(taken: Iterable[String]):
-    private val used: MutableHashSet[String] = MutableHashSet.from(taken)
+    private val used: LinkedHashSet[String] = LinkedHashSet.from(taken)
 
     /** Marks `name` as used, and returns it even if it was used already. */
     def keep(name: String): String =
@@ -144,7 +146,7 @@ private[genc] object CNames:
   /** The keywords of C99, and those that the later versions of C add, so that
    *  the generated code also compiles in the default modes of the compilers.
    */
-  val keywords: Set[String] = s"$c99Keywords $laterKeywords".split("\\s+").toSet
+  val keywords: Set[String] = s"$c99Keywords $laterKeywords".split("\\s+").toSeq.toOrderedSet
 
   /** The names that the generated code cannot define when it includes the
    *  headers `includes`: the keywords, and the names of the standard headers
