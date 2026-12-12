@@ -88,10 +88,10 @@ typedef struct {
 
 /* ---------------------- function declarations ----- */
 
+static STAINLESS_FUNC_PURE int32_t GenericPairs_double(int32_t x);
 static STAINLESS_FUNC_PURE int32_t applyTwice(int32_t (*f)(int32_t), int32_t x);
 static STAINLESS_FUNC_PURE int32_t boolToInt(bool b);
 static STAINLESS_FUNC_PURE Tuple_int32_int32 divMod(int32_t a, int32_t b);
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t x);
 static STAINLESS_FUNC_PURE bool equals_Pair_bool_int32(Pair_bool_int32 lhs, Pair_bool_int32 rhs);
 static STAINLESS_FUNC_PURE bool equals_Pair_int32_bool(Pair_int32_bool lhs, Pair_int32_bool rhs);
 static STAINLESS_FUNC_PURE Option_int32 findFirst(array_int32 a, bool (*p)(int32_t));
@@ -116,6 +116,16 @@ static STAINLESS_FUNC_PURE Tuple_int32_int32 toTuple_int32_int32(Pair_int32_int3
 
 /* ----------------------- function definitions ----- */
 
+static STAINLESS_FUNC_PURE int32_t GenericPairs_double(int32_t x) {
+    if (x > 2147483647 / 2) {
+        return 2147483647;
+    } else if (x < -2147483648 / 2) {
+        return -2147483648;
+    } else {
+        return x * 2;
+    }
+}
+
 static STAINLESS_FUNC_PURE int32_t applyTwice(int32_t (*f)(int32_t), int32_t x) {
     return f(f(x));
 }
@@ -130,16 +140,6 @@ static STAINLESS_FUNC_PURE int32_t boolToInt(bool b) {
 
 static STAINLESS_FUNC_PURE Tuple_int32_int32 divMod(int32_t a, int32_t b) {
     return (Tuple_int32_int32) { ._1 = (a / b), ._2 = (a % b) };
-}
-
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t x) {
-    if (x > 2147483647 / 2) {
-        return 2147483647;
-    } else if (x < -2147483648 / 2) {
-        return -2147483648;
-    } else {
-        return x * 2;
-    }
 }
 
 static STAINLESS_FUNC_PURE bool equals_Pair_bool_int32(Pair_bool_int32 lhs, Pair_bool_int32 rhs) {
@@ -220,7 +220,7 @@ void main(void) {
     int32_t hi = _6_._2;
     println(lo);
     println(hi);
-    println(applyTwice(double_1, 7));
+    println(applyTwice(GenericPairs_double, 7));
     println(applyTwice(inc, 7));
     println(optionToInt(findFirst(a, isEven)));
     println(optionToInt(findFirst(a, isNegative)));

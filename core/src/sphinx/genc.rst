@@ -56,6 +56,43 @@ will go into the header file (by default ``stainless.h``).
 Finally, preconditions of exported functions (which are meant to be called from external C code),
 are transformed into runtime assertions.
 
+Names
+-----
+
+The generated C code keeps the names of the Scala program. A function, a class, a constant or a
+global variable has its Scala name in C when no other definition of the generated code has that
+name. When several of them have the same name, each one is also named after the objects, the
+classes and the packages that enclose it, from the innermost, as far as it takes to tell them
+apart. A function that is defined in another function is named after that function.
+
+.. code-block:: scala
+
+  object Rect {
+    def area(w: Int, h: Int): Int = w * h    // Rect_area
+    def isSquare(w: Int, h: Int): Boolean = w == h  // isSquare
+  }
+
+  object Square {
+    def area(s: Int): Int = s * s            // Square_area
+  }
+
+The keywords of C are avoided in the same way: a function ``register`` of an object ``Table``
+becomes ``Table_register``.
+
+A few more rules complete the names:
+
+- The name of an instantiation of a generic definition ends with the names of its types, as in
+  ``swap_int32`` or ``Box_Rect``.
+- The definitions that are exported (``@cCode.export``), annotated with ``@cCode.noMangling``
+  or defined outside of the generated code (``@cCode.drop``, ``@cCode.globalExternal``) always
+  have their Scala names. GenC rejects a program in which two of those that it defines have
+  the same name, or in which one has a name that C reserves.
+- A number is added to the names that these rules do not tell apart, such as those of two
+  overloads of an object: ``area`` and ``area_1``.
+- A local variable or a parameter has its Scala name, followed by a number when a definition of
+  the generated code or another variable of its function has that name, or when C reserves it.
+  The same holds for a field whose name C reserves.
+
 Supported Features
 ------------------
 
