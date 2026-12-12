@@ -6,18 +6,19 @@ package phases
 
 import inox.collections.*
 
-import scala.collection.mutable.LinkedHashSet
+import scala.collection.mutable.{LinkedHashSet, ListBuffer}
 
 import extraction._
 import extraction.throwing. { trees => tt }
 import tt._
 
-import inox.utils.Position
+import inox.utils.{NoPosition, Position}
 
 import ExtraOps._
 
 import ir.{ PrimitiveTypes => PT, Literals => L, Operators => O }
 import ir.IRs.{ CIR }
+import ir.Renamer
 
 import scala.collection.mutable.{ Map => MutableMap, Set => MutableSet }
 
@@ -42,16 +43,22 @@ class Scala2IRPhase(val arrayLengthsMap: Map[Identifier, Int])
     val impl = new S2IRImpl(tt, tt, ctxDB, syms, arrayLengthsMap)
     impl.run()
 
-    // Sort functions and classes by their (unique) id so that the IR — and therefore the
+    // The translation gives the definitions provisional identifiers. Their C names are chosen here, once
+    // the whole program is known (see `S2IRImpl.names`).
+    val names = impl.names()
+
+    // Sort functions and classes by their (unique) name so that the IR — and therefore the
     // generated C — is deterministic. `funResults`/`classResults` are mutable maps whose
     // `values` iteration order is not stable across JVM runs; leaving it unsorted makes
     // downstream output (e.g. fresh-variable numbering in the Normaliser, which shares a
     // counter across functions, and datatype declaration order in IR2C) non-deterministic.
-    CIR.Prog(
+    val classes = impl.classResults.filter { case ((ct, _), _) => !isGlobal(ct)(using syms) }.values.toList
+    val prog = CIR.Prog(
       impl.declResults.toList,
-      impl.funResults.values.toList.sortBy(_.id),
-      impl.classResults.filter { case ((ct, _), _) => !isGlobal(ct)(using syms) }.values.toList.sortBy(_.id),
+      impl.funResults.values.toList.sortBy(fd => names(fd.id)),
+      classes.sortBy(cd => names(cd.id)),
     )
+    new Renamer(id => names.getOrElse(id, impl.unnamed(id)))(prog)
   }
 }
 
@@ -135,20 +142,25 @@ private class S2IRImpl(override val s: tt.type,
   private case class Env(
     bindings: Map[(ValDef, Type), CIR.ValDef],
     lfds: Map[Identifier, LocalFunDef],
+    lfdOwners: Map[Identifier, Seq[String]], // for each local function, the path of the function that defines it
+    path: Seq[String], // the names of the definitions that enclose the function being converted, and its name
     inExported: Boolean, // true when we're inside an exported function
     inGlobalInit: Boolean, // true when converting the initial value of a global declaration
     inHeaderInit: Boolean, // true when the value of that global declaration is given in the header file
-    localNames: LocalNameAllocator
+    localNames: Scope
   )
 
   // Keep track of generic to concrete type mapping
   private type TypeMapping = Map[TypeParameter, Type]
 
   private def emptyEnv(inExported: Boolean = false, inGlobalInit: Boolean = false, inHeaderInit: Boolean = false): Env =
-    Env(OrderedMap.empty, OrderedMap.empty, inExported, inGlobalInit, inHeaderInit, new LocalNameAllocator(globalReservedNames))
+    Env(
+      OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, Seq.empty,
+      inExported, inGlobalInit, inHeaderInit, newScope(ofVariables = true)
+    )
 
   // Here, when contexts are translated, there might remain some generic types. We use `tm` to make them disapear.
-  private def convertVarInfoToArg(vi: VarInfo)(using tm: TypeMapping, names: LocalNameAllocator) =
+  private def convertVarInfoToArg(vi: VarInfo)(using tm: TypeMapping, names: Scope) =
     CIR.ValDef(names(vi.vd.id), rec(vi.typ), vi.isVar)
   private def convertVarInfoToParam(vi: VarInfo)(using env: Env, tm: TypeMapping) = {
     val typ = instantiateType(vi.typ, tm)
@@ -270,61 +282,84 @@ private class S2IRImpl(override val s: tt.type,
     CIR.buildBlock(decl :+ rest)
   }
 
-  // // Include the "nesting path" in case of generic functions to avoid ambiguity
-  // private def buildId(tfd: TypedFunDef)(implicit tm: TypeMapping): CIR.Id =
-  //   rec(tfd.fd.id) + (if (tfd.tps.nonEmpty) buildIdPostfix(tfd.tps) else buildIdFromTypeMapping(tm))
-
-  // Include the "nesting path" in case of generic functions to avoid ambiguity
-  private def buildId(fa: FunAbstraction, tps: Seq[Type])(using tm: TypeMapping): CIR.Id = fa match {
+  /** The provisional identifier of the function `fa` for the type arguments `tps`, or for the types of `tm`
+    * when it has no type parameters: a function nested in a generic function is translated once for each
+    * instantiation of that function.
+    */
+  private def buildId(fa: FunAbstraction, tps: Seq[Type])(using tm: TypeMapping, env: Env): CIR.Id = fa match {
     case outer: Outer if outer.fd.isVal && tps.isEmpty =>
       buildId(outer.fd)
 
     case _ =>
-      val postfix = if (tps.nonEmpty) buildIdPostfix(tps) else buildIdFromTypeMapping(tm)
-      val preferred = fa.id.name + postfix
-      globalName(("function", fa.id, postfix), preferred)
+      val types = if (tps.nonEmpty) concreteTypes(tps) else concreteTypes(tm.values.toSeq)
+      val (path, isExported) = fa match {
+        case Outer(fd) => (pathOf(fd.id), fd.isExported)
+        case Inner(lfd) => (CNames.Path(lfd.id.name, env.lfdOwners(lfd.id)), false)
+      }
+      val keepsName = isExported || fa.noMangling || fa.isDropped
+      globalId(("function", fa.id, types), path, types, keepsName, isDefined = !fa.isDropped, fa.getPos)
   }
 
   private def buildId(fd: FunDef): CIR.Id = {
-    globalName(("value", fd.id), fd.id.name)
+    val keepsName = fd.isExported || fd.noMangling || fd.isDropped
+    globalId(("value", fd.id), pathOf(fd.id), Seq.empty, keepsName, isDefined = !fd.isDropped, fd.getPos)
   }
 
   private def buildId(ct: ClassType)(using tm: TypeMapping): CIR.Id = {
-    val postfix =
-      if (ct.tps.nonEmpty) buildIdPostfix(ct.tps)
-      else if (ct.tcd.cd.isGeneric) buildIdFromTypeMapping(tm)
-      else ""
-    val preferred = ct.tcd.id.name + postfix
-    globalName(("type", preferred), preferred)
+    val cd = ct.tcd.cd
+    val types =
+      if (ct.tps.nonEmpty) concreteTypes(ct.tps)
+      else if (cd.isGeneric) concreteTypes(tm.values.toSeq)
+      else Seq.empty
+    val keepsName = cd.isExported || cd.noMangling
+    globalId(("type", cd.id, types), pathOf(cd.id), types, keepsName, isDefined = true, cd.getPos)
   }
 
-  private def buildIdPostfix(tps: Seq[Type])(using TypeMapping): CIR.Id = if (tps.isEmpty) "" else {
-    "_" + (tps filterNot { _ == Untyped } map typeIdPart mkString "_")
+  /** The provisional identifier of the class that represents the tuples of element types `bases`. */
+  private def buildTupleId(bases: Seq[Type])(using TypeMapping): CIR.Id = {
+    val types = concreteTypes(bases)
+    globalId(("tuple", types), CNames.Path("Tuple", Seq.empty), types, keepsName = false, isDefined = true, NoPosition)
   }
 
-  private def buildIdFromTypeMapping(tm: TypeMapping): CIR.Id = if (tm.isEmpty) "" else {
-    "_" + (tm.values map { t => typeIdPart(t)(using tm) } mkString "_")
+  /** The source name of the definition `id` and those of the packages, objects and classes that enclose it. */
+  private def pathOf(id: Identifier): CNames.Path = id match {
+    case symbolId: ast.SymbolIdentifier =>
+      // A definition at the top level of a file is in an object that the compiler adds, and that has no source name
+      CNames.Path(id.name, symbolId.symbol.path.init filterNot { _.endsWith("$package") })
+    case _ =>
+      CNames.Path(id.name, Seq.empty)
   }
 
-  private def typeIdPart(typ: Type)(using tm: TypeMapping): String = typ match {
-    case UnitType() => "unit"
-    case BooleanType() => "bool"
-    case BVType(true, 8) => "int8"
-    case BVType(true, 16) => "int16"
-    case BVType(true, 32) => "int32"
-    case BVType(true, 64) => "int64"
-    case BVType(false, 8) => "uint8"
-    case BVType(false, 16) => "uint16"
-    case BVType(false, 32) => "uint32"
-    case BVType(false, 64) => "uint64"
-    case CharType() => "char"
-    case StringType() => "string"
-    case ct: ClassType => ct.tcd.id.name + buildIdPostfix(ct.tps)
-    case ArrayType(base) => "array_" + typeIdPart(base)
-    case TupleType(bases) => "Tuple" + buildIdPostfix(bases)
-    case FunctionType(from, to) => "function_" + ((from :+ to) map typeIdPart mkString "_")
-    case tp: TypeParameter => typeIdPart(instantiateType(tp, tm))
-    case Untyped => "untyped"
+  /** The types `types` without the type parameters that `tm` instantiates. */
+  private def concreteTypes(types: Seq[Type])(using tm: TypeMapping): Seq[Type] = {
+    def concrete(typ: Type): Type = {
+      val instantiated = instantiateType(typ, tm)
+      if (instantiated == typ) typ else concrete(instantiated)
+    }
+    types filterNot { _ == Untyped } map concrete
+  }
+
+  /** The part of the name of a definition that stands for the type `typ` of its instantiation: the path of each
+    * class, whose name is not chosen yet, and the names of the other types.
+    */
+  private def typeNames(typ: Type): Seq[CNames.Path | String] = typ match {
+    case UnitType() => Seq("unit")
+    case BooleanType() => Seq("bool")
+    case BVType(true, 8) => Seq("int8")
+    case BVType(true, 16) => Seq("int16")
+    case BVType(true, 32) => Seq("int32")
+    case BVType(true, 64) => Seq("int64")
+    case BVType(false, 8) => Seq("uint8")
+    case BVType(false, 16) => Seq("uint16")
+    case BVType(false, 32) => Seq("uint32")
+    case BVType(false, 64) => Seq("uint64")
+    case CharType() => Seq("char")
+    case StringType() => Seq("string")
+    case ct: ClassType => pathOf(ct.tcd.id) +: (ct.tps filterNot { _ == Untyped } flatMap typeNames)
+    case ArrayType(base) => "array" +: typeNames(base)
+    case TupleType(bases) => "Tuple" +: (bases filterNot { _ == Untyped } flatMap typeNames)
+    case FunctionType(from, to) => "function" +: ((from :+ to) flatMap typeNames)
+    case Untyped => Seq("untyped")
     case t => reporter.fatalError(t.getPos, s"Cannot build GenC type name for ${t.asString}")
   }
 
@@ -395,8 +430,8 @@ private class S2IRImpl(override val s: tt.type,
     for (((arg, pos), (field, _)) <- args zip cd.fields if field.typ.isFixedArray) arg match {
       case CIR.ArrayInit(_: CIR.ArrayAllocStatic) =>
       case _ =>
-        reporter.fatalError(pos, s"The array field ${field.id} has a fixed length: it must be initialised with " +
-          "an array literal or with `Array.fill`")
+        reporter.fatalError(pos, s"The array field ${sourceName(field.id)} has a fixed length: it must be " +
+          "initialised with an array literal or with `Array.fill`")
     }
   }
 
@@ -434,7 +469,7 @@ private class S2IRImpl(override val s: tt.type,
   // Tuples are converted to classes
   private def tuple2Class(typ: Type)(using TypeMapping): CIR.ClassDef = typ match {
     case TupleType(bases) =>
-      val id = "Tuple" + buildIdPostfix(bases)
+      val id = buildTupleId(bases)
       tupleResultsById.getOrElseUpdate(id, {
         val types = bases map rec
         val fields = types.zipWithIndex map { case (typ, i) => (CIR.ValDef("_" + (i+1), typ, isVar = false), Seq.empty) }
@@ -678,71 +713,130 @@ private class S2IRImpl(override val s: tt.type,
     else id.name
   }
 
-  private lazy val globalReservedNames: Set[String] = {
-    val functionNames = syms.functions.values.flatMap(fd => Seq(fd.id.name, fd.id.uniqueNameDelimited("_")))
-    val classNames = syms.classes.values.flatMap(cd => Seq(cd.id.name, cd.id.uniqueNameDelimited("_")))
-    val globalFieldNames = syms.classes.values.filter(_.isGlobal).flatMap { cd =>
-      cd.fields.flatMap(vd => Seq(vd.id.name, vd.id.uniqueNameDelimited("_")))
-    }
+  /****************************************************************************************************
+   *                                                       Names                                      *
+   ****************************************************************************************************/
 
-    (functionNames ++ classNames ++ globalFieldNames).toOrderedSet
+  // The definitions are translated with provisional identifiers: their C names depend on each other (the
+  // name of a definition is qualified when another definition has it, and a variable cannot have the name
+  // of a definition at file scope), so they are chosen once the whole program is translated (see `names`).
+
+  private var provisionalCount = 0
+
+  /** A provisional identifier for a definition of source name `name`: no two definitions have the same, and
+    * it is not a C identifier.
+    */
+  private def provisional(name: String): CIR.Id = {
+    provisionalCount += 1
+    s"$name#$provisionalCount"
   }
 
-  private val globalNames = new LocalNameAllocator()
-  private val globalNameCache = MutableOrderedMap[Any, CIR.Id]()
+  /** The source name of the definition of provisional identifier `id`, for the error messages. */
+  private def sourceName(id: CIR.Id): String = id.takeWhile(_ != '#')
 
-  private def globalName(key: Any, preferred: String): CIR.Id =
-    globalNameCache.getOrElseUpdate(key, globalNames(preferred))
+  /** An identifier of the translated program that `names` does not name. It is not provisional: the fields of
+    * the tuples, for instance, have the same names in every program.
+    */
+  def unnamed(id: CIR.Id): CIR.Id = {
+    assert(!id.contains('#'), s"The provisional identifier $id has no C name")
+    id
+  }
 
-  private def globalFieldName(cd: ClassDef, vd: ValDef): CIR.Id =
-    globalName(("global-field", cd.id, vd.id), vd.id.name)
+  /** A definition at file scope of the generated program, and whether the generated code defines it. */
+  private case class Global(definition: CNames.Definition, isDefined: Boolean, pos: Position)
 
-  private class LocalNameAllocator(initiallyUsed: Iterable[String] = Nil) {
-    private val used = LinkedHashSet[String]()
-    initiallyUsed.foreach(name => used += name)
-    LocalNameAllocator.cReservedNames.foreach(name => used += name)
+  /** The definitions at file scope by provisional identifier, in the order in which the translation reaches them. */
+  private val globals = MutableOrderedMap[CIR.Id, Global]()
+  private val globalIds = MutableOrderedMap[Any, CIR.Id]()
+
+  /** The provisional identifier of the definition at file scope that `key` identifies.
+    *
+    * @param path      its source name and those of the definitions that enclose it
+    * @param types     the types that tell it apart from the other instantiations of its source definition
+    * @param keepsName whether it has its source name in C, as C code that GenC does not generate refers to it:
+    *                  it is exported, annotated with `@cCode.noMangling`, or defined outside of the generated code
+    * @param isDefined whether the generated code defines it
+    */
+  private def globalId(
+    key: Any, path: CNames.Path, types: Seq[Type], keepsName: Boolean, isDefined: Boolean, pos: Position
+  ): CIR.Id =
+    globalIds.getOrElseUpdate(key, {
+      val id = provisional(path.name)
+      globals(id) = Global(CNames.Definition(path, types flatMap typeNames, keepsName), isDefined, pos)
+      id
+    })
+
+  private def globalFieldId(cd: ClassDef, vd: ValDef): CIR.Id = {
+    val classPath = pathOf(cd.id)
+    val path = CNames.Path(vd.id.name, classPath.enclosing :+ classPath.name)
+    val keepsName = cd.isGlobalExternal ||
+      vd.flags.exists(flag => flag.name == "cCode.export" || flag.name == "cCode.noMangling")
+    globalId(("global-field", cd.id, vd.id), path, Seq.empty, keepsName, isDefined = !cd.isGlobalExternal, vd.getPos)
+  }
+
+  /** The variables of a function or of the value of a global, or the fields of a class, by provisional
+    * identifier and with their source names, in the order of their translation.
+    */
+  private class Scope(val ofVariables: Boolean) {
+    val definitions = ListBuffer[(CIR.Id, String)]()
 
     def apply(id: Identifier): CIR.Id = apply(id.name)
 
     def apply(name: String): CIR.Id = {
-      val base = cleanCIdentifier(name)
-      if (!used(base)) {
-        used += base
-        base
-      } else {
-        var index = 1
-        var candidate = s"${base}_$index"
-        while (used(candidate)) {
-          index += 1
-          candidate = s"${base}_$index"
-        }
-        used += candidate
-        candidate
-      }
+      val id = provisional(name)
+      definitions += id -> name
+      id
     }
   }
 
-  private def cleanCIdentifier(name: String): String = {
-    def validFirst(c: Char) = c == '_' || c.isLetter
-    def validRest(c: Char) = c == '_' || c.isLetterOrDigit
+  private val scopes = ListBuffer[Scope]()
 
-    val cleaned = name.zipWithIndex.map { case (c, i) =>
-      if ((i == 0 && validFirst(c)) || (i > 0 && validRest(c))) c else '_'
-    }.mkString
+  /** The headers that the generated code includes: those that every generated file includes, and those of the
+    * functions and of the types that the program defines in C.
+    */
+  private val includes = LinkedHashSet[String]("limits.h") ++= CPrinter.requiredIncludes
 
-    if (cleaned.nonEmpty && validFirst(cleaned.head)) cleaned else "local"
+  private def newScope(ofVariables: Boolean): Scope = {
+    val scope = new Scope(ofVariables)
+    scopes += scope
+    scope
   }
 
-  private object LocalNameAllocator {
-    val cReservedNames: Set[String] = OrderedSet(
-      "auto", "break", "case", "char", "const", "continue", "default", "do",
-      "double", "else", "enum", "extern", "float", "for", "goto", "if",
-      "inline", "int", "long", "register", "restrict", "return", "short",
-      "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
-      "unsigned", "void", "volatile", "while", "_Bool", "_Complex", "_Imaginary",
-      "bool", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
-      "uint32_t", "uint64_t"
-    )
+  /** The C name of each provisional identifier of the translated program.
+    *
+    *   - The definitions at file scope are named by `CNames.names`: each has its source name, qualified by the
+    *     definitions that enclose it if another definition has that name or if C reserves it.
+    *   - A variable has its source name, followed by a number if a definition at file scope or an earlier
+    *     variable of its function has that name, or if C reserves it.
+    *   - A field has its source name, followed by a number if C reserves it.
+    *
+    * C reserves its keywords and the names of the standard headers that the generated code includes.
+    */
+  def names(): Map[CIR.Id, CIR.Id] = {
+    val reserved = CNames.reserved(includes)
+    val result = MutableOrderedMap[CIR.Id, CIR.Id]()
+
+    val globalNames = CNames.names(globals.values.map(_.definition).toSeq, reserved)
+    for ((id, name) <- globals.keys zip globalNames) result(id) = name
+
+    // The generated code cannot define a name that C reserves, nor two definitions of the same name
+    val defined = globals.toSeq.filter { case (_, global) => global.isDefined && global.definition.keepsName }
+    for ((name, sameName) <- defined.orderedGroupBy { case (id, _) => result(id) }.toSeq.sortBy(_._1)) {
+      val pos = sameName.last._2.pos
+      val kept = "the definitions that are exported or annotated with `@cCode.noMangling` keep their names in C"
+      if (reserved(name))
+        reporter.fatalError(pos, s"The name $name is reserved in C, and $kept")
+      if (sameName.size > 1)
+        reporter.fatalError(pos, s"The name $name would be defined ${sameName.size} times, as $kept")
+    }
+
+    val taken = reserved ++ globalNames
+    for (scope <- scopes) {
+      val scopeNames = new CNames.Allocator(if (scope.ofVariables) taken else reserved)
+      for ((id, name) <- scope.definitions) result(id) = scopeNames(CNames.clean(name))
+    }
+
+    result.toOrderedMap
   }
 
   private def convertedField(ct: ClassType, fieldId: Identifier)(using tm: TypeMapping): CIR.ValDef = {
@@ -758,7 +852,7 @@ private class S2IRImpl(override val s: tt.type,
     val cacheKey = (fa, tps, tm0)
     funResults.getOrElse(cacheKey, {
 
-    val id = buildId(fa, tps)(using tm0)
+    val id = buildId(fa, tps)(using tm0, env)
 
     val ctxDBAbs = fa match {
       case Outer(_) => Seq()
@@ -785,7 +879,7 @@ private class S2IRImpl(override val s: tt.type,
 
     // Make sure to get the id from the function definition, not the typed one, as they don't always match.
     // Remove global parameters
-    given localNames: LocalNameAllocator = new LocalNameAllocator(globalReservedNames ++ globalNameCache.values + id)
+    given localNames: Scope = newScope(ofVariables = true)
     val newParams = fa.params.filter(vd => !isGlobal(vd.tpe))
     val paramTypes = newParams map { p => rec(p.getType) }
     val paramIds = newParams map { p => localNames(p.id) }
@@ -842,6 +936,8 @@ private class S2IRImpl(override val s: tt.type,
         val cIncludes =
           if (cIncludes0.isEmpty) Nil
           else { cIncludes0 split ':' }.toSeq
+        includes ++= headerIncludes
+        includes ++= cIncludes
         CIR.FunBodyManual(headerIncludes, cIncludes, code.stripMargin)
       } else if (fa.isDropped) {
         CIR.FunDropped(fa.isVal)
@@ -859,7 +955,13 @@ private class S2IRImpl(override val s: tt.type,
         // Recurse on the FunDef body, and not the TypedFunDef one, in order to keep the correct identifiers.
         // A function body is never a global initialiser, even when the function is first reached from one
         // (e.g., through a constant of function type).
-        val bodyEnv = env.copy(bindings = newBindings, localNames = localNames, inGlobalInit = false, inHeaderInit = false)
+        val path = fa match {
+          case Outer(fd) => pathOf(fd.id).enclosing :+ fd.id.name
+          case Inner(lfd) => env.lfdOwners(lfd.id) :+ lfd.id.name
+        }
+        val bodyEnv = env.copy(
+          bindings = newBindings, path = path, localNames = localNames, inGlobalInit = false, inHeaderInit = false
+        )
         CIR.FunBodyAST(rec(bodyWithoutSpecs)(using bodyEnv, tm1))
       }
 
@@ -895,6 +997,7 @@ private class S2IRImpl(override val s: tt.type,
         CIR.DroppedType
       } else if (cd.isManuallyTyped) {
         val typeDef = cd.getManualType
+        includes ++= typeDef.include
         CIR.TypeDefType(buildId(ct), typeDef.alias, typeDef.include, cd.isExported)
       } else {
         CIR.ClassType(rec(ct))
@@ -932,10 +1035,10 @@ private class S2IRImpl(override val s: tt.type,
         reporter.fatalError(ct.getPos, s"Case objects (${ct.id.asString}) are not convertible to ClassDef in GenC")
 
       val clazz = classResultsById.getOrElse(id, {
-        val fieldNames = new LocalNameAllocator()
+        val fieldNames = newScope(ofVariables = false)
 
         def buildFieldId(vd: ValDef): CIR.Id =
-          if (cd.isGlobal) globalFieldName(cd, vd)
+          if (cd.isGlobal) globalFieldId(cd, vd)
           else fieldNames(vd.id)
 
         val fields = tcd.fields.map(vd => vd.tpe match {
@@ -976,7 +1079,7 @@ private class S2IRImpl(override val s: tt.type,
             given initEnv: Env = emptyEnv(inGlobalInit = true, inHeaderInit = isDefinedInHeader(modes))
             val decl = (CIR.Decl(field, Some(rec(paramInit.fullBody))), modes)
             if (declResults.map(_._1.vd).contains(field)) {
-              reporter.fatalError(cd.getPos, s"Global variable ${field.id} is defined twice")
+              reporter.fatalError(cd.getPos, s"Global variable ${sourceName(field.id)} is defined twice")
             }
             declResults.append(decl)
           }
@@ -1104,7 +1207,10 @@ private class S2IRImpl(override val s: tt.type,
 
     case LetRec(lfds, body) =>
       // We don't have to traverse the nested function now because we already have their contexts
-      rec(body)(using env.copy(lfds = env.lfds ++ lfds.map(lfd => lfd.id -> lfd)), tm0)
+      rec(body)(using env.copy(
+        lfds = env.lfds ++ lfds.map(lfd => lfd.id -> lfd),
+        lfdOwners = env.lfdOwners ++ lfds.map(lfd => lfd.id -> env.path)
+      ), tm0)
 
     case FunctionInvocation(id, Seq(), Seq()) if syms.getFunction(id).isVal =>
       val fd = syms.getFunction(id)
@@ -1191,8 +1297,8 @@ private class S2IRImpl(override val s: tt.type,
       val sizedArgs = args.zip(ct2.fields).map {
         case (array @ LargeArray(elems, default, size, base), (field @ CIR.ValDef(_, CIR.ArrayType(_, Some(length)), _), _)) =>
           if (analysis.effects(size).nonEmpty)
-            reporter.fatalError(array.getPos, s"The array field ${field.id} has a fixed length, so the size given to " +
-              "`Array.fill` is not evaluated: it must not have effects")
+            reporter.fatalError(array.getPos, s"The array field ${sourceName(field.id)} has a fixed length, so the " +
+              "size given to `Array.fill` is not evaluated: it must not have effects")
           LargeArray(elems, default, Int32Literal(length), base).copiedFrom(array)
         case (arg, _) => arg
       }
