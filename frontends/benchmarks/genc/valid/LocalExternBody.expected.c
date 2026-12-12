@@ -26,7 +26,6 @@
 
 /* ---------------------- function declarations ----- */
 
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t* x, int32_t y);
 static 
 void print(int32_t x);
 static 
@@ -34,13 +33,10 @@ void print_1(char c);
 static void println(int32_t x);
 static void println_1(void);
 static STAINLESS_FUNC_PURE int32_t twice(int32_t x);
+static STAINLESS_FUNC_PURE int32_t twice_double(int32_t* x, int32_t y);
 
 
 /* ----------------------- function definitions ----- */
-
-static STAINLESS_FUNC_PURE int32_t double_1(int32_t* x, int32_t y) {
-    return y + y;
-}
 
 void main(void) {
     println(twice(21));
@@ -68,5 +64,9 @@ static void println_1(void) {
 }
 
 static STAINLESS_FUNC_PURE int32_t twice(int32_t x) {
-    return double_1(&x, x);
+    return twice_double(&x, x);
+}
+
+static STAINLESS_FUNC_PURE int32_t twice_double(int32_t* x, int32_t y) {
+    return y + y;
 }
