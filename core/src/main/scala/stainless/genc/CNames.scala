@@ -134,10 +134,21 @@ private[genc] object CNames:
        register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while
        _Bool _Complex _Imaginary"""
 
-  /** The names of the types that every generated file uses. */
-  private val typeNames: String = "bool int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t"
+  /** The keywords that C11, C23 and GNU C add to those of C99. */
+  private val laterKeywords: String =
+    """_Alignas _Alignof _Atomic _Generic _Noreturn _Static_assert _Thread_local
+       alignas alignof bool constexpr false nullptr static_assert thread_local true typeof typeof_unqual _BitInt
+       _Decimal32 _Decimal64 _Decimal128
+       asm"""
 
-  /** The names that the generated code cannot define: the keywords of C99, and
-   *  the names of the types that every generated file uses.
+  /** The keywords of C99, and those that the later versions of C add, so that
+   *  the generated code also compiles in the default modes of the compilers.
    */
-  val reserved: Set[String] = s"$c99Keywords $typeNames".split("\\s+").toSet
+  val keywords: Set[String] = s"$c99Keywords $laterKeywords".split("\\s+").toSet
+
+  /** The names that the generated code cannot define when it includes the
+   *  headers `includes`: the keywords, and the names of the standard headers
+   *  among `includes`.
+   */
+  def reserved(includes: Iterable[String]): Set[String] =
+    keywords ++ includes.flatMap(CLibrary.names)

@@ -76,8 +76,10 @@ apart. A function that is defined in another function is named after that functi
     def area(s: Int): Int = s * s            // Square_area
   }
 
-The keywords of C are avoided in the same way: a function ``register`` of an object ``Table``
-becomes ``Table_register``.
+The names that C reserves are avoided in the same way: the keywords, and the names that the
+standard headers included by the generated code declare. A function ``remove`` of an object
+``Table`` becomes ``Table_remove`` in a program that prints, since the generated code then
+includes ``stdio.h``.
 
 A few more rules complete the names:
 
