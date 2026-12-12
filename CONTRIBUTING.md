@@ -133,8 +133,8 @@ sbt -batch "stainless-dotty / IntegrationTest / testOnly stainless.GenCSuite"
 ```
 
 The GenC benchmarks in `frontends/benchmarks/genc/valid` are verified, translated to C, compared
-against the committed `<Name>.expected.c` and `<Name>.expected.h` golden files, and compiled with
-`gcc`. The benchmarks with a `<Name>.check` file are also run, and their output (with the lines
+against the committed `<Name>.expected.c` and `<Name>.expected.h` golden files, and compiled as C99
+with `gcc -std=c99`. The benchmarks with a `<Name>.check` file are also run, and their output (with the lines
 concatenated) must match it. To update these files after an intended change, see below.
 
 ---
