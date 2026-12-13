@@ -5721,11 +5721,15 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.prop_holds P env t =>
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value), ((!(qa (Question.params_have_types P env vs params))) || (match env with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(qa (Question.params_have_types P env vs params))) || (match env with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (qa (Question.holds P (Env.Env tys (append_env bs vars)) body))
+            (((!(decide ((eval O P fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds_with O qa P r)) && (match P with
+            | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
+              true
+            | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
+              (qa (Question.holds P (Env.Env tys (append_env bs vars)) body))))
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
@@ -6528,11 +6532,15 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
   prop_holds : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_holds P env t) → O.prop_holds P env t = (
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs params)) || (match env with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.params_have_types P env vs params)) || (match env with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (O.holds P (Env.Env tys (append_env bs vars)) body)
+            (((!(decide ((eval O P fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds O P r)) && (match P with
+            | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
+              true
+            | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
+              (O.holds P (Env.Env tys (append_env bs vars)) body)))
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>

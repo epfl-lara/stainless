@@ -181,6 +181,48 @@ theorem body_imp {ps qs : List Param} {b c : Expr} {vs : List Value} {k : Env �
   · exact Imp.refl _ _
   · exact Imp.refl _ _
 
+/-- The instances of two quantifiers, on the same values of their parameters, read as pi types:
+a result of the body of one is the same up to type instantiation as one of the other, and
+without a result an instance is ordered by the truth of its body alone. -/
+theorem pi_inst_imp (hO : O.Sound) (hR : RespectsInstances O) {P : Program} (hP : NoModel P)
+    {ps qs : List Param} {b c : Expr} {vs : List Value} {fuel : Int}
+    (hp : PRs S t1 ps t2 qs) (hr : VRT S v1 v2) (hb : ER (S.binds (param_ids ps)) t1 b t2 c)
+    (hk : ∀ w1 w2, VRT (S.binds (param_ids ps)) w1 w2 →
+      Imp d (qa (.holds P (.Env t1 w1) b)) (qa' (.holds P (.Env t2 w2) c)))
+    (hv : ∀ r r', EV r r' → Imp d (value_holds_with O qa P r) (value_holds_with O qa' P r')) :
+    (d = false → ∀ r, ∃ r',
+      Imp d (piInst O qa P t1 v1 ps b vs fuel r) (piInst O qa' P t2 v2 qs c vs fuel r')) ∧
+    (d = true → ∀ r', ∃ r,
+      Imp d (piInst O qa P t1 v1 ps b vs fuel r) (piInst O qa' P t2 v2 qs c vs fuel r')) := by
+  have hT : ∀ w1 w2, VRT (S.binds (param_ids ps)) w1 w2 →
+      Imp d (piTotal qa P (.Env t1 w1) b) (piTotal qa' P (.Env t2 w2) c) := by
+    intro w1 w2 hw
+    rcases P with ⟨_, _, _, _, _, _ | _⟩
+    · exact Imp.refl _ _
+    · exact hk _ _ hw
+  simp only [piInst]
+  rw [← hp.ids]
+  cases hbs : bind_all (param_ids ps) vs <;> simp only []
+  case Ok bs =>
+    have hw := hr.binds _ (EVTs.refl vs) hbs hbs
+    have he := eval_rr hO hR hP fuel hb hw
+    refine ⟨fun hd r => ?_, fun hd r' => ?_⟩
+    · by_cases h1 : eval O P fuel (.Env t1 (append_env bs v1)) b = .Ok r
+      · obtain ⟨r', h2, hrr⟩ := he.ok h1
+        exact ⟨r', Imp.and (Imp.or (Imp.of_eq (by simp [h1, h2])) (hv _ _ hrr)) (hT _ _ hw)⟩
+      · subst hd
+        refine ⟨r, Imp.of_bw fun h => ?_⟩
+        simp only [Bool.and_eq_true] at h ⊢
+        exact ⟨by simp [h1], (hT _ _ hw).bw h.2⟩
+    · by_cases h2 : eval O P fuel (.Env t2 (append_env bs v2)) c = .Ok r'
+      · obtain ⟨r, h1, hrr⟩ := he.ok' h2
+        exact ⟨r, Imp.and (Imp.or (Imp.of_eq (by simp [h1, h2])) (hv _ _ hrr)) (hT _ _ hw)⟩
+      · subst hd
+        refine ⟨r', Imp.of_fw fun h => ?_⟩
+        simp only [Bool.and_eq_true] at h ⊢
+        exact ⟨by simp [h2], (hT _ _ hw).fw h.2⟩
+  all_goals exact ⟨fun _ r => ⟨r, Imp.refl _ _⟩, fun _ r => ⟨r, Imp.refl _ _⟩⟩
+
 /-- The membership of values in lists that are the same up to type instantiation, where the
 answers to their extensional equalities are ordered. -/
 theorem ext_member_imp {a b : Value}
@@ -232,10 +274,14 @@ theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
   cases hg
   case forall_ h1 h2 =>
     simp only [Oracle.rhsWith]
-    refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-      exact Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩))
-        (body_imp (k := fun env b => .holds P env b) h1 hr
-          fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
+    have hi := fun vs fuel => pi_inst_imp (vs := vs) (fuel := fuel) hO hR hP h1 hr h2
+      (fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
+      (fun r r' hrr => vhw_imp H (fun _ _ _ => rfl) hP hrr)
+    refine Imp.all3' (fun hd vs fuel r => ?_) (fun hd vs fuel r' => ?_)
+    · obtain ⟨r', h⟩ := (hi vs fuel).1 hd r
+      exact ⟨r', Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)) h⟩
+    · obtain ⟨r, h⟩ := (hi vs fuel).2 hd r'
+      exact ⟨r, Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)) h⟩
   case propAnd_ h1 =>
     simp only [Oracle.rhsWith]
     exact all_hold_imp H (fun _ _ _ => rfl) hP hr h1
