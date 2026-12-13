@@ -4,8 +4,9 @@ description: >
   The cache of setup-java only restores a cache saved under the same build
   files, so a change to them (an Inox bump changes inox/build.sbt) downloaded
   everything again from Maven Central, which rate-limits (HTTP 429) and fails
-  the job. This cache starts from the previous one instead, the downloads are
-  retried, and the compiler bridges, which update doesn't fetch, are cached too.
+  the job. This cache starts from the previous one instead, a mirror of Central
+  is added as a fallback, the downloads are retried, and the compiler bridges,
+  which update doesn't fetch, are cached too.
 inputs:
   key:
     description: >
@@ -47,30 +48,75 @@ runs:
         restore-keys: |
           sbt-deps-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
           sbt-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
+    - name: Add a Maven Central mirror
+      # Coursier tries every resolver before failing a download, so an artifact that Central refuses
+      # (a 429 when it rate-limits the runner, a 503) comes from Google's mirror of Central instead.
+      # The top-level .sbt files of the global base are settings of every project, Inox's included,
+      # those in its plugins directory settings of the meta-builds. They're written after the cache
+      # key is computed, and outside the workspace, so that the key stays that of the build files.
+      shell: bash
+      run: |
+        mirror='resolvers += "Maven Central mirror" at "https://maven-central.storage-download.googleapis.com/maven2/"'
+        mkdir -p ~/.sbt/1.0/plugins
+        echo "$mirror" > ~/.sbt/1.0/maven-central-mirror.sbt
+        echo "$mirror" > ~/.sbt/1.0/plugins/maven-central-mirror.sbt
     - name: Fetch sbt dependencies
+      id: fetch
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         SBT_ARGS: ${{ inputs.sbt-args }}
       run: |
         # Resolution only downloads, so a failure is most likely a network
-        # error: retry it, waiting a bit longer each time. The root project
-        # doesn't aggregate Inox, a separate build that Stainless depends on and
-        # compiles with another Scala version, so Inox's compiler (in its
-        # update) and compiler bridge are fetched too: otherwise they aren't
-        # cached, and a failed download of the bridge fails the tests with
-        # "Missing org.scala-lang:scala3-sbt-bridge".
-        for attempt in 1 2 3 4; do
+        # error: retry it, waiting a bit longer each time (a rate limit takes
+        # minutes to lift). The root project doesn't aggregate Inox, a
+        # separate build that Stainless depends on and compiles with another
+        # Scala version, so Inox's compiler (in its update) and compiler bridge
+        # are fetched too: otherwise they aren't cached, and a failed download
+        # of the bridge fails the tests with "Missing
+        # org.scala-lang:scala3-sbt-bridge". After two attempts, the next step
+        # looks for the cache again.
+        for attempt in 1 2; do
+          if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar '{inox}root/update' '{inox}root/scalaCompilerBridgeBinaryJar'; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
+          sleep $((attempt * 60))
+        done
+        echo "ok=false" >> "$GITHUB_OUTPUT"
+    - name: Restore sbt dependencies saved meanwhile
+      # The jobs that share the cache start together after a push, so when the build files change,
+      # none of them finds the cache under them. One that has fetched the dependencies may have
+      # saved it while this one was retrying.
+      id: cache-again
+      if: steps.fetch.outputs.ok == 'false'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - name: Fetch sbt dependencies again
+      if: steps.fetch.outputs.ok == 'false'
+      shell: bash
+      env:
+        SBT_ARGS: ${{ inputs.sbt-args }}
+      run: |
+        for attempt in 3 4; do
           if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar '{inox}root/update' '{inox}root/scalaCompilerBridgeBinaryJar'; then exit 0; fi
           if [ "$attempt" -lt 4 ]; then
             echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
-            sleep $((attempt * 30))
+            sleep 240
           fi
         done
         exit 1
     - name: Save sbt dependencies
       # Saved right after resolution, so that a failing build still saves them.
-      if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      if: >-
+        inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true' &&
+        steps.cache-again.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: |
