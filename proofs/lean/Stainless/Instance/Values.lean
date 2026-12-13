@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Instance.Rules
 import Stainless.Equivalent
+import Stainless.Local
 
 /-!
 # The same up to type instantiation: values
@@ -20,12 +21,14 @@ mutual
 inductive EVT : Value → Value → Prop
   | scalar {v} : scalar v = true → EVT v v
   | tuple {vs ws} : EVTs vs ws → EVT (.TupleV vs) (.TupleV ws)
-  | closure {S ps qs b c tys₁ tys₂ vars₁ vars₂} : PRs S tys₁ ps tys₂ qs →
+  | closure {S ps qs b c tys₁ tys₂ vars₁ vars₂ w₁ w₂} : PRs S tys₁ ps tys₂ qs →
       ER (S.binds (param_ids ps)) tys₁ b tys₂ c →
-      (∀ x, S x → VL (lookup_var vars₁ x) (lookup_var vars₂ x)) →
+      (∀ x, S x → VL (lookup_var w₁ x) (lookup_var w₂ x)) →
+      Local.Agree (.Lambda ps b) vars₁ w₁ → Local.Agree (.Lambda qs c) vars₂ w₂ →
       EVT (.ClosureV ps b (.Env tys₁ vars₁)) (.ClosureV qs c (.Env tys₂ vars₂))
-  | prop {S t u tys₁ tys₂ vars₁ vars₂} : ER S tys₁ t tys₂ u →
-      (∀ x, S x → VL (lookup_var vars₁ x) (lookup_var vars₂ x)) →
+  | prop {S t u tys₁ tys₂ vars₁ vars₂ w₁ w₂} : ER S tys₁ t tys₂ u →
+      (∀ x, S x → VL (lookup_var w₁ x) (lookup_var w₂ x)) →
+      Local.Agree t vars₁ w₁ → Local.Agree u vars₂ w₂ →
       EVT (.PropV t (.Env tys₁ vars₁)) (.PropV u (.Env tys₂ vars₂))
   | set {t u xs ys} : EVTs xs ys → erase t = erase u → EVT (.SetV t xs) (.SetV u ys)
   | bag {t u xs ys} : EBT xs ys → erase t = erase u → EVT (.BagV t xs) (.BagV u ys)
@@ -58,6 +61,20 @@ end
 scope, or bind neither. -/
 def VRT (S : Scope) (vars₁ vars₂ : List Binding) : Prop :=
   ∀ x, S x → VL (lookup_var vars₁ x) (lookup_var vars₂ x)
+
+/-- The environments of a closure or a proposition give its free variables the values that
+environments with values that are the same up to type instantiation give them. -/
+def CRT (S : Scope) (e₁ e₂ : Expr) (vars₁ vars₂ : List Binding) : Prop :=
+  ∃ w₁ w₂, VRT S w₁ w₂ ∧ Local.Agree e₁ vars₁ w₁ ∧ Local.Agree e₂ vars₂ w₂
+
+theorem VRT.crt {S : Scope} {v1 v2 : List Binding} (h : VRT S v1 v2) (e₁ e₂ : Expr) :
+    CRT S e₁ e₂ v1 v2 := ⟨v1, v2, h, Local.Agree.refl _ _, Local.Agree.refl _ _⟩
+
+/-- What two terms capture of environments with values that are the same up to type instantiation. -/
+theorem VRT.capture {S : Scope} {v1 v2 : List Binding} (h : VRT S v1 v2) (e₁ e₂ : Expr)
+    (tys₁ tys₂ : List TypeBinding) :
+    CRT S e₁ e₂ (env_vars (capture (.Env tys₁ v1) e₁)) (env_vars (capture (.Env tys₂ v2) e₂)) :=
+  ⟨v1, v2, h, Local.agree_capture e₁ tys₁ v1, Local.agree_capture e₂ tys₂ v2⟩
 
 theorem VRT.nil (S : Scope) : VRT S [] [] := fun _ _ => by simp only [lookup_var]; exact .stuck
 
@@ -164,14 +181,17 @@ theorem evt_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → EVT v v := by
     case ClosureV ps b env =>
       obtain ⟨tys, vars⟩ := env
       refine .closure (S := Scope.all) (prs_refl (ter_refl tys) ps fun _ => trivial)
-        (er_refl (ter_refl tys) b fun _ => .inr trivial) fun x _ => vl_refl _ _ fun v hl => ih v ?_
+        (er_refl (ter_refl tys) b fun _ => .inr trivial)
+        (fun x _ => vl_refl _ _ fun v hl => ih v ?_) (Local.Agree.refl _ _)
+          (Local.Agree.refl _ _)
       have := lookup_size hl
       simp at hs
       omega
     case PropV t env =>
       obtain ⟨tys, vars⟩ := env
       refine .prop (S := Scope.all) (er_refl (ter_refl tys) t fun _ => trivial)
-        fun x _ => vl_refl _ _ fun v hl => ih v ?_
+        (fun x _ => vl_refl _ _ fun v hl => ih v ?_) (Local.Agree.refl _ _)
+          (Local.Agree.refl _ _)
       have := lookup_size hl
       simp at hs
       omega

@@ -93,14 +93,17 @@ theorem ev_adt {c : Id} {tps : List Ty} {vs ws : List Value} (h : EVs vs ws) :
 theorem ev_array {vs ws : List Value} (h : EVs vs ws) : EV (.ArrayV vs) (.ArrayV ws) :=
   ev_iff.2 (.array (evs_iff.1 h))
 theorem ev_prop {S : Scope} {t u : Expr} {tys₁ tys₂ : List TypeBinding}
-    {vars₁ vars₂ : List Binding} (h : ER S tys₁ t tys₂ u) (hc : VRT S vars₁ vars₂) :
+    {vars₁ vars₂ : List Binding} (h : ER S tys₁ t tys₂ u) (hc : CRT S t u vars₁ vars₂) :
     EV (.PropV t (.Env tys₁ vars₁)) (.PropV u (.Env tys₂ vars₂)) :=
-  ev_iff.2 (.prop h hc)
+  let ⟨_, _, hv, h1, h2⟩ := hc
+  ev_iff.2 (.prop h hv h1 h2)
 theorem ev_closure {S : Scope} {ps qs : List Param} {b c : Expr} {tys₁ tys₂ : List TypeBinding}
     {vars₁ vars₂ : List Binding} (hp : PRs S tys₁ ps tys₂ qs)
-    (h : ER (S.binds (param_ids ps)) tys₁ b tys₂ c) (hc : VRT S vars₁ vars₂) :
+    (h : ER (S.binds (param_ids ps)) tys₁ b tys₂ c)
+    (hc : CRT S (.Lambda ps b) (.Lambda qs c) vars₁ vars₂) :
     EV (.ClosureV ps b (.Env tys₁ vars₁)) (.ClosureV qs c (.Env tys₂ vars₂)) :=
-  ev_iff.2 (.closure hp h hc)
+  let ⟨_, _, hv, h1, h2⟩ := hc
+  ev_iff.2 (.closure hp h hv h1 h2)
 
 /-- Values that are the same up to type instantiation are the same scalar, or have the same
 shape and parts that are the same up to type instantiation. -/
@@ -108,7 +111,7 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
     (scalar : ∀ v, scalar v = true → motive v v)
     (tuple : ∀ vs ws, EVs vs ws → motive (.TupleV vs) (.TupleV ws))
     (closure : ∀ S ps qs b c tys₁ tys₂ vars₁ vars₂, PRs S tys₁ ps tys₂ qs →
-      ER (S.binds (param_ids ps)) tys₁ b tys₂ c → VRT S vars₁ vars₂ →
+      ER (S.binds (param_ids ps)) tys₁ b tys₂ c → CRT S (.Lambda ps b) (.Lambda qs c) vars₁ vars₂ →
       motive (.ClosureV ps b (.Env tys₁ vars₁)) (.ClosureV qs c (.Env tys₂ vars₂)))
     (set : ∀ t u xs ys, EVs xs ys → erase t = erase u → motive (.SetV t xs) (.SetV u ys))
     (bag : ∀ t u xs ys, EB xs ys → erase t = erase u → motive (.BagV t xs) (.BagV u ys))
@@ -116,13 +119,13 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
       motive (.MapV k t xs d) (.MapV l u ys e))
     (adt : ∀ c tps vs ws, EVs vs ws → motive (.ADTV c tps vs) (.ADTV c tps ws))
     (array : ∀ vs ws, EVs vs ws → motive (.ArrayV vs) (.ArrayV ws))
-    (prop : ∀ S t u tys₁ tys₂ vars₁ vars₂, ER S tys₁ t tys₂ u → VRT S vars₁ vars₂ →
+    (prop : ∀ S t u tys₁ tys₂ vars₁ vars₂, ER S tys₁ t tys₂ u → CRT S t u vars₁ vars₂ →
       motive (.PropV t (.Env tys₁ vars₁)) (.PropV u (.Env tys₂ vars₂))) : motive v w := by
   cases ev_iff.1 h with
   | scalar hs => exact scalar _ hs
   | tuple h' => exact tuple _ _ (evs_iff.2 h')
-  | closure h1 h2 h3 => exact closure _ _ _ _ _ _ _ _ _ h1 h2 h3
-  | prop h1 h2 => exact prop _ _ _ _ _ _ _ h1 h2
+  | closure h1 h2 h3 h4 h5 => exact closure _ _ _ _ _ _ _ _ _ h1 h2 ⟨_, _, h3, h4, h5⟩
+  | prop h1 h2 h3 h4 => exact prop _ _ _ _ _ _ _ h1 ⟨_, _, h2, h3, h4⟩
   | set h' he => exact set _ _ _ _ (evs_iff.2 h') he
   | bag h' he => exact bag _ _ _ _ (eb_iff.2 h') he
   | map h1 h2 hk hv => exact map _ _ _ _ _ _ _ _ (em_iff.2 h1) (ev_iff.2 h2) hk hv

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Instance.Types
+import Stainless.Instance.Restrict
 
 /-!
 # The same up to type instantiation: the questions of truth
@@ -45,7 +46,7 @@ theorem vhw_imp {P : Program} (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r)
   case prop =>
     intro S t u tys₁ tys₂ vars₁ vars₂ ht hc
     simp only [value_holds_with]
-    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, S, ht, hc⟩
+    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, _, er_restrict ht _ (Scope.keeps_restrict _ _ _), hc.vrt⟩
   all_goals intros; simp only [value_holds_with]; exact Imp.refl _ _
 
 theorem vfw_imp {P : Program} (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r) (qa' r'))
@@ -58,7 +59,7 @@ theorem vfw_imp {P : Program} (H : ∀ r r', QS r r' → Imp (d == pol r) (qa r)
   case prop =>
     intro S t u tys₁ tys₂ vars₁ vars₂ ht hc
     simp only [value_fails_with]
-    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, S, ht, hc⟩
+    exact Hp H (hpol _ _ _) ⟨⟨rfl, hP⟩, _, er_restrict ht _ (Scope.keeps_restrict _ _ _), hc.vrt⟩
   all_goals intros; simp only [value_fails_with]; exact Imp.refl _ _
 
 theorem sim_holds (hO : O.Sound) (hR : RespectsInstances O) {P : Program} {env : Env} {e : Expr}
@@ -269,44 +270,51 @@ theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨t2, v2⟩ := env'
-  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  obtain ⟨⟨rfl, hP⟩, S₀, hg₀, hr₀⟩ := h
+  have hr := hr₀.restrict_capture e f t1 t2
+  have hg := er_restrict hg₀ _ (Scope.keeps_restrict S₀ e f)
+  simp only [capture, env_vars] at hr
   intro d qa qa' H
   cases hg
-  case forall_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+  case forall_ ps qs _ _ h1 h2 =>
+    have hp₁ := prs_restrict h1 (S₀.restrict (.Forall ps (.BooleanLiteral true)) (.Forall qs (.BooleanLiteral true)))
+      (fun x hx ha hb => ⟨hx.1, by simp [occurs_free, ha], by simp [occurs_free, hb]⟩)
+    have hr₁ := hr₀.restrict_capture (.Forall ps (.BooleanLiteral true)) (.Forall qs (.BooleanLiteral true)) t1 t2
+    simp only [capture, env_vars] at hr₁
+    simp only [Oracle.rhsWith, capture]
     have hi := fun vs fuel => pi_inst_imp (vs := vs) (fuel := fuel) hO hR hP h1 hr h2
       (fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
       (fun r r' hrr => vhw_imp H (fun _ _ _ => rfl) hP hrr)
     refine Imp.all3' (fun hd vs fuel r => ?_) (fun hd vs fuel r' => ?_)
     · obtain ⟨r', h⟩ := (hi vs fuel).1 hd r
-      exact ⟨r', Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)) h⟩
+      exact ⟨r', Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, _, hp₁, hr₁⟩)) h⟩
     · obtain ⟨r, h⟩ := (hi vs fuel).2 hd r'
-      exact ⟨r, Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)) h⟩
+      exact ⟨r, Imp.or (Imp.not (Hn H rfl ⟨⟨rfl, hP⟩, values_refl' vs, _, hp₁, hr₁⟩)) h⟩
   case propAnd_ h1 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact all_hold_imp H (fun _ _ _ => rfl) hP hr h1
   case propOr_ h1 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact some_holds_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) hP hr h1
   case propImplies_ h1 h2 =>
-    simp only [Oracle.rhsWith]
-    exact Imp.or (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩)
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+    simp only [Oracle.rhsWith, capture]
+    exact Imp.or (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩)
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
   case propNot_ h1 =>
-    simp only [Oracle.rhsWith]
-    exact Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩
+    simp only [Oracle.rhsWith, capture]
+    exact Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩
   case propEquals_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact Imp.or
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
   case propIf_ h1 h2 h3 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact Imp.or
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h3, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h3, hr⟩))
   case extEquals_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, a, b, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh
@@ -323,7 +331,7 @@ theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
         (Hp H (r := .ext_equal P a b) (r' := .ext_equal P a' b') rfl
           ⟨⟨rfl, hP⟩, haa, hbb⟩).bw hh⟩⟩
   case extElementOfSet_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, a, base, xs, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh
@@ -340,7 +348,7 @@ theorem sim_prop_holds (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
       exact ⟨fuel, a, base, xs, band_dec'.mpr ⟨⟨ha, hs⟩,
         (ext_member_imp (fun x y h => Hp H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy).bw hh⟩⟩
   case extSubsetOf_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, b1, xs, b2, ys, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh
@@ -366,39 +374,46 @@ theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨t2, v2⟩ := env'
-  obtain ⟨⟨rfl, hP⟩, S, hg, hr⟩ := h
+  obtain ⟨⟨rfl, hP⟩, S₀, hg₀, hr₀⟩ := h
+  have hr := hr₀.restrict_capture e f t1 t2
+  have hg := er_restrict hg₀ _ (Scope.keeps_restrict S₀ e f)
+  simp only [capture, env_vars] at hr
   intro d qa qa' H
   cases hg
-  case forall_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+  case forall_ ps qs _ _ h1 h2 =>
+    have hp₁ := prs_restrict h1 (S₀.restrict (.Forall ps (.BooleanLiteral true)) (.Forall qs (.BooleanLiteral true)))
+      (fun x hx ha hb => ⟨hx.1, by simp [occurs_free, ha], by simp [occurs_free, hb]⟩)
+    have hr₁ := hr₀.restrict_capture (.Forall ps (.BooleanLiteral true)) (.Forall qs (.BooleanLiteral true)) t1 t2
+    simp only [capture, env_vars] at hr₁
+    simp only [Oracle.rhsWith, capture]
     refine Imp.ex (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-      exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, values_refl' vs, S, h1, hr⟩)
+      exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, values_refl' vs, _, hp₁, hr₁⟩)
         (body_imp (k := fun env b => .fails P env b) h1 hr
           fun w1 w2 hw => Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hw⟩)
   case propAnd_ h1 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact some_fails_imp H (fun _ _ _ => rfl) (fun _ _ _ => rfl) hP hr h1
   case propOr_ h1 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact all_fail_imp H (fun _ _ _ => rfl) hP hr h1
   case propImplies_ h1 h2 =>
-    simp only [Oracle.rhsWith]
-    exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩)
+    simp only [Oracle.rhsWith, capture]
+    exact Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩)
   case propNot_ h1 =>
-    simp only [Oracle.rhsWith]
-    exact Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩
+    simp only [Oracle.rhsWith, capture]
+    exact Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩
   case propEquals_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact Imp.or
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
   case propIf_ h1 h2 h3 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     exact Imp.or
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h2, hr⟩))
-      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, S, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, S, h3, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h2, hr⟩))
+      (Imp.and (Hp H rfl ⟨⟨rfl, hP⟩, _, h1, hr⟩) (Hp H rfl ⟨⟨rfl, hP⟩, _, h3, hr⟩))
   case extEquals_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, a, b, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh
@@ -421,7 +436,7 @@ theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
       · rfl
       · rw [hn hq] at hh; cases hh
   case extElementOfSet_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, a, base, xs, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh
@@ -438,7 +453,7 @@ theorem sim_prop_fails (hO : O.Sound) (hR : RespectsInstances O) {env : Env} {e 
       exact ⟨fuel, a, base, xs, band_dec'.mpr ⟨⟨ha, hs⟩,
         (Imp.not (ext_member_imp (fun x y h => Hn H (r := .ext_equal P a x) (r' := .ext_equal P a' y) rfl ⟨⟨rfl, hP⟩, haa, h⟩) hxy)).bw hh⟩⟩
   case extSubsetOf_ h1 h2 =>
-    simp only [Oracle.rhsWith]
+    simp only [Oracle.rhsWith, capture]
     refine Imp.dec ?_ ?_
     · rintro rfl ⟨fuel, b1, xs, b2, ys, hh⟩
       obtain ⟨hab, hh⟩ := band_dec'.mp hh

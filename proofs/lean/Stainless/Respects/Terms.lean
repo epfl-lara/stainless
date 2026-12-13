@@ -263,23 +263,28 @@ theorem sim_prop_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Ex
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, rho, hg⟩ := h
+  obtain ⟨rfl, rfl, rho0, hg0⟩ := h
   intro d qa qa' H
-  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg; exact pair_ptag hps
+  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg0; exact pair_ptag hps
+  have hg := G.capture_expr hg0
+  generalize ([] : List IdPair) = rho at hg
   cases e
   case Forall ps b =>
     unfold pair_expr at hg
     split at hg
     · rw [G.join_iff] at hg
+      unfold pair_expr at hg0
+      rw [G.join_iff] at hg0
+      have hp := G.capture_params hg0.1
       simp only [Oracle.rhsWith]
       have hi := fun vs fuel => pi_inst_imp (vs := vs) (fuel := fuel) (P := P) (tys := tys) hV
         hg.1 hg.2 (fun w1 w2 hw => Hp H rfl ⟨rfl, rfl, hw⟩)
         (fun r r' hr => vhw_imp H (fun _ _ _ => rfl) hr)
       refine Imp.all3' (fun hd vs fuel r => ?_) (fun hd vs fuel r' => ?_)
       · obtain ⟨r', h⟩ := (hi vs fuel).1 hd r
-        exact ⟨r', Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rho, hg.1⟩)) h⟩
+        exact ⟨r', Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], hp⟩)) h⟩
       · obtain ⟨r, h⟩ := (hi vs fuel).2 hd r'
-        exact ⟨r, Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, rho, hg.1⟩)) h⟩
+        exact ⟨r, Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], hp⟩)) h⟩
     · exact (G.not_none hg).elim
   case PropAnd es =>
     unfold pair_expr at hg
@@ -397,17 +402,22 @@ theorem sim_prop_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Ex
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, rho, hg⟩ := h
+  obtain ⟨rfl, rfl, rho0, hg0⟩ := h
   intro d qa qa' H
-  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg; exact pair_ptag hps
+  have htag : ptag e = ptag f := by obtain ⟨ps, hps, -⟩ := hg0; exact pair_ptag hps
+  have hg := G.capture_expr hg0
+  generalize ([] : List IdPair) = rho at hg
   cases e
   case Forall ps b =>
     unfold pair_expr at hg
     split at hg
     · rw [G.join_iff] at hg
+      unfold pair_expr at hg0
+      rw [G.join_iff] at hg0
+      have hp := G.capture_params hg0.1
       simp only [Oracle.rhsWith]
       refine Imp.ex (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-        exact Imp.and (Hp H rfl ⟨rfl, rfl, values_refl' vs, rho, hg.1⟩)
+        exact Imp.and (Hp H rfl ⟨rfl, rfl, values_refl' vs, [], hp⟩)
           (body_imp (k := fun env b => .fails P env b) hg.1 hg.2
             fun w1 w2 hw => Hp H rfl ⟨rfl, rfl, hw⟩)
     · exact (G.not_none hg).elim

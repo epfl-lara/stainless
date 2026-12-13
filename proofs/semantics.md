@@ -715,3 +715,120 @@ Two arrays are equivalent when their elements are.
           (ClosureV (Cons (Param y tpe2) (Nil)) (UnitLiteral) env2))))
     (= (has-type P env v tpe) (has-type P env2 w tpe2))))
 ```
+
+## Free variables
+
+A closure keeps the bindings of the free variables of its body (see
+"Captured environments" in Inox's semantics), so `occurs-free` covers Stainless's
+expressions and types too. A `choose` binds its `res` in its predicate, and
+an `ensuring` its `res` in its postcondition. The parameter of a refinement
+pattern is bound in its predicate; the literals of literal patterns, the
+predicates of refinement patterns and the receivers of extractors are in the
+scope of the match. The variables of the guard and right-hand side of a case
+count as free even where its pattern binds them: a closure over a match may
+then keep bindings that it doesn't read, which changes none of its results.
+
+```inox-sem
+(case occurs-free (NoTree)
+  false)
+
+(case occurs-free (Choose res1 tps1 args1 tpe1 pred1)
+  (or (or (occurs-free-types x tps1) (occurs-free-exprs x args1))
+    (or (occurs-free-type x tpe1) (and (not (= x res1)) (occurs-free x pred1)))))
+
+(case occurs-free (Require pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (Annotated body1)
+  (occurs-free x body1))
+
+(case occurs-free (Ensuring body1 res1 post1)
+  (or (occurs-free x body1) (and (not (= x res1)) (occurs-free x post1))))
+
+(case occurs-free (Assert pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (MatchExpr scrutinee1 cases1)
+  (or (occurs-free x scrutinee1) (occurs-free-cases x cases1)))
+
+(case occurs-free (Passes in1 out1 cases1)
+  (or (or (occurs-free x in1) (occurs-free x out1)) (occurs-free-cases x cases1)))
+
+(case occurs-free (JVMDivision lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMRemainder lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMShiftLeft lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMAShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMLShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteArray elems1)
+  (occurs-free-exprs x elems1))
+
+(case occurs-free (LargeArray elems1 default1 size1)
+  (or (occurs-free-array-entries x elems1) (or (occurs-free x default1) (occurs-free x size1))))
+
+(case occurs-free (ArraySelect array1 index1)
+  (or (occurs-free x array1) (occurs-free x index1)))
+
+(case occurs-free (ArrayUpdated array1 index1 value1)
+  (or (occurs-free x array1) (or (occurs-free x index1) (occurs-free x value1))))
+
+(case occurs-free (ArrayLength array1)
+  (occurs-free x array1))
+
+(case occurs-free (Decreases body1)
+  (occurs-free x body1))
+
+(case occurs-free (Max exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (SizedADT id1 tps1 args1 size1)
+  (or (occurs-free-types x tps1) (or (occurs-free-exprs x args1) (occurs-free x size1))))
+
+(case occurs-free-type (ArrayType base1)
+  (occurs-free-type x base1))
+
+(define (occurs-free-array-entries (x Id) (es (List ArrayEntry))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons (ArrayEntry _ v) rest) (or (occurs-free x v) (occurs-free-array-entries x rest)))))
+
+(define (occurs-free-cases (x Id) (cs (List MatchCase))) Bool
+  (match cs
+    ((Nil) false)
+    ((Cons (MatchCase p g r) rest)
+      (or (or (occurs-free-pattern x p) (or (occurs-free-guard x g) (occurs-free x r)))
+        (occurs-free-cases x rest)))))
+
+(define (occurs-free-guard (x Id) (g (Option Expr))) Bool
+  (match g
+    ((None) false)
+    ((Some e) (occurs-free x e))))
+
+;; whether `x` occurs free in the parts of `p` in the scope of the match
+(define (occurs-free-pattern (x Id) (p Pattern)) Bool
+  (match p
+    ((WildcardPattern _) false)
+    ((ADTPattern _ _ subs) (occurs-free-patterns x subs))
+    ((TuplePattern _ subs) (occurs-free-patterns x subs))
+    ((LiteralPattern _ lit) (occurs-free x lit))
+    ((AlternativePattern _ subs) (occurs-free-patterns x subs))
+    ((RefinementPattern under y pred)
+      (or (occurs-free-pattern x under) (and (not (= x y)) (occurs-free x pred))))
+    ((UnapplyPattern _ recs _ tps _ etps _ gtps subs)
+      (or (or (occurs-free-exprs x recs) (occurs-free-patterns x subs))
+        (or (occurs-free-types x tps) (or (occurs-free-types x etps) (occurs-free-types x gtps)))))))
+
+(define (occurs-free-patterns (x Id) (ps (List Pattern))) Bool
+  (match ps
+    ((Nil) false)
+    ((Cons p rest) (or (occurs-free-pattern x p) (occurs-free-patterns x rest)))))
+```

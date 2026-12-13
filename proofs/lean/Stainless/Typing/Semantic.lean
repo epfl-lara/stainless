@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Stainless.Typing.Mono
 import Stainless.Founded
+import Stainless.Local
 
 /-!
 # Semantic typing over Stainless's semantics
@@ -528,16 +529,16 @@ theorem evals_of_apply {params : List Param} {body : Expr} {env : Env} {vs : Lis
     · exact ⟨_, h⟩
 
 /-- A closure whose body returns on all values of the parameter types terminates. -/
-theorem piTerminates_closure (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr}
-    (hids : param_ids params = param_ids ps)
+theorem piTerminates_closure (hO : O.Sound) {env cenv : Env} {params ps : List Param}
+    {body : Expr} (hids : param_ids params = param_ids ps)
     (hterm : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
-      ∃ r, Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r) :
-    PiTerminates O P env (.ClosureV params body env) ps := by
+      ∃ r, Evals O P (.Env (env_types cenv) (append_env bs (env_vars cenv))) body r) :
+    PiTerminates O P env (.ClosureV params body cenv) ps := by
   intro vs hvs
   obtain ⟨bs, hbs⟩ := bind_all_ok hvs
   obtain ⟨r, n, hn⟩ := hterm vs bs hvs hbs
   refine ⟨max n 0 + 1, r, ?_⟩
-  cases env with
+  cases cenv with
   | Env tys vars =>
     simp only [env_types, env_vars] at hn
     rw [apply, dite_eq_right_of_eq_false (eq_false (by omega)), hids, hbs]
@@ -549,6 +550,10 @@ the body's environment is the one that interprets the result type. The semantics
 result at the erased types, on the values of the erased parameter types where the body
 returns. -/
 theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
+    {cenv : Env} (hty : env_types cenv = env_types env)
+    (hc : ∀ vs bs, bind_all (param_ids ps) vs = .Ok bs → ∀ n,
+      eval O P n (.Env (env_types cenv) (append_env bs (env_vars cenv))) body =
+        eval O P n (.Env (env_types env) (append_env bs (env_vars env))) body)
     (hids : param_ids params = param_ids ps)
     (herase : erase_all (O.resolve_all (env_types env) (param_types params)) =
       erase_params (O.resolve_params (env_types env) ps))
@@ -562,14 +567,17 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       HasShape O P env r (erase to))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
-    HasType O P env (.ClosureV params body env) (.PiType ps to) := by
-  refine hasType_pi.mpr ⟨params, body, env, rfl, herase, fun vs fuel r bs hbs hr => ?_,
-    fun _ => piTerminates_closure hO hids fun vs bs hvs hbs =>
-      (hb vs bs hvs hbs).imp fun _ h => h.1⟩
-  have hev := evals_of_apply (hids ▸ hbs) hr
-  refine ⟨fun h => hshape vs bs r h hbs hev, fun h => herased vs bs r h hbs hev, fun h => ?_⟩
-  obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
-  exact Evals.unique hO hr' hev ▸ ht
+    HasType O P env (.ClosureV params body cenv) (.PiType ps to) := by
+  refine hasType_pi.mpr ⟨params, body, cenv, rfl, by rw [hty]; exact herase,
+    fun vs fuel r bs hbs hr => ?_, fun _ => piTerminates_closure hO hids fun vs bs hvs hbs => ?_⟩
+  · have hev : Evals O P (.Env (env_types env) (append_env bs (env_vars env))) body r := by
+      obtain ⟨n, hn⟩ := evals_of_apply (hids ▸ hbs) hr
+      exact ⟨n, by rw [← hc vs bs hbs n]; exact hn⟩
+    refine ⟨fun h => hshape vs bs r h hbs hev, fun h => herased vs bs r h hbs hev, fun h => ?_⟩
+    obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
+    exact Evals.unique hO hr' hev ▸ ht
+  · obtain ⟨r, ⟨n, hn⟩, _⟩ := hb vs bs hvs hbs
+    exact ⟨r, n, by rw [hc vs bs hbs n]; exact hn⟩
 
 theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body : Expr} {to : Ty}
     (hids : param_ids params = param_ids ps)
@@ -586,7 +594,10 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨.ClosureV params body env, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb⟩
+  ⟨.ClosureV params body (capture env (.Lambda params body)), ⟨0, by rw [eval]⟩,
+    hasType_lambda hO (by cases env; simp [capture, env_types])
+      (fun _ _ hbs n => Stainless.Local.eval_lambda_body (by rw [hids]; exact hbs) env n)
+      hids herase herased hshape hb⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
