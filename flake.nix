@@ -42,10 +42,10 @@
       # The sbt launcher, which then fetches the sbt version of project/build.properties.
       sbt = stdenv.mkDerivation rec {
         pname = "sbt";
-        version = "1.13.1";
+        version = "1.13.2";
         src = fetchurl {
           url = "https://github.com/sbt/sbt/releases/download/v${version}/sbt-${version}.tgz";
-          hash = "sha256-SiDjbBZCttW+NO9kHS7WyMDUZOYUUoNzDVVmcW5Ag74=";
+          hash = "sha256-B01gPm/97SdOWdkOcX3nhcaRJTi0d+hPJEMSTuy2UCU=";
         };
         nativeBuildInputs = [ pkgs.makeWrapper ];
         installPhase = ''
