@@ -91,7 +91,7 @@ class GenCSuite extends AnyFunSuite with inox.ResourceUtils with InputUtils with
       assert(exitCode == 0, "gcc failed with output:\n" + std.mkString("\n"))
       // The header must also be usable on its own by C clients, which the compilation of the C
       // file does not check as its definitions come after the inclusion of the header.
-      val gccHeader = s"gcc -fsyntax-only -x c $hFile"
+      val gccHeader = s"$gccC99 -fsyntax-only -x c $hFile"
       ctx.reporter.info(s"Running: $gccHeader")
       val (stdHeader, exitCodeHeader) = runCommand(gccHeader)
       assert(exitCodeHeader == 0, "gcc failed on the header alone with output:\n" + stdHeader.mkString("\n"))
