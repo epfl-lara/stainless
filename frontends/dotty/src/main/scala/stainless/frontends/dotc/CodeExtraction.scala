@@ -564,7 +564,7 @@ class CodeExtraction(inoxCtx: inox.Context,
         if (dctx.isVariable(tr.symbol)) Some(tpd.ref(tr)) else None
       case tr: TermRef => tr.prefix match {
         case pre: ThisType if pre.cls.isStaticOwner => Some(tpd.ref(tr))
-        case pre => pathTree(pre).map(tpd.TreeOps(_).select(tr))
+        case pre => pathTree(pre).map(tpd.select(_)(tr))
       }
       case _ => None
     }
