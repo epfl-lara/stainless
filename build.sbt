@@ -66,7 +66,7 @@ lazy val nTestSuiteParallelism = {
 
 // The Scala version with which Stainless (and its library) is compiled, and which is bundled as the frontend compiler.
 // Note: in case of version bump, do not forget to update the `test` files in `sbt-plugin` (for `sbt scripted`)!
-val stainlessScalaVersion = "3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY"
+val stainlessScalaVersion = "3.11.0-RC1-bin-20261213-84c455a-NIGHTLY"
 
 val laraOrganization = "ch.epfl.lara"
 
