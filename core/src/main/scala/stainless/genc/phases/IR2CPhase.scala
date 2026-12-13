@@ -40,6 +40,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
   private val structCache = MutableOrderedMap[ClassDef, C.Struct]()
   private val unionCache = MutableOrderedMap[ClassDef, C.Union]() // For top hierarchy classes only!
   private val enumCache = MutableOrderedMap[ClassDef, C.Enum]() // For top hierarchy classes only!
+  private val tagCache = MutableOrderedMap[ClassDef, C.Id]() // For the leaves of the hierarchies
   private val arrayCache = MutableOrderedMap[ArrayType, C.Struct]()
   private val headerIncludes = LinkedHashSet[C.Include]()
   private val cIncludes = LinkedHashSet[C.Include]()
@@ -67,7 +68,9 @@ private class IR2CImpl()(using ctx: inox.Context) {
 
   private def rec(id: Id) = C.Id(id)
 
-  /** The names of the variables that this phase adds to the program. */
+  /** The names of the definitions that this phase adds to the program: the variables of an array, and the
+    * types, the constants and the functions that it derives from the classes and the types of the program.
+    */
   private val freshNames = new FreshNames[TIR.type](TIR)
 
   private def rec(prog: Prog): C.Prog = {
@@ -607,7 +610,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
     // `getHierarchyLeaves` returns a Set; sort by id so the field order is deterministic.
     val leaves = cd.getHierarchyLeaves.toSeq.sortBy(_.id)
     val fields = leaves map { c => (C.Var(getUnionFieldFor(c), getStructFor(c)), Seq.empty) }
-    val id = rec("union_" + cd.id)
+    val id = rec(freshNames.unused("union_" + cd.id))
 
     val union = C.Union(id, fields, cd.isExported)
 
@@ -623,7 +626,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
     // Sort by id (getHierarchyLeaves is a Set) so the enum literal order is deterministic.
     val leaves = cd.getHierarchyLeaves.toSeq.sortBy(_.id)
     val literals = leaves map getEnumLiteralFor
-    val id = rec("enum_" + cd.id)
+    val id = rec(freshNames.unused("enum_" + cd.id))
 
     C.Enum(id, literals)
   })
@@ -632,7 +635,8 @@ private class IR2CImpl()(using ctx: inox.Context) {
   private def getUnionFieldFor(cd: ClassDef) = C.Id(cd.id + "_v")
 
   // Get the tag id for a leaf
-  private def getEnumLiteralFor(cd: ClassDef) = C.EnumLiteral(C.Id("tag_" + cd.id))
+  private def getEnumLiteralFor(cd: ClassDef) =
+    C.EnumLiteral(tagCache.getOrElseUpdate(cd, C.Id(freshNames.unused("tag_" + cd.id))))
 
   // Build a tagged union for the class hierarchy
   private def buildStructForHierarchy(top: ClassDef): C.Struct = {
@@ -675,7 +679,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
     val length = C.Var(Array.length, C.Primitive(Int32Type)) // Add const
     val base = rec(arrayType.base)
     val data = C.Var(Array.data, C.Pointer(base))
-    val id = C.Id(repId(arrayType))
+    val id = C.Id(freshNames.unused(repId(arrayType)))
 
     val array = C.Struct(id,
       (data, Seq.empty) ::
@@ -713,6 +717,10 @@ private class IR2CImpl()(using ctx: inox.Context) {
   private object CmpFactory {
     private val cache = MutableOrderedMap[Type, FunDef]()
 
+    /** The names of the parameters of the equality functions, chosen once the names of the program are reserved. */
+    private lazy val lhsId = freshNames.unused("lhs")
+    private lazy val rhsId = freshNames.unused("rhs")
+
     import ir.PrimitiveTypes.{ StringType, BoolType }
 
     // Entry point of the factory
@@ -730,11 +738,11 @@ private class IR2CImpl()(using ctx: inox.Context) {
     }
 
     private def build(typ: Type): FunDef = {
-      val id = "equals_" + repId(typ)
+      val id = freshNames.unused("equals_" + repId(typ))
       val retTyp = PrimitiveType(BoolType)
 
-      val lhsVd = ValDef("lhs", typ, isVar = false)
-      val rhsVd = ValDef("rhs", typ, isVar = false)
+      val lhsVd = ValDef(lhsId, typ, isVar = false)
+      val rhsVd = ValDef(rhsId, typ, isVar = false)
       val params = Seq(lhsVd, rhsVd)
 
       val lhs = Binding(lhsVd)

@@ -95,6 +95,13 @@ A few more rules complete the names:
   the generated code or another variable of its function has that name, or when C reserves it.
   The same holds for a field whose name C reserves.
 
+GenC also adds definitions of its own to the program: temporary variables, the constant
+``tag_Circle`` that tells a class ``Circle`` apart from the other classes of its hierarchy, the
+function ``equals_Point`` that compares two objects of a class ``Point``, or the type
+``array_int32`` of the arrays of ``Int``. Their names differ from the names of the Scala program:
+when the program has a definition or a variable named ``tag_Circle``, the constant is
+``tag_Circle_0``.
+
 Supported Features
 ------------------
 
