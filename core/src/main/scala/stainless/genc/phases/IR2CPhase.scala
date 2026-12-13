@@ -8,6 +8,7 @@ import inox.collections.*
 
 import scala.collection.mutable.LinkedHashSet
 
+import ir.FreshNames
 import ir.IRs.{ TIR }
 
 import ir.PrimitiveTypes._
@@ -23,10 +24,7 @@ class IR2CPhase(using override val context: inox.Context) extends LeonPipeline[T
   val name = "CASTer"
   val description = "Translate the IR tree into the final C AST"
 
-  def run(ir: TIR.Prog): CAST.Prog = {
-    CAST.FreshId.reset()
-    new IR2CImpl()(using context)(ir)
-  }
+  def run(ir: TIR.Prog): CAST.Prog = new IR2CImpl()(using context)(ir)
 }
 
 // This implementation is basically a Transformer that produce something which isn't an IR tree.
@@ -69,7 +67,11 @@ private class IR2CImpl()(using ctx: inox.Context) {
 
   private def rec(id: Id) = C.Id(id)
 
+  /** The names of the variables that this phase adds to the program. */
+  private val freshNames = new FreshNames[TIR.type](TIR)
+
   private def rec(prog: Prog): C.Prog = {
+    freshNames.reserve(prog)
 
     val globals = prog.decls.map { case (decl, modes) => decl.vd.id -> (decl, modes) }.toOrderedMap
 
@@ -263,7 +265,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
       C.Decl(rec(vd.id), array, Some(varInit))
 
     case Decl(vd, Some(ArrayInit(ArrayAllocStatic(arrayType, length, values0)))) =>
-      val bufferId = C.FreshId("buffer")
+      val bufferId = C.Id(freshNames("stainless_buffer"))
       val values = values0 match {
         case Right(values0) => values0.map(rec(_))
         case Left(_) =>
@@ -299,11 +301,12 @@ private class IR2CImpl()(using ctx: inox.Context) {
       C.ArrayStatic(rec(arrayType.base), values)
 
     case Decl(vd, Some(ArrayInit(ArrayAllocVLA(arrayType, length, valueInit)))) =>
-      val bufferId = C.FreshId("buffer")
-      val lenId = C.FreshId("length")
+      val bufferId = C.Id(freshNames("stainless_buffer"))
+      val lenId = C.Id(freshNames("stainless_length"))
+      val indexId = C.Id(freshNames("stainless_i"))
       val lenDecl = C.Decl(lenId, C.Primitive(Int32Type), Some(rec(length))) // Eval `length` once only
       val len = C.Binding(lenId)
-      val bufferDecl = C.DeclArrayVLA(bufferId, rec(arrayType.base), len, rec(valueInit))
+      val bufferDecl = C.DeclArrayVLA(bufferId, rec(arrayType.base), len, indexId, rec(valueInit))
       val data = C.Binding(bufferId)
       val array = array2Struct(arrayType)
       val varInit = C.StructInit(array, data :: len :: Nil)
