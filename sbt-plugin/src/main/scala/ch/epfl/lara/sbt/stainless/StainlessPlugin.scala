@@ -132,8 +132,11 @@ object StainlessPlugin extends sbt.AutoPlugin {
     val projectName = (thisProject / name).value
 
     val config = StainlessLibSources
+    // The library is declared with its sources artifact, which update fetches. updateClassifiers would also fetch the
+    // sources and javadoc of every other dependency of the project, which the build doesn't need, and which a CI cache
+    // doesn't keep: each run downloads them again, and a rate limit of Maven Central (HTTP 429) fails the build.
     val sourceJars = fetchJars(
-      updateClassifiers.value,
+      update.value,
       config,
       artifact => artifact.classifier.contains(Artifact.SourceClassifier)
     ).distinct
