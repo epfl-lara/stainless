@@ -225,19 +225,25 @@ theorem steps_has_type (hO : O.Sound) (hR : RespectsInstances O) {P : Program} {
   case setType_ h1 =>
     apply eqv_elim _ _ hv
     case set =>
-      intro _ _ xs ys hxs; simp only [Oracle.rhsWith]
-      exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, hr⟩) (imp_distinct hR hxs)
+      intro _ _ xs ys hxs he; simp only [Oracle.rhsWith]
+      refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, hr⟩)
+        (imp_distinct hR hxs))
+      simp only [env_types]; rw [he, tr_resolve hO h1]
     all_goals other_shapes
   case bagType_ h1 =>
     apply eqv_elim _ _ hv
     case bag =>
-      intro _ _ xs ys hxs; simp only [Oracle.rhsWith]
-      exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, hr⟩) (imp_distinct hR (bag_elems_ev hxs))
+      intro _ _ xs ys hxs he; simp only [Oracle.rhsWith]
+      refine Imp.and (Imp.of_eq (decide_iff ?_)) (Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, hr⟩)
+        (imp_distinct hR (bag_elems_ev hxs)))
+      simp only [env_types]; rw [he, tr_resolve hO h1]
     all_goals other_shapes
   case mapType_ h1 h2 =>
     apply eqv_elim _ _ hv
     case map =>
-      intro _ _ _ _ xs ys x y hxs hxy; simp only [Oracle.rhsWith]
+      intro _ _ _ _ xs ys x y hxs hxy hk hv; simp only [Oracle.rhsWith]
+      refine Imp.and (Imp.of_eq ?_) ?_
+      · simp only [env_types, hk, hv, tr_resolve hO h1, tr_resolve hO h2]; rfl
       exact Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxy, S, h2, hr⟩)
         (Imp.and (Hpos H ⟨⟨rfl, hP⟩, hxs, S, h1, h2, hr⟩) (imp_distinct hR (map_keys_ev hxs)))
     all_goals other_shapes

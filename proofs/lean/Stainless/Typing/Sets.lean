@@ -163,7 +163,8 @@ theorem subset_eq (hO : O.Sound) {m : Int} {ys : List Value} : ∀ {xs : List Va
 
 theorem hasType_set {env : Env} {v : Value} {t : Ty} :
     HasType O P env v (.SetType t) ↔
-      ∃ b xs, v = .SetV b xs ∧ (∀ u ∈ xs, HasType O P env u t) ∧
+      ∃ b xs, v = .SetV b xs ∧ erase b = erase (O.resolve (env_types env) t) ∧
+        (∀ u ∈ xs, HasType O P env u t) ∧
         ∃ n, distinct_values O P n xs = .Ok true := by
   constructor
   · intro h
@@ -172,12 +173,12 @@ theorem hasType_set {env : Env} {v : Value} {t : Ty} :
     cases v <;> try (simp at this; done)
     rename_i b xs
     simp only [Bool.and_eq_true, Oracle.fill_true, decide_eq_true_eq] at this
-    exact ⟨b, xs, rfl, allHaveType_iff.mp this.1, this.2⟩
-  · rintro ⟨b, xs, rfl, hall, hd⟩
+    exact ⟨b, xs, rfl, this.1, allHaveType_iff.mp this.2.1, this.2.2⟩
+  · rintro ⟨b, xs, rfl, hb, hall, hd⟩
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ (allHaveType_iff.mpr hall)]
-    simpa using hd
+    simpa [hb] using hd
 
 /-- The elements of a set are distinct, where the oracle's equality is Lean's. -/
 theorem nodup_of_distinct (hO : O.Sound) {m n : Int} {xs : List Value} (hE : EqAt O P m xs)
@@ -282,16 +283,17 @@ theorem Typed.binFuel (hO : O.Sound) {mk : Expr → Expr → Expr}
 on their elements, and from which their elements are distinct. -/
 theorem sets_fuel (hO : O.Sound) {env : Env} {t : Ty} (hE : EqDecided O P env t) {v w : Value}
     (hv : HasType O P env v (.SetType t)) (hw : HasType O P env w (.SetType t)) :
-    ∃ b xs b' ys N, v = .SetV b xs ∧ w = .SetV b' ys ∧ (∀ u ∈ xs ++ ys, HasType O P env u t) ∧
+    ∃ b xs b' ys N, v = .SetV b xs ∧ w = .SetV b' ys ∧ erase b = erase (O.resolve (env_types env) t) ∧
+      (∀ u ∈ xs ++ ys, HasType O P env u t) ∧
       ∀ m, N ≤ m → EqAt O P m (xs ++ ys) ∧ xs.Nodup ∧ ys.Nodup := by
-  obtain ⟨b, xs, rfl, hx, n1, hd1⟩ := hasType_set.mp hv
-  obtain ⟨b', ys, rfl, hy, n2, hd2⟩ := hasType_set.mp hw
+  obtain ⟨b, xs, rfl, hb, hx, n1, hd1⟩ := hasType_set.mp hv
+  obtain ⟨b', ys, rfl, -, hy, n2, hd2⟩ := hasType_set.mp hw
   have hall : ∀ u ∈ xs ++ ys, HasType O P env u t := fun u hu => by
     rcases List.mem_append.mp hu with h | h
     · exact hx u h
     · exact hy u h
   obtain ⟨N, hN⟩ := eqAt_eventually hO hE hall
-  refine ⟨b, xs, b', ys, max N (max n1 n2), rfl, rfl, hall, fun m hm => ?_⟩
+  refine ⟨b, xs, b', ys, max N (max n1 n2), rfl, rfl, hb, hall, fun m hm => ?_⟩
   have hE' := hN m (by omega)
   exact ⟨hE', nodup_of_distinct hO (hE'.sub fun _ h => List.mem_append_left _ h) (by omega) hd1,
     nodup_of_distinct hO (hE'.sub fun _ h => List.mem_append_right _ h) (by omega) hd2⟩
@@ -302,7 +304,7 @@ theorem Typed.elementOfSet (hO : O.Sound) {e s : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.ElementOfSet e s) .BooleanType :=
   .binFuel hO strict_elementOfSet he hs fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨b, xs, rfl, hx, -⟩ := hasType_set.mp hw
+    obtain ⟨b, xs, rfl, -, hx, -⟩ := hasType_set.mp hw
     obtain ⟨N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := v :: xs) fun u hu => by
       rcases List.mem_cons.mp hu with rfl | hu
       · exact hv
@@ -318,7 +320,7 @@ theorem Typed.subsetOf (hO : O.Sound) {a b : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.SubsetOf a b) .BooleanType :=
   .binFuel hO strict_subsetOf ha hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨_, xs, _, ys, N, rfl, rfl, -, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
+    obtain ⟨_, xs, _, ys, N, rfl, rfl, -, -, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ⟨.BoolV (decide (∀ x ∈ xs, x ∈ ys)), ?_,
       hasType_bool.mpr ⟨_, rfl⟩⟩⟩
     dsimp only
@@ -330,7 +332,7 @@ theorem Typed.setAdd (hO : O.Sound) {s e : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.SetAdd s e) (.SetType t) :=
   .binFuel hO strict_setAdd hs he fun env hs' hφ w v _ _ hw hv => by
-    obtain ⟨b, xs, rfl, hx, n1, hd⟩ := hasType_set.mp hw
+    obtain ⟨b, xs, rfl, hb, hx, n1, hd⟩ := hasType_set.mp hw
     have hall : ∀ u ∈ v :: xs, HasType O P env u t := fun u hu => by
       rcases List.mem_cons.mp hu with rfl | hu
       · exact hv
@@ -345,7 +347,7 @@ theorem Typed.setAdd (hO : O.Sound) {s e : Expr} {t : Ty}
       split at hz
       · exact List.mem_cons_of_mem _ hz
       · exact hz
-    refine ⟨_, rfl, hasType_set.mpr ⟨b, _, rfl, fun u hu => hall u (hsub u hu),
+    refine ⟨_, rfl, hasType_set.mpr ⟨b, _, rfl, hb, fun u hu => hall u (hsub u hu),
       distinct_of_nodup hO (hEm.sub hsub) ?_⟩⟩
     split
     · exact hnd
@@ -357,14 +359,14 @@ theorem Typed.setUnion (hO : O.Sound) {a b : Expr} {t : Ty}
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.SetUnion a b) (.SetType t) :=
   .binFuel hO strict_setUnion ha hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨b, xs, _, ys, N, rfl, rfl, hall, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
+    obtain ⟨b, xs, _, ys, N, rfl, rfl, hb, hall, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ?_⟩
     obtain ⟨hEm, hnd, -⟩ := hN m hm
     obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO hEm
     dsimp only
     rw [hz]
     have hsub : ∀ z ∈ zs, z ∈ xs ++ ys := fun z h => List.mem_append.mpr ((hzm z).mp h)
-    exact ⟨_, rfl, hasType_set.mpr ⟨b, zs, rfl, fun u hu => hall u (hsub u hu),
+    exact ⟨_, rfl, hasType_set.mpr ⟨b, zs, rfl, hb, fun u hu => hall u (hsub u hu),
       distinct_of_nodup hO (hEm.sub hsub) (hznd hnd)⟩⟩
 
 theorem Typed.setFilter (hO : O.Sound) {keep : Bool} {mk : Expr → Expr → Expr}
@@ -377,21 +379,21 @@ theorem Typed.setFilter (hO : O.Sound) {keep : Bool} {mk : Expr → Expr → Exp
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (mk a b) (.SetType t) :=
   .binFuel hO hs ha hb fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨b, xs, _, ys, N, rfl, rfl, hall, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
+    obtain ⟨b, xs, _, ys, N, rfl, rfl, hb, hall, hN⟩ := sets_fuel hO (hE env hs' hφ) hv hw
     refine ⟨N, fun m hm => ?_⟩
     obtain ⟨hEm, hnd, -⟩ := hN m hm
     dsimp only
     rw [set_filter_eq hO fun x hx y hy => hEm y (by simp [hy]) x (by simp [hx])]
     have hsub : ∀ z ∈ xs.filter (fun x => decide (x ∈ ys) == keep), z ∈ xs ++ ys :=
       fun z h => List.mem_append_left _ (List.mem_filter.mp h).1
-    exact ⟨_, rfl, hasType_set.mpr ⟨b, _, rfl, fun u hu => hall u (hsub u hu),
+    exact ⟨_, rfl, hasType_set.mpr ⟨b, _, rfl, hb, fun u hu => hall u (hsub u hu),
       distinct_of_nodup hO (hEm.sub hsub) (hnd.filter _)⟩⟩
 
 /-- A finite set of elements of a type. -/
-theorem Typed.finiteSet (hO : O.Sound) {es : List Expr} {base t : Ty}
+theorem Typed.finiteSet (hO : O.Sound) {es : List Expr} {t : Ty}
     (he : ∀ e ∈ es, Typed O P S C Φ Γ e t)
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
-    Typed O P S C Φ Γ (.FiniteSet es base) (.SetType t) :=
+    Typed O P S C Φ Γ (.FiniteSet es t) (.SetType t) :=
   .op (args := es) (As := List.replicate es.length t) (by simp)
     (fun e A h => by
       obtain ⟨rfl⟩ := List.eq_of_mem_replicate (List.of_mem_zip h).2
@@ -403,8 +405,8 @@ theorem Typed.finiteSet (hO : O.Sound) {es : List Expr} {base t : Ty}
     have hEm := hN (Max.max n N) (by omega)
     obtain ⟨zs, hz, hznd, hzm⟩ := set_insert_all_eq hO (xs := []) (vs := vs) (by simpa using hEm)
     have hsub : ∀ z ∈ zs, z ∈ vs := fun z h => by simpa using (hzm z).mp h
-    refine ⟨.SetV (O.resolve (env_types env) base) zs, ⟨Max.max n N, ?_⟩,
-      hasType_set.mpr ⟨_, zs, rfl, fun u hu => hall u (hsub u hu),
+    refine ⟨.SetV (O.resolve (env_types env) t) zs, ⟨Max.max n N, ?_⟩,
+      hasType_set.mpr ⟨_, zs, rfl, rfl, fun u hu => hall u (hsub u hu),
         distinct_of_nodup hO (hEm.sub hsub) (hznd List.nodup_nil)⟩⟩
     rw [eval, eval_list_mono hO (by omega) hn]
     dsimp only

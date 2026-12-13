@@ -23,10 +23,6 @@ open Stainless.Equivalent (RR scalar lookup_not_oof lookup_size bind_cases pair_
 def NoModel : Program → Prop
   | .Program _ _ _ is _ _ => is = []
 
-/-- The program of the shapes of the types of a program has its models. -/
-theorem NoModel.shape {P : Program} (h : NoModel P) : NoModel (shape_program P) := by
-  cases P; simpa [shape_program, NoModel] using h
-
 theorem append_env_nil : ∀ bs : List Binding, append_env bs [] = bs
   | [] => rfl
   | b :: bs => by simp [append_env, append_env_nil bs]
@@ -94,7 +90,7 @@ theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
-    | exact ev_set ‹_›
+    | exact ev_set ‹_› ‹_›
 
 theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
     RR EV (eval_bag O P n E a) (eval_bag O P n E' a') := by
@@ -102,7 +98,7 @@ theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
-    | exact ev_bag ‹_›
+    | exact ev_bag ‹_› ‹_›
 
 theorem eqv_array {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
     RR EVs (eval_array O P n E a) (eval_array O P n E' a') := by
@@ -725,7 +721,7 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
     case finiteSet_ =>
       rr_step (eqv_list _ _ ih_list (by assumption)) with ws hws
       rr_step (set_insert_all_rr hR _ _ _ _ (show EVs [] [] from values_nil) hws) with zs hz
-      exact ev_set hz
+      exact ev_set hz (tr_resolve hO ‹_›)
     case setAdd_ =>
       rr_step (eqv_set ih_sub) with s' hs'
       rr_step ih_sub with w hw
@@ -759,7 +755,7 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
     case finiteBag_ =>
       rr_step (eqv_bag_entries hR _ _ _ _ ih_pairs (by assumption)
         (show EB [] [] from bag_nil)) with zs hz
-      exact ev_bag hz
+      exact ev_bag hz (tr_resolve hO ‹_›)
     case bagAdd_ =>
       rr_step (eqv_bag ih_sub) with s' hs'
       rr_step ih_sub with w hw
@@ -792,17 +788,17 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
       rr_step (eqv_bag ih_sub) with s2 h2
       rr_step (bag_add_all_rr hR _ _ _ _ (bag_entries_eb h1) (bag_entries_eb h2)) with zs hz
       exact bag_with_ev h1 hz
-    case finiteMap_ =>
+    case finiteMap_ _ _ hkT hvT =>
       rr_step (eqv_map_entries hR _ _ _ _ ih_pairs (by assumption)
         (show EM [] [] from map_nil)) with zs hz
       rr_step ih_sub with d' hd
-      exact ev_map hz hd
+      exact ev_map hz hd (tr_resolve hO hkT) (tr_resolve hO hvT)
     case mapApply_ =>
       rr_step ih_sub with m' hm
       rr_step ih_sub with k' hk
       apply eqv_elim _ _ hm
       case scalar => scalar_stuck
-      case map => intro kt lt vt ut xs ys d e hxs hde; exact map_get_rr hR hxs hk hde
+      case map => intro kt lt vt ut xs ys d e hxs hde _ _; exact map_get_rr hR hxs hk hde
       all_goals (intros; exact trivial)
     case mapUpdated_ =>
       rr_step ih_sub with m' hm
@@ -811,10 +807,10 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
       apply eqv_elim _ _ hm
       case scalar => scalar_stuck
       case map =>
-        intro kt lt vt ut xs ys d e hxs hde
+        intro kt lt vt ut xs ys d e hxs hde hkt hvt
         dsimp only
         rr_step (map_put_rr hR hxs hk hv) with zs hz
-        exact ev_map hz hde
+        exact ev_map hz hde hkt hvt
       all_goals (intros; exact trivial)
     case mapMerge_ =>
       rr_step (eqv_set ih_sub) with ks' hks
@@ -823,15 +819,15 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
       apply eqv_elim _ _ hm1
       case scalar => scalar_stuck
       case map =>
-        intro kt lt vt ut xs ys d e hxs hde
+        intro kt lt vt ut xs ys d e hxs hde hkt hvt
         apply eqv_elim _ _ hm2
         case scalar => scalar_stuck
         case map =>
-          intro kt2 lt2 vt2 ut2 xs2 ys2 d2 e2 hxs2 hde2
+          intro kt2 lt2 vt2 ut2 xs2 ys2 d2 e2 hxs2 hde2 hkt2 hvt2
           dsimp only
           rr_step (map_without_rr hR (set_elems_ev hks) _ _ hxs2) with rest hrest
           rr_step (map_take_rr hR hxs hde _ _ _ _ hrest (set_elems_ev hks)) with zs hz
-          exact ev_map hz hde2
+          exact ev_map hz hde2 hkt2 hvt2
         all_goals (intros; exact trivial)
       all_goals (intros; exact trivial)
     case fPFMA_ =>

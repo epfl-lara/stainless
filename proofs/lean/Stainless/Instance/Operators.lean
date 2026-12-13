@@ -77,14 +77,16 @@ theorem map_refl' (xs : List MapEntry) : EM xs xs :=
 
 theorem ev_tuple {vs ws : List Value} (h : EVs vs ws) : EV (.TupleV vs) (.TupleV ws) :=
   ev_iff.2 (.tuple (evs_iff.1 h))
-theorem ev_set {t u : Ty} {xs ys : List Value} (h : EVs xs ys) : EV (.SetV t xs) (.SetV u ys) :=
-  ev_iff.2 (.set (evs_iff.1 h))
-theorem ev_bag {t u : Ty} {xs ys : List BagEntry} (h : EB xs ys) :
+theorem ev_set {t u : Ty} {xs ys : List Value} (h : EVs xs ys) (he : erase t = erase u) :
+    EV (.SetV t xs) (.SetV u ys) :=
+  ev_iff.2 (.set (evs_iff.1 h) he)
+theorem ev_bag {t u : Ty} {xs ys : List BagEntry} (h : EB xs ys) (he : erase t = erase u) :
     EV (.BagV t xs) (.BagV u ys) :=
-  ev_iff.2 (.bag (eb_iff.1 h))
+  ev_iff.2 (.bag (eb_iff.1 h) he)
 theorem ev_map {k l t u : Ty} {xs ys : List MapEntry} {d e : Value} (h : EM xs ys)
-    (hd : EV d e) : EV (.MapV k t xs d) (.MapV l u ys e) :=
-  ev_iff.2 (.map (em_iff.1 h) (ev_iff.1 hd))
+    (hd : EV d e) (hk : erase k = erase l) (hv : erase t = erase u) :
+    EV (.MapV k t xs d) (.MapV l u ys e) :=
+  ev_iff.2 (.map (em_iff.1 h) (ev_iff.1 hd) hk hv)
 theorem ev_adt {c : Id} {tps : List Ty} {vs ws : List Value} (h : EVs vs ws) :
     EV (.ADTV c tps vs) (.ADTV c tps ws) :=
   ev_iff.2 (.adt (evs_iff.1 h))
@@ -108,9 +110,10 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
     (closure : ∀ S ps qs b c tys₁ tys₂ vars₁ vars₂, PRs S tys₁ ps tys₂ qs →
       ER (S.binds (param_ids ps)) tys₁ b tys₂ c → VRT S vars₁ vars₂ →
       motive (.ClosureV ps b (.Env tys₁ vars₁)) (.ClosureV qs c (.Env tys₂ vars₂)))
-    (set : ∀ t u xs ys, EVs xs ys → motive (.SetV t xs) (.SetV u ys))
-    (bag : ∀ t u xs ys, EB xs ys → motive (.BagV t xs) (.BagV u ys))
-    (map : ∀ k l t u xs ys d e, EM xs ys → EV d e → motive (.MapV k t xs d) (.MapV l u ys e))
+    (set : ∀ t u xs ys, EVs xs ys → erase t = erase u → motive (.SetV t xs) (.SetV u ys))
+    (bag : ∀ t u xs ys, EB xs ys → erase t = erase u → motive (.BagV t xs) (.BagV u ys))
+    (map : ∀ k l t u xs ys d e, EM xs ys → EV d e → erase k = erase l → erase t = erase u →
+      motive (.MapV k t xs d) (.MapV l u ys e))
     (adt : ∀ c tps vs ws, EVs vs ws → motive (.ADTV c tps vs) (.ADTV c tps ws))
     (array : ∀ vs ws, EVs vs ws → motive (.ArrayV vs) (.ArrayV ws))
     (prop : ∀ S t u tys₁ tys₂ vars₁ vars₂, ER S tys₁ t tys₂ u → VRT S vars₁ vars₂ →
@@ -120,9 +123,9 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
   | tuple h' => exact tuple _ _ (evs_iff.2 h')
   | closure h1 h2 h3 => exact closure _ _ _ _ _ _ _ _ _ h1 h2 h3
   | prop h1 h2 => exact prop _ _ _ _ _ _ _ h1 h2
-  | set h' => exact set _ _ _ _ (evs_iff.2 h')
-  | bag h' => exact bag _ _ _ _ (eb_iff.2 h')
-  | map h1 h2 => exact map _ _ _ _ _ _ _ _ (em_iff.2 h1) (ev_iff.2 h2)
+  | set h' he => exact set _ _ _ _ (evs_iff.2 h') he
+  | bag h' he => exact bag _ _ _ _ (eb_iff.2 h') he
+  | map h1 h2 hk hv => exact map _ _ _ _ _ _ _ _ (em_iff.2 h1) (ev_iff.2 h2) hk hv
   | adt h' => exact adt _ _ _ _ (evs_iff.2 h')
   | array h' => exact array _ _ (evs_iff.2 h')
 
@@ -261,9 +264,9 @@ theorem set_with_ev {s s' : Value} {xs ys : List Value} (h : EV s s') (hx : EVs 
   case tuple => intros; exact ev_tuple ‹_›
   case closure => intros; exact ev_closure ‹_› ‹_› ‹_›
   case prop => intros; exact ev_prop ‹_› ‹_›
-  case set => intros; exact ev_set hx
-  case bag => intros; exact ev_bag ‹_›
-  case map => intros; exact ev_map ‹_› ‹_›
+  case set => intro _ _ _ _ _ he; exact ev_set hx he
+  case bag => intro _ _ _ _ _ he; exact ev_bag ‹_› he
+  case map => intro _ _ _ _ _ _ _ _ _ _ hk hv; exact ev_map ‹_› ‹_› hk hv
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
 
@@ -279,9 +282,9 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case tuple => intros; exact ev_tuple ‹_›
   case closure => intros; exact ev_closure ‹_› ‹_› ‹_›
   case prop => intros; exact ev_prop ‹_› ‹_›
-  case set => intros; exact ev_set ‹_›
-  case bag => intros; exact ev_bag hx
-  case map => intros; exact ev_map ‹_› ‹_›
+  case set => intro _ _ _ _ _ he; exact ev_set ‹_› he
+  case bag => intro _ _ _ _ _ he; exact ev_bag hx he
+  case map => intro _ _ _ _ _ _ _ _ _ _ hk hv; exact ev_map ‹_› ‹_› hk hv
   case adt => intros; exact ev_adt ‹_›
   case array => intros; exact ev_array ‹_›
 

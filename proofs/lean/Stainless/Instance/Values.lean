@@ -27,9 +27,10 @@ inductive EVT : Value → Value → Prop
   | prop {S t u tys₁ tys₂ vars₁ vars₂} : ER S tys₁ t tys₂ u →
       (∀ x, S x → VL (lookup_var vars₁ x) (lookup_var vars₂ x)) →
       EVT (.PropV t (.Env tys₁ vars₁)) (.PropV u (.Env tys₂ vars₂))
-  | set {t u xs ys} : EVTs xs ys → EVT (.SetV t xs) (.SetV u ys)
-  | bag {t u xs ys} : EBT xs ys → EVT (.BagV t xs) (.BagV u ys)
-  | map {k l t u xs ys d e} : EMT xs ys → EVT d e → EVT (.MapV k t xs d) (.MapV l u ys e)
+  | set {t u xs ys} : EVTs xs ys → erase t = erase u → EVT (.SetV t xs) (.SetV u ys)
+  | bag {t u xs ys} : EBT xs ys → erase t = erase u → EVT (.BagV t xs) (.BagV u ys)
+  | map {k l t u xs ys d e} : EMT xs ys → EVT d e → erase k = erase l → erase t = erase u →
+      EVT (.MapV k t xs d) (.MapV l u ys e)
   | adt {c tps vs ws} : EVTs vs ws → EVT (.ADTV c tps vs) (.ADTV c tps ws)
   | array {vs ws} : EVTs vs ws → EVT (.ArrayV vs) (.ArrayV ws)
 
@@ -179,7 +180,7 @@ theorem evt_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → EVT v v := by
       exact .tuple (evts_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega))
     case SetV t xs =>
       simp at hs
-      exact .set (evts_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega))
+      exact .set (evts_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega)) rfl
     case ADTV c tps vs =>
       simp at hs
       exact .adt (evts_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega))
@@ -188,13 +189,13 @@ theorem evt_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → EVT v v := by
       exact .array (evts_refl _ fun v hv => ih v (by have := List.sizeOf_lt_of_mem hv; omega))
     case BagV t xs =>
       simp at hs
-      refine .bag (ebt_refl _ fun v n hv => ih v ?_)
+      refine .bag (ebt_refl _ fun v n hv => ih v ?_) rfl
       have := List.sizeOf_lt_of_mem hv
       rw [BagEntry.BagEntry.sizeOf_spec] at this
       omega
     case MapV k t xs d =>
       simp at hs
-      refine .map (emt_refl _ fun a b hv => ?_) (ih d (by omega))
+      refine .map (emt_refl _ fun a b hv => ?_) (ih d (by omega)) rfl rfl
       have := List.sizeOf_lt_of_mem hv
       rw [MapEntry.MapEntry.sizeOf_spec] at this
       exact ⟨ih a (by omega), ih b (by omega)⟩

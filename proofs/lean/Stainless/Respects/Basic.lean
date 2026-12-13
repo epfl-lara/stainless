@@ -7,7 +7,8 @@ import Stainless.Founded
 
 Two questions of types or truth are equivalent (`QE`) when they ask the same of equivalent
 values, at types or expressions that match, in environments that give equivalent values to the
-variables that the match pairs. Determination gives equivalent questions the same answers
+variables that the match pairs. Shapes ignore the values of variables, so equivalent questions
+of shapes are at the same types. Determination gives equivalent questions the same answers
 (`det_of_sim`) where the definition of each question simulates that of an equivalent one
 (`Sim`): with answers that are ordered on equivalent questions, one way on those that the
 definition consults positively and the other way on those that it consults negatively, the
@@ -135,6 +136,18 @@ def QE : Question → Question → Prop
     P = P' ∧ tys = tys' ∧ GE v1 v2 e f
   | .fails P (.Env tys v1) e, .fails P' (.Env tys' v2) f => P = P' ∧ tys = tys' ∧ GE v1 v2 e f
   | .ext_equal P a b, .ext_equal P' a' b' => P = P' ∧ EV a a' ∧ EV b b'
+  | .has_shape P (.Env tys _) v t, .has_shape P' (.Env tys' _) w u =>
+    P = P' ∧ tys = tys' ∧ EV v w ∧ t = u
+  | .function_has_shape P (.Env tys _) f ts t, .function_has_shape P' (.Env tys' _) g us u =>
+    P = P' ∧ tys = tys' ∧ EV f g ∧ ts = us ∧ t = u
+  | .have_shapes P (.Env tys _) vs ts, .have_shapes P' (.Env tys' _) ws us =>
+    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ ts = us
+  | .all_have_shape P (.Env tys _) vs t, .all_have_shape P' (.Env tys' _) ws u =>
+    P = P' ∧ tys = tys' ∧ EVs vs ws ∧ t = u
+  | .bag_has_shape P (.Env tys _) xs t, .bag_has_shape P' (.Env tys' _) ys u =>
+    P = P' ∧ tys = tys' ∧ EB xs ys ∧ t = u
+  | .map_has_shape P (.Env tys _) xs t u, .map_has_shape P' (.Env tys' _) ys t' u' =>
+    P = P' ∧ tys = tys' ∧ EM xs ys ∧ t = t' ∧ u = u'
   | _, _ => False
 
 /-! ## Simulation -/
