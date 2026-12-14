@@ -98,8 +98,7 @@ and get something like this (some output cropped)
 Compiling and Executing Examples
 --------------------------------
 
-Scala code written with Stainless library dependencies can be compiled and run using the
-library sources available on the `Stainless github repository <https://github.com/epfl-lara/stainless>`_,
-along with the scala compiler and runner script.
+Scala code written with Stainless library dependencies can be compiled and run with Scala CLI,
+for instance with the ``stainless-cli`` script of the release package.
 
 See the :ref:`installation documentation <running-code>` for more information.

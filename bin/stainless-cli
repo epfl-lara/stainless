@@ -79,7 +79,20 @@ _canonicalize_file_path() {
 BASE_DIR="$( dirname "$( realpath "${BASH_SOURCE[0]}" )" )"
 JARS="$BASE_DIR/lib"
 
-# NOTE: $JAVA_OPTS not quoted, as it may be empty!
-TORUN="scala-cli -S 3.7.2 --jar ${JARS}/stainless-library.jar ${JARS}/stainless-library-sources.jar $@"
-echo $TORUN
-${TORUN}
+# Only the compiler that the library is built with can read its TASTy files: bin/package-standalone.sh
+# fills in its version. It is the compiler of the lab, whose organization needs --power and Scala CLI
+# 1.18.0 or later. The compiler options are the ones of the `stainless` script (see
+# DottyCompiler.scala) that decide which programs compile.
+TORUN=(
+  scala-cli --power
+  --scala-organization ch.epfl.lara -S "{SCALA_VERSION}"
+  --jar "$JARS/stainless-library.jar" --source-jar "$JARS/stainless-library-sources.jar"
+  -language:implicitConversions
+  -language:experimental.qualifiedTypes
+  -language:experimental.qualifiedTypes.silent
+  -language:experimental.erasedDefinitions
+  -Yqualified-types-anf
+  "$@"
+)
+echo "${TORUN[@]}"
+"${TORUN[@]}"

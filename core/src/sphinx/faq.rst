@@ -93,6 +93,6 @@ Compiling Stainless programs to bytecode
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 If you don't use special constructs such as ``choose`` or unbounded ``forall``, you
-should be able to compile Stainless programs to `.class` using `scalac` and
-execute them directly on the JVM, or integrate them as part as other
-Scala-based projects. See Section ":ref:`running-code`".
+should be able to compile Stainless programs to `.class`, using the version of
+the Scala compiler that Stainless is built with, and execute them directly on the
+JVM, or integrate them as part as other Scala-based projects. See Section ":ref:`running-code`".
