@@ -282,8 +282,8 @@ take `args: Array[String]` as parameter.
 Usage As A Compiler Plugin From Maven Central
 ---------------------------------------------
 
-The releases of Stainless after 0.10.5 are published on Maven Central, under
-``ch.epfl.lara``, as two artifacts:
+Stainless is published on Maven Central (since 0.11.0, but not for every
+release), under ``ch.epfl.lara``, as two artifacts:
 
 - ``stainless-library_3``: the Stainless library, to use as a regular binary
   dependency. Stainless extracts the definitions it needs from the TASTy files
@@ -301,8 +301,11 @@ solver (see Section ":ref:`smt-solvers`"). The directory `examples
 repository has a minimal project for Scala CLI and one for sbt.
 
 With `Scala CLI <https://scala-cli.virtuslab.org>`__, add the following
-``project.scala`` next to the sources, with the version of Stainless and the
-Scala version it is built with:
+``project.scala`` next to the sources. Take ``<stainless-version>`` and
+``<scala-version>`` from `examples/scala-cli/project.scala
+<https://github.com/epfl-lara/stainless/blob/main/examples/scala-cli/project.scala>`__,
+which has the latest release on Maven Central and the Scala version it is built
+with:
 
 .. code-block:: scala
 
@@ -331,8 +334,10 @@ from its TASTy files, and the language features of qualified types, which the
 library uses. Verification and ghost code elimination are on by default; the
 options ``-P:stainless:verify:false`` and ``-P:stainless:ghost-elim:false``
 turn them off (e.g. ``//> using options -P:stainless:verify:false`` to only
-compile and run the program). The verification conditions that don't hold are
-reported as warnings, which don't fail the compilation.
+compile and run the program). An invalid verification condition is a
+compilation error. A condition that Stainless can neither prove nor refute, for
+instance because of a timeout, is only a warning, which doesn't fail the
+compilation.
 
 Other libraries written for Stainless are used the same way as the Stainless
 library, as regular binary dependencies: Stainless reads the definitions that

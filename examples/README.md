@@ -14,8 +14,9 @@ interface of Z3 (for Linux x64 and ARM64, macOS ARM64 and Windows x64; elsewhere
 `cvc5` on the `PATH`, see the
 [documentation](https://epfl-lara.github.io/stainless/installation.html#smt-solvers)).
 
-Replace the version of Stainless in `project.scala` and `build.sbt` by the
-[latest one](https://github.com/epfl-lara/stainless/releases).
+`project.scala` and `build.sbt` have the latest version of Stainless on Maven Central (not every
+[release](https://github.com/epfl-lara/stainless/releases) is published there) and the version of
+Scala it is built with. To use another version of Stainless, change both.
 
 ## Scala CLI
 
@@ -42,8 +43,9 @@ is an alternative that is not on Maven Central.
 
 ## Notes
 
-- Verification runs as a phase of the compiler, on every compilation. The verification conditions
-  that don't hold are reported as warnings: they don't fail the compilation.
+- Verification runs as a phase of the compiler, on every compilation. An invalid verification
+  condition is a compilation error. A condition that Stainless can neither prove nor refute, e.g.
+  because of a timeout, is only a warning: it doesn't fail the compilation.
 - The plugin enables the compiler options Stainless needs (`-Yretain-trees`, to read the
   definitions of the library from its TASTy files, and the language features of qualified types).
 - Verification and ghost code elimination are on by default: `-P:stainless:verify:false` turns
