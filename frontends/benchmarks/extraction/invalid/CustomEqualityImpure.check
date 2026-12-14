@@ -1,0 +1,3 @@
+[ Error  ] CustomEqualityImpure.scala:3:18: Functions marked @pure cannot have side-effects
+               override def equals(that: Any): Boolean = {
+                            ^

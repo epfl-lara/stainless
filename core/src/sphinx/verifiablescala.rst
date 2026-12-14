@@ -279,10 +279,10 @@ For the same reason, a disagreement with the JVM, ``==`` is rejected on
 the values that the JVM compares by reference while Stainless compares
 their contents: arrays, and the instances of a class that is not a case
 class. Arrays and such classes are treated like ``Any`` in the rules
-above, also when they are fields of a compared case class, and a class
-cannot override ``equals``. The elements of an array can still be
-compared, and a class with member classes is exempt: Stainless gives its
-instances an identity, which ``==`` compares too.
+above, also when they are fields of a compared case class. The elements
+of an array can still be compared, and a class with member classes is
+exempt: Stainless gives its instances an identity, which ``==`` compares
+too.
 
 .. code-block:: scala
 
@@ -293,6 +293,62 @@ instances an identity, which ``==`` compares too.
     a == a.clone()         // rejected: false on the JVM
     b == Buffer(b.data.clone(), b.size) // rejected: compares the field data
     Cell(a)                // ok: the type parameter of Cell is @noeq
+
+Classes That Override ``equals``
+********************************
+
+A class or a case class can define its own equality by overriding
+``equals(that: Any)``. As on the JVM, ``==`` on its values calls this
+method, and ``!=`` is its negation, also in specifications and in ghost
+code:
+
+.. code-block:: scala
+
+  case class Rational(n: BigInt, d: BigInt) {
+    require(d > 0)
+
+    override def equals(that: Any): Boolean = that match {
+      case r: Rational => n * r.d == r.n * d
+      case _ => false
+    }
+  }
+
+  def test = {
+    assert(Rational(1, 2) == Rational(2, 4)) // calls equals
+    assert(Rational(1, 2) != Rational(1, 3))
+  }
+
+``a == b`` is the method call ``a.equals(b)``, chosen from the class of
+``a``, and it is verified like any other call: the body of ``equals`` is
+unfolded, unless the method is ``@opaque`` or ``@extern``, in which case
+only its postcondition is known. Nothing requires ``equals`` to be an
+equivalence relation, so ``a == b`` does not let Stainless replace ``a``
+by ``b``. A class that is not a case class can be compared this way too,
+as ``==`` no longer compares references.
+
+An ``equals(that: Any)`` method is implicitly ``@pure``: Stainless rejects
+it if it has side effects. If it is ``@extern``, it is assumed to have none.
+
+This only applies to a ``==`` whose left operand is of such a class. The
+class is still treated like ``Any`` in the rules above wherever values
+are compared structurally: as a field of a compared case class, in a
+compared tuple, as an element of a ``Set`` or a key of a ``Map``, or as
+the argument of a type parameter that is not ``@noeq``. As ``@noeq`` is
+inherited and does not travel up the hierarchy, the parents of a class
+that overrides ``equals`` must be annotated ``@noeq``, unless the
+override is in the parent itself.
+
+.. code-block:: scala
+
+  case class Holder(r: Rational)
+
+  def test(r: Rational, h: Holder) = {
+    r == r                 // ok: calls Rational.equals
+    h == h                 // rejected: compares the field r structurally
+    (r, 1) == (r, 1)       // rejected: compares the component structurally
+    Set(r)                 // rejected: the elements of a Set are compared
+    List(r).contains(r)    // rejected: the type parameter of List is not @noeq
+  }
 
 Floating-Point Numbers
 **********************

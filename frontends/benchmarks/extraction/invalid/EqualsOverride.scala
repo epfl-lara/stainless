@@ -2,26 +2,17 @@ import stainless.lang.*
 import stainless.collection.*
 
 object EqualsOverride:
-  // The JVM calls the overridden `equals` for `==`, while Stainless would compare the fields
+  // `==` on `Q` calls its `equals` (see `extraction/valid/EqualsOverrideOk`), as the JVM does. The JVM also calls it
+  // for the comparisons below, where Stainless would compare the fields of `Q`
   case class Q(x: BigInt, y: BigInt):
     override def equals(that: Any): Boolean = that match
       case Q(x2, _) => x == x2
       case _ => false
 
-  def direct(q1: Q, q2: Q): Boolean = q1 == q2
-
-  // A class holding a class that overrides `equals` cannot be compared either
+  // A class holding a class that overrides `equals` cannot be compared
   case class Holder(q: Q)
 
   def viaField(h1: Holder, h2: Holder): Boolean = h1 == h2
-
-  // A class inherits the `equals` of its ancestors
-  sealed trait Base:
-    override def equals(that: Any): Boolean = that.isInstanceOf[Base]
-
-  case class Derived(n: BigInt) extends Base
-
-  def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
 
   // A class that overrides `equals` cannot extend a class that is not `@noeq`
   sealed trait Animal
@@ -46,6 +37,3 @@ object EqualsOverride:
   def typeArgument(q: Q): Boolean = same(q, q)
 
   def lists(l: List[Q], q: Q): Boolean = l.contains(q)
-
-  // `LArray` overrides `equals` to compare the elements
-  def arrays(a1: LArray[BigInt], a2: LArray[BigInt]): Boolean = a1 == a2

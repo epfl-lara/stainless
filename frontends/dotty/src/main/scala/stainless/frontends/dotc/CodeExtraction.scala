@@ -621,13 +621,15 @@ class CodeExtraction(inoxCtx: inox.Context,
   /** Does the class `sym` itself override `equals(Any)`? The `equals` that the compiler generates for case classes
     * is synthetic, and compares the fields as Stainless does. */
   private def overridesEquals(sym: ClassSymbol): Boolean =
-    sym.info.decls.exists { d =>
-      d.name == nme.equals_ && (d `is` Method) && !(d `is` Synthetic) &&
-        (d.info.paramInfoss match {
-          case List(List(tpe)) => tpe =:= defn.AnyType
-          case _ => false
-        })
-    }
+    sym.info.decls.exists(isUserEquals)
+
+  /** Is `sym` an `equals(Any)` method written by the user? */
+  private def isUserEquals(sym: Symbol): Boolean =
+    sym.name == nme.equals_ && (sym `is` Method) && !(sym `is` Synthetic) && sym.owner.isClass &&
+      (sym.info.paramInfoss match {
+        case List(List(tpe)) => tpe =:= defn.AnyType
+        case _ => false
+      })
 
   private def extractClass(td: tpd.TypeDef)(using dctx: DefContext): (xt.ClassDef, Seq[xt.FunDef], Seq[xt.TypeDef], Seq[xt.ClassDef]) = {
     val sym = td.symbol.asClass
@@ -1086,6 +1088,11 @@ class CodeExtraction(inoxCtx: inox.Context,
 
     if (isAbstract)
       flags :+= xt.IsAbstract
+
+    // `==` calls `equals` (see `stainless.extraction.methods.UserEquality`), and it must not have side effects:
+    // the flag makes the effect checks reject an `equals` that has some
+    if (isUserEquals(sym))
+      flags :+= xt.IsPure
 
     flags.distinct
   }

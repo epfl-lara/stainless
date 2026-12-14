@@ -127,6 +127,14 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
       for (fid <- cd.methods if symbols.getFunction(fid).isAccessor) {
         g += SimpleEdge(cd.id, fid)
       }
+
+      // A class depends on the `equals` that it overrides: `==` on its values calls it (see [[UserEquality]])
+      if (cd.flags contains OverridesEquals) {
+        for (fid <- cd.methods; fd = symbols.getFunction(fid)
+             if fd.id.name == "equals" && fd.tparams.isEmpty && fd.params.map(_.getType) == Seq(AnyType())) {
+          g += SimpleEdge(cd.id, fid)
+        }
+      }
     }
 
     for (fd <- symbols.functions.values; id <- overrides(fd)) {

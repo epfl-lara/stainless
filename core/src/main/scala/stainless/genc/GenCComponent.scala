@@ -45,6 +45,7 @@ object GenCRun {
     utils.NamedPipeline("GencVisibleDefinitions", xlang.GencVisibleDefinitions(xt, forGenC = true)) `andThen`
     xlang.extractor        `andThen`
       innerclasses.extractor `andThen`
+      utils.NamedPipeline("UserEquality",    methods.UserEquality(methods.trees))    `andThen`
       utils.NamedPipeline("NoEqPropagation", methods.NoEqPropagation(methods.trees)) `andThen`
       utils.NamedPipeline("EqualityCheck",   methods.EqualityCheck(methods.trees))   `andThen`
       utils.NamedPipeline("Laws",            methods.Laws(methods.trees))            `andThen`

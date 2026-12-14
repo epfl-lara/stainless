@@ -58,7 +58,9 @@ import inox.utils.{NoPosition, Position}
  *  a class that is not a case class are compared by reference on the JVM, so
  *  [[NoEqPropagation]] makes such a class `@noeq`, and the same goes for a
  *  class that overrides `equals` or inherits an override, which the JVM calls
- *  for `==`; calling `equals` directly is accepted. A class that holds an
+ *  for `==`. [[UserEquality]] has already replaced the `==` on the values of
+ *  such a class by calls to `equals`, so the equalities rejected here are the
+ *  ones that would compare them structurally. A class that holds an
  *  identity (see [[xlang.OuterIdentities]]) is exempt from the first rule, as
  *  its structural equality compares the identities, and so are the
  *  comparisons that this phase generates to test outer instances.

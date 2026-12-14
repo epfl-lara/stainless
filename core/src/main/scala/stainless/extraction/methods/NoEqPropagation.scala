@@ -15,7 +15,9 @@ import scala.collection.mutable
  *    - it is not a case class: the JVM compares its values by reference, while Stainless would compare their
  *      fields (see [[EqualityCheck]] for the exceptions);
  *    - it or one of its ancestors overrides `equals`: the JVM calls it for `==`, while Stainless would compare the
- *      values structurally. Calling `equals` directly is accepted, with the specification of the method;
+ *      values structurally. [[UserEquality]], which runs before this phase, has replaced the `==` whose left
+ *      operand is of such a class by a call to `equals`, so the flag only rules out the structural comparisons that
+ *      are left: through a field, a tuple, a collection or a type parameter;
  *    - one of its fields reaches a `@noeq` type ([[NoEqTypes.reach]]): `Any`, a float type, an array, a `@noeq`
  *      type parameter (of the class itself, as in `Cell[@noeq T](var v: T)`) or type member, or a `@noeq`
  *      class, as comparing two values compares their fields;

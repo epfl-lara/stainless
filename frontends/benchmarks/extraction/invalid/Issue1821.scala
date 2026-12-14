@@ -50,7 +50,7 @@ object AnyEq:
       case Q(x2, _) => x == x2
       case _ => false
 
-  def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false)
+  def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false) // accepted, `==` calls `equals`
 
   // Agreeing cases
   sealed abstract class D1
