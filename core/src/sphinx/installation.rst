@@ -282,8 +282,8 @@ take `args: Array[String]` as parameter.
 Usage As A Compiler Plugin From Maven Central
 ---------------------------------------------
 
-The releases of Stainless after 0.10.5 are published on Maven Central, under
-``ch.epfl.lara``, as two artifacts:
+Stainless is published on Maven Central (since 0.11.0, but not for every
+release), under ``ch.epfl.lara``, as two artifacts:
 
 - ``stainless-library_3``: the Stainless library, to use as a regular binary
   dependency. Stainless extracts the definitions it needs from the TASTy files
@@ -301,8 +301,11 @@ solver (see Section ":ref:`smt-solvers`"). The directory `examples
 repository has a minimal project for Scala CLI and one for sbt.
 
 With `Scala CLI <https://scala-cli.virtuslab.org>`__, add the following
-``project.scala`` next to the sources, with the version of Stainless and the
-Scala version it is built with:
+``project.scala`` next to the sources. Take ``<stainless-version>`` and
+``<scala-version>`` from `examples/scala-cli/project.scala
+<https://github.com/epfl-lara/stainless/blob/main/examples/scala-cli/project.scala>`__,
+which has the latest release on Maven Central and the Scala version it is built
+with:
 
 .. code-block:: scala
 
@@ -331,8 +334,10 @@ from its TASTy files, and the language features of qualified types, which the
 library uses. Verification and ghost code elimination are on by default; the
 options ``-P:stainless:verify:false`` and ``-P:stainless:ghost-elim:false``
 turn them off (e.g. ``//> using options -P:stainless:verify:false`` to only
-compile and run the program). The verification conditions that don't hold are
-reported as warnings, which don't fail the compilation.
+compile and run the program). An invalid verification condition is a
+compilation error. A condition that Stainless can neither prove nor refute, for
+instance because of a timeout, is only a warning, which doesn't fail the
+compilation.
 
 Other libraries written for Stainless are used the same way as the Stainless
 library, as regular binary dependencies: Stainless reads the definitions that
@@ -357,44 +362,39 @@ a simple editor with ``scala-cli --watch``), you can use this workflow with
 stainless as well; you just need to make sure that Stainless libraries are
 visible to the Scala compiler.
 
-The simplest way is to use the release package, which contains ``stainless-cli``
-script, a simple wrapper around ``scala-cli`` that adds the jar dependency on
-the compiled and source version of stainless library.
-
-Building a jar:
-
-You can package the Stainless library into a jar like this:
+The simplest way is to use the release package, which contains the
+``stainless-cli`` script, a simple wrapper around ``scala-cli`` that adds the
+Stainless library, and selects the compiler that the library is built with. It
+needs `Scala CLI <https://scala-cli.virtuslab.org>`__ 1.18.0 or later, installed
+as ``scala-cli``, and takes the same arguments as ``scala-cli run``:
 
 .. code-block:: bash
 
-    $ cd path/to/stainless/ 
-    $ sbt stainless-library/packageBin
+    $ /path/to/unzipped/directory/stainless-cli MyFile.scala
+    $ /path/to/unzipped/directory/stainless-cli --watch MyFile.scala
 
-Add the generated Stainless library jar file when invoking the compiler with
-``scalac`` and the JVM with ``scala`` or ``java``. For instance:
+It does not verify the programs. To verify a program each time it is compiled
+and run, use Stainless as a compiler plugin (see Section ":ref:`maven-central`").
+
+To use a library that you build from the sources of Stainless instead, package
+it into a jar:
 
 .. code-block:: bash
 
-    $ mkdir -p ~/.scala_objects
-    $ scalac -d ~/.scala_objects -cp /path/to/stainless/frontends/library/target/scala-3.3.3/stainless-library_3-X.Y.Z-A-BCDEFGHI.jar MyFile1.scala MyFile2.scala # and so on
-    $ scala -cp ~/.scala_objects:/path/to/stainless/frontends/library/target/scala-3.3.3/stainless-library_3-X.Y.Z-A-BCDEFGHI.jar MyMainClass
+    $ cd path/to/stainless/
+    $ sbt stainless-library/package
 
-where ``X.Y.Z`` is the Stainless version and ``A-BCDEFGHI`` is some hash (which
-can be autocompleted by the terminal).
+and pass it to Scala CLI, with the Scala version of Stainless
+(``stainlessScalaVersion`` in ``build.sbt``), as other compilers can't read the
+library:
 
-Using sources:
+.. code-block:: bash
 
-1. Clone the sources from https://github.com/epfl-lara/stainless
-
-2. Create a folder to put compiled Scala objects: ``mkdir -p ~/.scala_objects``
-
-3. Compile your code (here in ``MyFile.scala``, though you can have more than
-   one file) while referring to the Stainless library sources: ``scalac -d
-   ~/.scala_objects $(find /path/to/stainless/frontends/library/stainless/ -name
-   "*.scala") MyFile.scala``
-
-4. Run your code (replace ``MyMainClass`` with the name of your main object):
-   ``scala -cp ~/.scala_objects MyMainClass``
+    $ scala-cli --power --scala-organization ch.epfl.lara -S <scala-version> \
+        -language:experimental.qualifiedTypes \
+        -language:experimental.qualifiedTypes.silent \
+        --jar frontends/library/target/scala-<scala-version>/stainless-library_3-<stainless-version>.jar \
+        MyFile.scala
 
 
 .. _smt-solvers:

@@ -22,7 +22,7 @@ sed -i.bak -E "s/(stainless-(library|dotty-plugin):)[^ ]+/\1$VERSION/" "$WORK_DI
 sed -i.bak -E "s/(val stainlessVersion = \")[^\"]+/\1$VERSION/" "$WORK_DIR/sbt/build.sbt"
 
 # Fails unless the log has a verification summary without invalid or unknown verification
-# conditions (which don't fail the compilation), and the output of the program.
+# conditions (the unknown ones don't fail the compilation), and the output of the program.
 check() {
   local name="$1" log="$2"
   if ! grep -q "invalid: 0 .*unknown: 0 " "$log"; then

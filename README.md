@@ -57,15 +57,15 @@ The `stainless` script only verifies programs. To also compile and **run** a Sta
 Stainless as a plugin of the Scala 3 compiler: Stainless verifies the program during compilation,
 then the compiler produces the class files as usual. The Stainless library
 (`ch.epfl.lara::stainless-library`) and the compiler plugin (`ch.epfl.lara:::stainless-dotty-plugin`)
-are published on Maven Central (for releases after 0.10.5), so this works with any build tool and needs
-no installation besides it. The plugin includes the Z3 native API and Princess, so no solver has to be
+are published on Maven Central (since 0.11.0, but not for every release), so this works with any build tool
+and needs no installation besides it. The plugin includes the Z3 native API and Princess, so no solver has to be
 installed either.
 
 With [Scala CLI](https://scala-cli.virtuslab.org/), put this `project.scala` next to your sources,
-replacing `<stainless-version>` with the [latest release](https://github.com/epfl-lara/stainless/releases)
-and `<scala-version>` with the version of Scala it is built with (the one of
-[`examples/scala-cli/project.scala`](examples/scala-cli/project.scala), which is also in the name of the
-plugin artifact on Maven Central, `stainless-dotty-plugin_<scala-version>`):
+replacing `<stainless-version>` and `<scala-version>` with the versions in
+[`examples/scala-cli/project.scala`](examples/scala-cli/project.scala): the latest release on Maven
+Central, and the version of Scala it is built with. The two go together: the version of Scala is in the
+name of the plugin artifact, `stainless-dotty-plugin_<scala-version>`.
 ```scala
 //> using scalaOrganization ch.epfl.lara
 //> using scala <scala-version>
@@ -80,8 +80,9 @@ Note that programs with qualified types may need the compiler option `-Yqualifie
 (`//> using options -Yqualified-types-anf`), for instance when Stainless reports that it does not
 support a type with a refinement on a parameter. The plugin can't enable this option itself.
 
-Note that verification failures are reported as warnings: they do not stop the compilation, so check the
-verification summary before trusting a run.
+An invalid verification condition is a compilation error. Note that a condition that Stainless can
+neither prove nor refute, for instance because of a timeout, is only a warning: it does not stop the
+compilation, so check the verification summary before trusting a run.
 
 The [`examples`](examples/) directory has minimal projects for Scala CLI and sbt, and the
 [installation documentation](https://epfl-lara.github.io/stainless/installation.html#maven-central)

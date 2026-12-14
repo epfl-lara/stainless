@@ -217,7 +217,7 @@ function package {
 
   cp "$STAINLESS_LIB_BIN_JAR_PATH" "$TMPD/lib/stainless-library.jar" >> $LOG || fail
   cp "$STAINLESS_LIB_SRC_JAR_PATH" "$TMPD/lib/stainless-library-sources.jar" >> $LOG || fail
-  cp "bin/stainless-cli" "$TMPD/stainless-cli" >> $LOG || fail
+  sed "s#{SCALA_VERSION}#$LIB_SCALA_VERSION#g" "bin/stainless-cli" > "$TMPD/stainless-cli" || fail
   chmod +x "$TMPD/stainless-cli" >> $LOG || fail
 
   cd "$TMPD" && \

@@ -1,10 +1,10 @@
-val stainlessVersion = "0.11.2"
+val stainlessVersion = "0.11.5"
 
 name := "stainless-example"
 
 // The Scala 3 compiler of the lab, with which Stainless is built
 scalaOrganization := "ch.epfl.lara"
-scalaVersion := "3.10.1-RC1-bin-20260903-e1f9361-NIGHTLY"
+scalaVersion := "3.11.0-RC1-bin-20261213-84c455a-NIGHTLY"
 
 // The Stainless library, as a binary dependency
 libraryDependencies += "ch.epfl.lara" %% "stainless-library" % stainlessVersion
