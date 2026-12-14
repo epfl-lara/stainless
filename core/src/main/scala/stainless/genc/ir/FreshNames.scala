@@ -6,10 +6,13 @@ import scala.collection.mutable.LinkedHashSet
 
 import inox.utils.UniqueCounter
 
-/** Names for the variables and the labels that a pass adds to a program.
+/** Names for the definitions that a pass adds to a program: variables, labels,
+ *  functions, types and constants.
  *
  *  A fresh name is `base_n`, where `n` counts from 0 for each `base` and skips
- *  the numbers that give a name reserved with `reserve`.
+ *  the numbers that give a name reserved with `reserve`. A definition can also
+ *  have a name of its own, as long as the program does not use it (see
+ *  `unused`).
  */
 private[genc] final class FreshNames[S <: IR](val ir: S):
   import ir.{ClassDef, FunDef, Prog, Type, TypeDefType, ValDef}
@@ -35,9 +38,15 @@ private[genc] final class FreshNames[S <: IR](val ir: S):
     collector(prog)
 
   /** A name that starts with `base`, different from the reserved names and from
-   *  the names that this method already returned.
+   *  the names that this object already returned.
    */
   def apply(base: String): String =
     var name = s"${base}_${counter.next(base)}"
-    while reserved(name) do name = s"${base}_${counter.next(base)}"
+    while !reserved.add(name) do name = s"${base}_${counter.next(base)}"
     name
+
+  /** `name` itself when it differs from the reserved names and from the names
+   *  that this object already returned, and else a fresh name that starts with
+   *  `name`.
+   */
+  def unused(name: String): String = if reserved.add(name) then name else apply(name)
