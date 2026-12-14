@@ -1346,7 +1346,7 @@ private class S2IRImpl(override val s: tt.type,
       val a2 = rec(array2)
       val i1 = rec(index1)
       val i2 = rec(index2)
-      val tmpId = rec(FreshIdentifier("tmp"))
+      val tmpId = env.localNames("tmp")
       val tmpVd = CIR.ValDef(tmpId, rec(base), false)
       val tmp = CIR.Binding(tmpVd)
       CIR.buildBlock(Seq(
@@ -1362,7 +1362,7 @@ private class S2IRImpl(override val s: tt.type,
       val fieldId = convertedField(cell1.getType.asInstanceOf[ClassType], vFieldId).id
       val c1 = rec(cell1)
       val c2 = rec(cell2)
-      val tmpId = rec(FreshIdentifier("tmp"))
+      val tmpId = env.localNames("tmp")
       val tmpVd = CIR.ValDef(tmpId, rec(cellBaseType), false)
       val tmp = CIR.Binding(tmpVd)
       CIR.buildBlock(Seq(
