@@ -4,8 +4,6 @@ package stainless
 package genc
 package ir
 
-import inox.utils.UniqueCounter
-
 import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
 import Operators._
@@ -20,6 +18,12 @@ final class Normaliser(val ctx: inox.Context) extends Transformer(CIR, NIR) with
   import from._
 
   private given givenDebugSection: DebugSectionGenC.type = DebugSectionGenC
+
+  // The temporaries get names that the program does not use
+  override protected def rec(prog: Prog)(using Env): to.Prog = {
+    freshNames.reserve(prog)
+    super.rec(prog)
+  }
 
   // Inject return in functions that need it
   override def recImpl(fd: FunDef)(using Env): to.FunDef = super.recImpl(fd) match {
@@ -433,11 +437,11 @@ final class Normaliser(val ctx: inox.Context) extends Transformer(CIR, NIR) with
         case Decl(_, _) | Assign(_, _) | While(_, _) =>
           ctx.reporter.fatalError(s"Injecting into unexpected expression: $e")
 
-        case Block(es) => (buildBlock(es.init :+ rec(es.last)), Ø)
+        case Block(es) => (buildBlock(es.init :+ this.rec(es.last)), Ø)
 
-        case If(cond, thenn) => (If(cond, rec(thenn)), Ø)
+        case If(cond, thenn) => (If(cond, this.rec(thenn)), Ø)
 
-        case IfElse(cond, thenn, elze) => (IfElse(cond, rec(thenn), rec(elze)), Ø)
+        case IfElse(cond, thenn, elze) => (IfElse(cond, this.rec(thenn), this.rec(elze)), Ø)
 
         case e => (action(e), Ø) // no more recursion here
       }
@@ -446,11 +450,9 @@ final class Normaliser(val ctx: inox.Context) extends Transformer(CIR, NIR) with
     injecter(e)
   }
 
-  private def freshNormVal(typ: to.Type, isVar: Boolean) = to.ValDef(freshId("norm"), typ, isVar)
+  private def freshNormVal(typ: to.Type, isVar: Boolean) = to.ValDef(freshNames("norm"), typ, isVar)
 
-  private def freshId(id: String): to.Id = id + "_" + freshCounter.next(id)
-
-  private val freshCounter = new UniqueCounter[String]()
+  private val freshNames = new FreshNames[from.type](from)
 
   private val backward = new Transformer(NIR, CIR) with NoEnv
 }
