@@ -167,8 +167,10 @@ jobs:
   # minutes long, build included. Their budgets bound the solvers' work rather
   # than their time, so the tests can share the cores. -Dtest-shard splits the
   # tests of every integration suite between the shards by the hash of their
-  # names (see Sharded.scala). The unit and sbt plugin tests, about 4 minutes,
-  # run in the last shard.
+  # names (see Sharded.scala). The unit and sbt plugin tests, about 3 minutes,
+  # run in the first shard: the hash gives the second one the longer
+  # integration tests, about 10 minutes against 8, the longest being
+  # AdvancedLibrarySuite's single test, which takes from 2 to 9 minutes.
   tests:
     needs: build
     name: shard ${{ matrix.shard }}/2
@@ -181,8 +183,8 @@ jobs:
       matrix:
         include:
           - shard: 1
-          - shard: 2
             then: test scripted
+          - shard: 2
     # Runs, doing nothing, when there is nothing to run, rather than being
     # skipped, so that callers show no skipped checks.
     env:
