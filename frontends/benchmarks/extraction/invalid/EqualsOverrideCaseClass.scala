@@ -1,4 +1,5 @@
 import stainless.lang.*
+import stainless.annotation.*
 
 // Only a class that is not a case class can override `equals`: Stainless compares the values of case classes
 // structurally, in `==`, in patterns and in the solver
@@ -9,6 +10,11 @@ object EqualsOverrideCaseClass:
       case _ => false
 
   case object O:
+    override def equals(that: Any): Boolean = true
+
+  // Also when `equals` is `@extern`
+  case class E(x: BigInt):
+    @extern
     override def equals(that: Any): Boolean = true
 
   // A case class inherits the `equals` of its parents: Scala does not generate one for it then
