@@ -152,7 +152,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       list(fs.values.toSeq),
       list(syms.constructors.values.toSeq.map(c => S.Constructor(c.id, c.sort,
         list(c.fields.map(vd => S.Param(vd.id, tpe(vd.tpe).getOrElse(S.UnitType()))))))),
-      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.equality.map(_.id))))),
+      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.quotient.map(_.id))))),
       S.Nil(),
       S.NoFunctionEquality(),
       S.PartialFunctions())

@@ -78,6 +78,8 @@ class StainlessSerializer(override val trees: ast.Trees, serializeProducts: Bool
       stainlessClassSerializer[DropConjunct.type](171),
       stainlessClassSerializer[SplitVC.type]     (172),
       stainlessClassSerializer[SizeOf]           (276),
+      stainlessClassSerializer[QuotientClass]    (282),
+      stainlessClassSerializer[QuotientMember]   (283),
 
       stainlessClassSerializer[TerminationStatus]      (161),
       stainlessClassSerializer[TR.Unknown.type]        (162),
@@ -113,9 +115,9 @@ class XLangSerializer(override val trees: extraction.xlang.Trees, serializeProdu
   /** An extension to the set of registered classes in the `StainlessSerializer`.
     * occur within Stainless programs.
     *
-    * The new identifiers in the mapping range from 180 to 280, except 276 which `StainlessSerializer` uses.
+    * The new identifiers in the mapping range from 180 to 281, except 276 which `StainlessSerializer` uses. `StainlessSerializer` also uses 282 and 283.
     *
-    * NEXT ID: 281
+    * NEXT ID: 284
     */
   override protected def classSerializers: Map[Class[?], Serializer[?]] =
     super.classSerializers ++ OrderedMap(

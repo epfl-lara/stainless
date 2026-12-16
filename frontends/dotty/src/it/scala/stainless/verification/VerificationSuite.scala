@@ -154,6 +154,7 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/PartialKVTrace",
       "verification/valid/PositiveMap",
       "verification/valid/PropositionalLogic",
+      "verification/valid/QuotientCollections", // Maps
       "verification/valid/QuickSort",
       "verification/valid/QuickSortFilter",
       "verification/valid/RedBlackTree",

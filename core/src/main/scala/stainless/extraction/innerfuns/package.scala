@@ -21,6 +21,7 @@ package object innerfuns {
   }
 
   def extractor(using inox.Context) = {
+    utils.NamedPipeline("QuotientEncoding", QuotientEncoding(trees)) `andThen`
     utils.NamedPipeline("FunctionClosure", FunctionClosure(trees, inlining.trees))
   }
 }

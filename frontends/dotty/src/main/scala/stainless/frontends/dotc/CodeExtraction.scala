@@ -631,6 +631,18 @@ class CodeExtraction(inoxCtx: inox.Context,
         case _ => false
       })
 
+  /** The flag of a class that extends `stainless.lang.Quotient`, which names its method `eqv`. The trait
+    * is ignored, so it isn't a parent of the class for Stainless (see `stainless.extraction.methods.QuotientLaws`). */
+  private def isQuotientParent(parent: tpd.Tree): Boolean =
+    parent.tpe.typeSymbol.fullName.toString == "stainless.lang.Quotient"
+
+  private def quotientFlag(sym: ClassSymbol, template: tpd.Template)(using pos: SourcePosition): Option[xt.Flag] =
+    if (!template.parents.exists(isQuotientParent)) None
+    else sym.info.decl(termName("eqv")).symbol match {
+      case eqv if eqv.exists && (eqv `is` Method) => Some(xt.QuotientClass(getIdentifier(eqv)))
+      case _ => outOfSubsetError(pos, s"The quotient ${sym.name.show} must define its method `eqv` itself")
+    }
+
   private def extractClass(td: tpd.TypeDef)(using dctx: DefContext): (xt.ClassDef, Seq[xt.FunDef], Seq[xt.TypeDef], Seq[xt.ClassDef]) = {
     val sym = td.symbol.asClass
     val id = getIdentifier(sym)
@@ -650,7 +662,8 @@ class CodeExtraction(inoxCtx: inox.Context,
       (if (sym `is` Trait) Some(xt.IsTrait) else None) ++
       selfTypeClass(sym)(using td.sourcePos).map(self => xt.SelfType(xt.ClassType(getIdentifier(self), Seq.empty).setPos(td.sourcePos))) ++
       (if (!isAbstractClass && !isValueClass && !(sym `is` Case) && !(sym `is` ModuleClass)) Some(xt.IsPlainClass) else None) ++
-      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None)
+      (if (overridesEquals(sym)) Some(xt.OverridesEquals) else None) ++
+      quotientFlag(sym, template)(using td.sourcePos)
 
     val tparams = extractTypeParams(sym.asClass.typeParams)(using DefContext())
 
@@ -665,6 +678,7 @@ class CodeExtraction(inoxCtx: inox.Context,
     val inLibrary = flags exists (_.name == "library")
     val parents = template.parents
       .filter(isValidParent(_, inLibrary))
+      .filterNot(isQuotientParent)
       .map(p => extractType(p.tpe)(using tpCtx.setResolveTypes(true), p.sourcePos).stripToplevelRefinement)
       .collect {
         case ct: xt.ClassType => ct
@@ -2545,10 +2559,34 @@ class CodeExtraction(inoxCtx: inox.Context,
       )
   }
 
+  /** The property of the law `name` of the quotient `qual.this` (see `stainless.lang.Quotient`). */
+  private def quotientLaw(tr: tpd.Tree, qual: tpd.Tree, name: String, args: Seq[tpd.Tree])(using dctx: DefContext): xt.Expr = {
+    given pos: SourcePosition = tr.sourcePos
+    val eqv = qual.tpe.widen.classSymbol.info.member(termName("eqv")).symbol
+    if (!eqv.exists) outOfSubsetError(tr, s"Cannot find the method `eqv` of the quotient")
+    val ths = extractTree(qual)
+    val vds = args.map(a => xt.ValDef.fresh("x", extractType(a)).setPos(pos))
+    val vs = vds.map(_.toVariable)
+    def eqvCall(a: xt.Expr, b: xt.Expr): xt.Expr = xt.MethodInvocation(a, getIdentifier(eqv), Seq(), Seq(b)).setPos(pos)
+    val prop = (name, vs) match {
+      case ("eqvReflexive", Seq()) => eqvCall(ths, ths)
+      case ("eqvSymmetric", Seq(that)) => xt.Equals(eqvCall(ths, that), eqvCall(that, ths)).setPos(pos)
+      case ("eqvTransitive", Seq(b, c)) =>
+        xt.Or(xt.Not(xt.And(eqvCall(ths, b), eqvCall(b, c)).setPos(pos)).setPos(pos), eqvCall(ths, c)).setPos(pos)
+      case _ => outOfSubsetError(tr, s"Unexpected call to the law $name of the quotient")
+    }
+    (vds zip args).foldRight(prop) { case ((vd, a), body) => xt.Let(vd, extractTree(a), body).setPos(pos) }
+  }
+
   private def extractCall(tr: tpd.Tree, rec: Option[tpd.Tree], sym: Symbol, tps: Seq[tpd.Tree], args: Seq[tpd.Tree])(using dctx: DefContext): xt.Expr = {
     if (isSyntheticArrayAccessor(sym))
       outOfSubsetError(tr, s"Stainless does not support references to the synthetic accessor `${sym.name.toString}`")
     rec match {
+    // The default of a law of `stainless.lang.Quotient`, which Stainless ignores: its property
+    case Some(sup @ Super(qual, _)) if sym.owner.fullName.toString == "stainless.lang.Quotient" &&
+        Seq("eqvReflexive", "eqvSymmetric", "eqvTransitive").contains(sym.name.toString) =>
+      quotientLaw(tr, qual, sym.name.toString, args)
+
     // A super call within a trait, which the compiler calls through a super accessor of the trait
     case None | Some(This(_)) if sym.name.is(NameKinds.SuperAccessorName) =>
       val trt = sym.owner
