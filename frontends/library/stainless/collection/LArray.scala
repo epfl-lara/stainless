@@ -63,7 +63,7 @@ object LArray {
   */
 @mutable
 @library
-case class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
+class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
   require(_toList.size <= BigInt(Int.MaxValue))
 
   /** The abstraction of this array: its elements, in order. */

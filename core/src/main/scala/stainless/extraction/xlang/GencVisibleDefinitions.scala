@@ -21,7 +21,7 @@ import inox.collections.*
  *  For example, the array that holds the elements of
  *
  * {{{
- * case class LArray[T](@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
+ * class LArray[T](@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
  *   @extern @gencVisible
  *   def apply(i: Int): T = {
  *     require(0 <= i && i < size)
