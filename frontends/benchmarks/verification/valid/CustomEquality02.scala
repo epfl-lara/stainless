@@ -1,0 +1,29 @@
+import stainless.lang._
+import stainless.annotation._
+import stainless.collection.Nil
+import stainless.collection.Cons
+import stainless.collection.List
+import scala.reflect.ClassTag
+
+object CustomEquality02 {
+
+  class ListSet[A](val list: List[A]) {
+    def toList(): List[A] = list
+    override def equals(that: Any): Boolean = that match {
+      case s: ListSet[A] @unchecked => this.list.content == s.list.content
+      case _ => false
+    }
+  }
+
+  def test(l1: List[Int], l2: List[Int], l3: List[Int]): Unit = {
+    require(l1.length == 2 && l1.length == l2.length && l1.length == l3.length)
+    require(l1(0) == l2(1) && l1(1) == l2(0))
+    require(!l1.contains(l3(0)))
+    val set1 = new ListSet(l1)
+    val set2 = new ListSet(l2)
+    val set3 = new ListSet(l3)
+
+    assert(set1 == set2)
+    assert(set1 != set3)
+  }
+}

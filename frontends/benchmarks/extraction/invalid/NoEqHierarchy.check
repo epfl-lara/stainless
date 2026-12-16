@@ -13,9 +13,9 @@
 [ Error  ] NoEqHierarchy.scala:26:22: `$anon` cannot extend `Animal`: `$anon` is not a case class, so its values are compared by reference on the JVM, and `Animal` is not annotated `@noeq`
              def bird: Animal = new Animal:
                                 ^
-[ Error  ] NoEqHierarchy.scala:31:14: `Name` cannot extend `Key`: `Name` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Key` is not annotated `@noeq`
-             case class Name(n: BigInt) extends Key:
-                        ^
+[ Error  ] NoEqHierarchy.scala:31:9: `Name` cannot extend `Key`: `Name` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Key` is not annotated `@noeq`
+             class Name(val n: BigInt) extends Key:
+                   ^
 [ Error  ] NoEqHierarchy.scala:37:14: `File` cannot extend `Named`: `File` extends `Resource`, and the class `Resource` is annotated `@noeq`, and `Named` is not annotated `@noeq`
              case class File(fd: BigInt) extends Resource with Named
                         ^

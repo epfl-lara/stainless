@@ -371,9 +371,9 @@ trait Definitions extends innerfuns.Trees { self: Trees =>
     * compared by reference, which Stainless does not model. See [[methods.EqualityCheck]]. */
   case object IsPlainClass extends Flag("plainClass", Seq.empty)
 
-  /** A class that overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally.
-    * The frontend sets it, as the method may not be part of the program when it is not called. See
-    * [[methods.EqualityCheck]]. */
+  /** A class that overrides `equals`, which the JVM calls for `==`: [[methods.UserEquality]] replaces `==` on its
+    * values by a call to the method, and [[methods.EqualityCheck]] rejects the equalities that would compare them
+    * structurally. The frontend sets it. */
   case object OverridesEquals extends Flag("overridesEquals", Seq.empty)
   case class Bounds(lo: Type, hi: Type) extends Flag("bounds", Seq(lo, hi))
   case class Variance(variance: Boolean) extends Flag("variance", Seq.empty)

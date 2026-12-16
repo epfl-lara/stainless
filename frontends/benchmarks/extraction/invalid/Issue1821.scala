@@ -45,12 +45,12 @@ object AnyEq:
   class P(val x: Int)
   def plainClass(): Unit = assert((new P(1) == new P(1)) == true)
 
-  case class Q(x: Int, y: Int):
+  class Q(val x: Int, val y: Int):
     override def equals(that: Any): Boolean = that match
-      case Q(x2, _) => x == x2
+      case q: Q => x == q.x
       case _ => false
 
-  def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false)
+  def customEquals(): Unit = assert((Q(1, 2) == Q(1, 3)) == false) // accepted, `==` calls `equals`
 
   // Agreeing cases
   sealed abstract class D1

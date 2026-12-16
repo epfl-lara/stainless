@@ -28,7 +28,7 @@ object NoEqHierarchy:
 
   // A class that overrides `equals`
   sealed abstract class Key
-  case class Name(n: BigInt) extends Key:
+  class Name(val n: BigInt) extends Key:
     override def equals(that: Any): Boolean = true
 
   // All the parents must be `@noeq`, not only the first one

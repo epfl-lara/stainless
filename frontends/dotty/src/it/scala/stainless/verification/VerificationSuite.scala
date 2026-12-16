@@ -53,6 +53,8 @@ class VerificationSuite extends VerificationComponentTestSuite {
     Set(
       // Times out: Princess heuristics get lost on the recursive law proof
       "verification/valid/ListMonoidLaws",
+      "verification/valid/CustomEquality02", // Princess times out
+      "verification/valid/CustomEquality05", // Princess times out
       // Arrays
       "verification/valid/Exceptions4",
       // Strings

@@ -1,0 +1,12 @@
+[ Error  ] EqualsOverrideCaseClass.scala:8:18: A case class cannot override `equals`: Stainless compares its values structurally (only a class that is not a case class can override it)
+               override def equals(that: Any): Boolean = that match
+                            ^
+[ Error  ] EqualsOverrideCaseClass.scala:13:18: A case class cannot override `equals`: Stainless compares its values structurally (only a class that is not a case class can override it)
+               override def equals(that: Any): Boolean = true
+                            ^
+[ Error  ] EqualsOverrideCaseClass.scala:18:18: A case class cannot override `equals`: Stainless compares its values structurally (only a class that is not a case class can override it)
+               override def equals(that: Any): Boolean = true
+                            ^
+[ Error  ] EqualsOverrideCaseClass.scala:24:14: A case class cannot extend `Base`, which overrides `equals`: Stainless compares the values of case classes structurally (only a class that is not a case class can inherit it)
+             case class Derived(n: BigInt) extends Base
+                        ^
