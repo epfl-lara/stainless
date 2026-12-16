@@ -321,15 +321,55 @@ in ghost code:
 ``a == b`` is the method call ``a.equals(b)``, chosen from the class of
 ``a``, and it is verified like any other call: the body of ``equals`` is
 unfolded, unless the method is ``@opaque`` or ``@extern``, in which case
-only its postcondition is known. Nothing requires ``equals`` to be an
-equivalence relation, so ``a == b`` does not let Stainless replace ``a``
-by ``b``.
+only its postcondition is known. As ``equals`` is not the equality of the
+solver, ``a == b`` does not let Stainless replace ``a`` by ``b``.
 
 A case class cannot override ``equals``, nor extend a class that does, as
 it would inherit it: the values of case classes are always compared
 structurally, by ``==``, by patterns and by the solver. The subclasses of
 a class that overrides ``equals`` are therefore classes that are not case
 classes.
+
+Stainless checks that ``equals`` is an equivalence relation on the values
+of the class. For each class that overrides ``equals``, it generates and
+verifies three lemmas, reported at the position of ``equals``:
+
+.. code-block:: scala
+
+  def lemmaEqualsReflexive(a: Rational): Unit = {
+    unfold(a.equals(a))
+  }.ensuring(_ => a == a)
+
+  def lemmaEqualsSymmetric(a1: Rational, a2: Rational): Unit = {
+    unfold(a1.equals(a2))
+    unfold(a2.equals(a1))
+  }.ensuring(_ => a1 == a2 ==> a2 == a1)
+
+  def lemmaEqualsTransitive(a1: Rational, a2: Rational, a3: Rational): Unit = {
+    unfold(a1.equals(a2))
+    unfold(a2.equals(a3))
+    unfold(a1.equals(a3))
+  }.ensuring(_ => (a1 == a2 && a2 == a3) ==> a1 == a3)
+
+When the solver does not prove one of them alone, write the proof as a
+method of the class with the name and the parameters of the lemma: the
+generated lemma calls it after the ``unfold``\ s, and still checks its own
+statement.
+
+.. code-block:: scala
+
+  class ListSet[A](val list: List[A]) {
+    override def equals(that: Any): Boolean = that match {
+      case s: ListSet[A] @unchecked => list.content == s.list.content
+      case _ => false
+    }
+
+    @ghost
+    def lemmaEqualsReflexive(a: ListSet[A]): Unit = lemmaIsListOf(a.list)
+  }
+
+The option ``--equals-laws=false`` turns these checks off. They are on by
+default, like ``--strict-arithmetic``.
 
 An ``equals(that: Any)`` method is implicitly ``@pure``: Stainless rejects
 it if it has side effects. If it is ``@extern``, it is assumed to have none.

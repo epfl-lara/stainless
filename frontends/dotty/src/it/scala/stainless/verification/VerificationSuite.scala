@@ -47,14 +47,16 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/ADTWithArray6",
       "verification/valid/Array3",
       "verification/valid/Array4",
+      // The transitivity of the equality of rationals is non-linear arithmetic
+      "verification/valid/CustomEquality01",
     )
 
   private val ignorePrincess = ignoreCommon ++
     Set(
       // Times out: Princess heuristics get lost on the recursive law proof
       "verification/valid/ListMonoidLaws",
+      "verification/valid/CustomEquality01", // Non-linear arithmetic (transitivity of the equality of rationals)
       "verification/valid/CustomEquality02", // Princess times out
-      "verification/valid/CustomEquality05", // Princess times out
       // Arrays
       "verification/valid/Exceptions4",
       // Strings

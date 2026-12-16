@@ -13,7 +13,29 @@ object CustomEquality02 {
       case s: ListSet[A] @unchecked => this.list.content == s.list.content
       case _ => false
     }
+
+    // The proofs of the lemmas that Stainless generates for `equals`: the type test `ListSet[A]` checks the type
+    // of every element of the list
+    @ghost
+    def lemmaEqualsReflexive(a: ListSet[A]): Unit = lemmaIsListOf(a.list)
+
+    @ghost
+    def lemmaEqualsSymmetric(a1: ListSet[A], a2: ListSet[A]): Unit = lemmaIsListOf(a1.list)
   }
+
+  def isListOf[A](x: Any): Boolean = x match {
+    case _: List[A] @unchecked => true
+    case _ => false
+  }
+
+  @ghost @opaque
+  def lemmaIsListOf[A](l: List[A]): Unit = {
+    decreases(l)
+    l match {
+      case Cons(_, t) => lemmaIsListOf(t)
+      case Nil() => ()
+    }
+  }.ensuring(_ => isListOf[A](l))
 
   def test(l1: List[Int], l2: List[Int], l3: List[Int]): Unit = {
     require(l1.length == 2 && l1.length == l2.length && l1.length == l3.length)
