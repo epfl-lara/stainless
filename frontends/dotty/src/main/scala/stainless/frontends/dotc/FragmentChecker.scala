@@ -742,8 +742,10 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
         case Apply(fun, args) =>
           if (stainlessReplacement.contains(sym))
             reportError(tree.sourcePos, s"Scala API ($sym) no longer extracted, please use ${stainlessReplacement(sym)}")
-          if (defn.ObjectMethods.contains(sym))
-            reportError(tree.sourcePos, s"Method ${sym.name} on Object is not supported")
+          if (defn.ObjectMethods.contains(sym)) {
+            val hint = if (sym.name == nme.equals_) " (use `==` instead)" else ""
+            reportError(tree.sourcePos, s"Method ${sym.name} on Object is not supported$hint")
+          }
           traverseChildren(tree)
 
         case tpl @ Template(_, _, _, _) =>
