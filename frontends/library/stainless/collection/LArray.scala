@@ -92,6 +92,14 @@ class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost
     }
   )
 
+  /** The proof of the reflexivity of `equals`, which Stainless checks (see `--equals-laws`): an `LArray[T]` passes
+    * the type test `LArray[T]` of the postcondition of `equals`.
+    */
+  @ghost
+  def lemmaEqualsReflexive(a: LArray[T]): Unit = {
+    LArrayUtils.lemmaIsListOf(a.toList())
+  }
+
   @extern @pure
   def size: BigInt = {
     BigInt(data.length)

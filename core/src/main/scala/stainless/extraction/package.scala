@@ -40,7 +40,7 @@ import inox.collections.*
     "InnerClasses"              -> "Lift inner classes",
     "AbstractMethods"           -> "Check the use of AbstractMethodBody(), the body of abstract methods with a specification",
     "InternallyMutableFields"   -> "Check that @internallyMutable fields are only accessed by allowed methods, and not compared by equality",
-    "UserEquality"              -> "Replace == by a call to equals on the classes that override it",
+    "UserEquality"              -> "Replace == by a call to equals on the classes that override it, and state that it is an equivalence",
     "NoEqPropagation"           -> "Annotate @noeq the classes that hold or may be values of a @noeq type",
     "EqualityCheck"             -> "Reject equalities on values that may be of type Any or of a @noeq type, such as Array, Float and Double",
     "ObservationallyEquivalentCalls" -> "Replace calls to observationally equivalent methods by their reference function",
