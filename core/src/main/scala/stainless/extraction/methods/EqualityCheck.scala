@@ -208,13 +208,14 @@ class EqualityCheck(override val s: Trees)(override val t: s.type)(using overrid
 
       def reasonOf(cd: ClassDef): Option[String] =
         val name = s"`${cd.id.name}`"
-        if isPlain(cd.typed) then Some(s"$name is not a case class, so its values are compared by reference on the JVM")
-        else if equalsOwner(cd.typed).isDefined then
+        if equalsOwner(cd.typed).isDefined then
           val owner = equalsOwner(cd.typed).get
           val overrides =
             if owner.id == cd.id then s"$name overrides `equals`"
             else s"$name inherits the `equals` of `${owner.id.name}`"
           Some(s"$overrides, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)")
+        else if isPlain(cd.typed) then
+          Some(s"$name is not a case class, so its values are compared by reference on the JVM")
         else
           val byField = cd.fields.view.flatMap(vd => fieldReason(cd, vd, known))
           val byParent = cd.parents.view.flatMap { ct =>

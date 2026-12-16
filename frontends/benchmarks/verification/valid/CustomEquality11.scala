@@ -1,9 +1,9 @@
 import stainless.lang._
 
-// Only `==` changes: pattern matching and field accesses still see the whole value,
+// Only `==` changes: type patterns and field accesses still see the whole value,
 // and types without a custom equality keep the structural one
 object CustomEquality11 {
-  case class Tagged(x: Int, tag: Int) {
+  class Tagged(val x: Int, val tag: Int) {
     override def equals(that: Any): Boolean = that match {
       case t: Tagged => x == t.x
       case _ => false
@@ -17,8 +17,9 @@ object CustomEquality11 {
     val b = Tagged(1, 5)
     assert(a == b)
     assert(a.tag != b.tag)
-    b match {
-      case Tagged(x, tag) => assert(x == 1 && tag == 5)
+    (b: Any) match {
+      case t: Tagged => assert(t.x == 1 && t.tag == 5)
+      case _ => ()
     }
     assert(Plain(1, 0) != Plain(1, 5))
     assert(Plain(1, 0) == Plain(1, 0))

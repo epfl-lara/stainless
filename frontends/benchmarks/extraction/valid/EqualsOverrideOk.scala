@@ -2,11 +2,12 @@ import stainless.lang.*
 import stainless.annotation.*
 import stainless.collection.*
 
-// What is accepted when a class overrides `equals` (see `extraction/invalid/EqualsOverride` for what is rejected)
+// What is accepted when a class overrides `equals` (see `extraction/invalid/EqualsOverride` for what is rejected).
+// Only a class that is not a case class can do so (see `extraction/invalid/EqualsOverrideCaseClass`)
 object EqualsOverrideOk:
-  case class Q(x: BigInt, y: BigInt):
+  class Q(val x: BigInt, val y: BigInt):
     override def equals(that: Any): Boolean = that match
-      case Q(x2, _) => x == x2
+      case q: Q => x == q.x
       case _ => false
 
   // `==` calls `equals`, as the JVM does
@@ -14,8 +15,8 @@ object EqualsOverrideOk:
 
   def different(q1: Q, q2: Q): Boolean = q1 != q2
 
-  // A class that is not a case class can be compared if it overrides `equals`
-  class P(val x: BigInt, val y: BigInt):
+  // The class can be mutable
+  class P(var x: BigInt, val y: BigInt):
     override def equals(that: Any): Boolean = that match
       case p: P => x == p.x
       case _ => false
@@ -26,7 +27,7 @@ object EqualsOverrideOk:
   sealed trait Base:
     override def equals(that: Any): Boolean = that.isInstanceOf[Base]
 
-  case class Derived(n: BigInt) extends Base
+  class Derived(val n: BigInt) extends Base
 
   def inherited(d1: Derived, d2: Derived): Boolean = d1 == d2
 
@@ -56,7 +57,7 @@ object EqualsOverrideOk:
 
   // A class that overrides `equals` can extend a `@noeq` class, whose descendants compare their fields
   @noeq sealed trait Animal
-  case class Dog(name: BigInt) extends Animal:
+  class Dog(val name: BigInt) extends Animal:
     override def equals(that: Any): Boolean = that.isInstanceOf[Dog]
   case class Cat(name: BigInt) extends Animal
 

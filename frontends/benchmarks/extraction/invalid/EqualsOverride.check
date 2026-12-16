@@ -1,9 +1,9 @@
 [ Error  ] EqualsOverride.scala:15:51: Cannot compare values of type `Holder` with `==`: the field `q` of `Holder` is of type `Q`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
              def viaField(h1: Holder, h2: Holder): Boolean = h1 == h2
                                                              ^^^^^^^^
-[ Error  ] EqualsOverride.scala:19:14: `Dog` cannot extend `Animal`: `Dog` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Animal` is not annotated `@noeq`
-             case class Dog(name: BigInt) extends Animal:
-                        ^
+[ Error  ] EqualsOverride.scala:19:9: `Dog` cannot extend `Animal`: `Dog` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Animal` is not annotated `@noeq`
+             class Dog(val name: BigInt) extends Animal:
+                   ^
 [ Error  ] EqualsOverride.scala:26:39: Cannot compare values of type `(Q, BigInt)` with `==`: the component 1 of `(Q, BigInt)` is of type `Q`, and `Q` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead)
              def tuples(q1: Q, q2: Q): Boolean = (q1, BigInt(0)) == (q2, BigInt(0))
                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

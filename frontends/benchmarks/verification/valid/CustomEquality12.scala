@@ -2,7 +2,7 @@ import stainless.lang._
 
 // This `equals` is an equivalence relation, and it can be proved through `==`
 object CustomEquality12 {
-  case class Tagged(x: Int, tag: Int) {
+  class Tagged(val x: Int, val tag: Int) {
     override def equals(that: Any): Boolean = that match {
       case t: Tagged => x == t.x
       case _ => false

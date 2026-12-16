@@ -4,9 +4,9 @@ import stainless.collection.*
 object EqualsOverride:
   // `==` on `Q` calls its `equals` (see `extraction/valid/EqualsOverrideOk`), as the JVM does. The JVM also calls it
   // for the comparisons below, where Stainless would compare the fields of `Q`
-  case class Q(x: BigInt, y: BigInt):
+  class Q(val x: BigInt, val y: BigInt):
     override def equals(that: Any): Boolean = that match
-      case Q(x2, _) => x == x2
+      case q: Q => x == q.x
       case _ => false
 
   // A class holding a class that overrides `equals` cannot be compared
@@ -16,7 +16,7 @@ object EqualsOverride:
 
   // A class that overrides `equals` cannot extend a class that is not `@noeq`
   sealed trait Animal
-  case class Dog(name: BigInt) extends Animal:
+  class Dog(val name: BigInt) extends Animal:
     override def equals(that: Any): Boolean = that.isInstanceOf[Dog]
   case class Cat(name: BigInt) extends Animal
 

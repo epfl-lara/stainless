@@ -2,7 +2,7 @@ import stainless.lang._
 
 // A generic class with a custom equality, used in generic code
 object CustomEquality13 {
-  case class Entry[K, V](key: K, value: V) {
+  class Entry[K, V](val key: K, val value: V) {
     override def equals(that: Any): Boolean = that match {
       case e: Entry[K, V] @unchecked => key == e.key
       case _ => false

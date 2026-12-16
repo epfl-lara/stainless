@@ -56,6 +56,15 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
     }
   }
 
+  /** Is `sym` an `equals(Any)` method written by the user? */
+  private def isUserEquals(sym: Symbol)(using DottyContext): Boolean =
+    sym.name == nme.equals_ && (sym `is` Method) && !(sym `isOneOf` (Synthetic | Deferred)) && sym.owner.isClass &&
+      sym.owner != defn.AnyClass && sym.owner != defn.ObjectClass &&
+      (sym.info.paramInfoss match {
+        case List(List(tpe)) => tpe =:= defn.AnyType
+        case _ => false
+      })
+
   private def errorsEnclosing(start: Int, end: Int): Set[String] = {
     errors.flatMap { case (s, e, msg) =>
       if (s <= start && end <= e) Some(msg)
@@ -650,6 +659,12 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
             reportError(tree.sourcePos, "Only abstract classes, case classes, anonymous classes, and objects are allowed in Stainless.")
           }
 
+          // A case class inherits the `equals` that one of its parents overrides: Scala does not generate one then
+          if (sym `is` Case)
+            sym.asClass.baseClasses.tail.find(_.info.decls.exists(isUserEquals)).foreach { parent =>
+              reportError(sym.sourcePos, s"A case class cannot extend `${parent.name.show}`, which overrides `equals`: Stainless compares the values of case classes structurally (only a class that is not a case class can inherit it)")
+            }
+
           val template = cd.rhs.asInstanceOf[tpd.Template]
           checkTemplateStatements(template, isObject = false)
           traverse(template.constr)
@@ -685,6 +700,10 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
           traverse(dd.rhs)
 
         case dd @ DefDef(_, _, _, _) =>
+          // Stainless compares the values of case classes and case objects structurally, in `==`, in patterns and
+          // in the solver: only the other classes can define their equality
+          if (isUserEquals(sym) && (sym.owner `is` Case))
+            reportError(sym.sourcePos, "A case class cannot override `equals`: Stainless compares its values structurally (only a class that is not a case class can override it)")
           for (param <- dd.termParamss.flatten if InternallyMutableAnnotation.exists(param.symbol.hasAnnotation))
             reportError(param.sourcePos, "@internallyMutable can only annotate constructor fields of a class")
           // recur only inside `dd.rhs`, as parameter/type parameters have been checked already in `checkType`

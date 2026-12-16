@@ -2,7 +2,7 @@ import stainless.lang._
 
 // A user-defined `equals` that compares a field with its own user-defined `equals`
 object CustomEquality14 {
-  case class Tagged(x: Int, tag: Int) {
+  class Tagged(val x: Int, val tag: Int) {
     override def equals(that: Any): Boolean = that match {
       case t: Tagged => x == t.x
       case _ => false

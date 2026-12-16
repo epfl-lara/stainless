@@ -297,14 +297,14 @@ too.
 Classes That Override ``equals``
 ********************************
 
-A class or a case class can define its own equality by overriding
-``equals(that: Any)``. As on the JVM, ``==`` on its values calls this
-method, and ``!=`` is its negation, also in specifications and in ghost
-code:
+A class that is not a case class can define its own equality by
+overriding ``equals(that: Any)``. As on the JVM, ``==`` on its values
+calls this method, and ``!=`` is its negation, also in specifications and
+in ghost code:
 
 .. code-block:: scala
 
-  case class Rational(n: BigInt, d: BigInt) {
+  class Rational(val n: BigInt, val d: BigInt) {
     require(d > 0)
 
     override def equals(that: Any): Boolean = that match {
@@ -314,8 +314,8 @@ code:
   }
 
   def test = {
-    assert(Rational(1, 2) == Rational(2, 4)) // calls equals
-    assert(Rational(1, 2) != Rational(1, 3))
+    assert(new Rational(1, 2) == new Rational(2, 4)) // calls equals
+    assert(new Rational(1, 2) != new Rational(1, 3))
   }
 
 ``a == b`` is the method call ``a.equals(b)``, chosen from the class of
@@ -323,8 +323,13 @@ code:
 unfolded, unless the method is ``@opaque`` or ``@extern``, in which case
 only its postcondition is known. Nothing requires ``equals`` to be an
 equivalence relation, so ``a == b`` does not let Stainless replace ``a``
-by ``b``. A class that is not a case class can be compared this way too,
-as ``==`` no longer compares references.
+by ``b``.
+
+A case class cannot override ``equals``, nor extend a class that does, as
+it would inherit it: the values of case classes are always compared
+structurally, by ``==``, by patterns and by the solver. The subclasses of
+a class that overrides ``equals`` are therefore classes that are not case
+classes.
 
 An ``equals(that: Any)`` method is implicitly ``@pure``: Stainless rejects
 it if it has side effects. If it is ``@extern``, it is assumed to have none.

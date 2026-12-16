@@ -2,7 +2,7 @@ import stainless.lang._
 
 // Equal values for the user-defined `equals` may give different results when passed to a function
 object CustomEquality11 {
-  case class Tagged(x: Int, tag: Int) {
+  class Tagged(val x: Int, val tag: Int) {
     override def equals(that: Any): Boolean = that match {
       case t: Tagged => x == t.x
       case _ => false

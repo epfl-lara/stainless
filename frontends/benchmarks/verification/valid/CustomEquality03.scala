@@ -1,8 +1,8 @@
 import stainless.lang._
 
-// `==` on a case class calls its user-defined `equals`
+// `==` on a class calls its user-defined `equals`
 object CustomEquality03 {
-  case class Tagged(x: Int, tag: Int) {
+  class Tagged(val x: Int, val tag: Int) {
     override def equals(that: Any): Boolean = that match {
       case t: Tagged => x == t.x
       case _ => false

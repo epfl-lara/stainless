@@ -2,7 +2,7 @@ import stainless.lang._
 
 // A user-defined `equals` need not be symmetric
 object CustomEquality06 {
-  case class Ordered(x: Int) {
+  class Ordered(val x: Int) {
     override def equals(that: Any): Boolean = that match {
       case o: Ordered => x <= o.x
       case _ => false

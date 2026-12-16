@@ -1,7 +1,6 @@
 import stainless.lang._
 
-// An `equals` defined in a sealed parent is inherited by its case classes:
-// Scala does not synthesize one for them
+// An `equals` defined in a sealed parent is inherited by its subclasses, which are not case classes
 object CustomEquality10 {
   sealed abstract class Money {
     def cents: BigInt
@@ -11,10 +10,10 @@ object CustomEquality10 {
       case _ => false
     }
   }
-  case class Cents(c: BigInt) extends Money {
+  class Cents(val c: BigInt) extends Money {
     def cents: BigInt = c
   }
-  case class Dollars(d: BigInt) extends Money {
+  class Dollars(val d: BigInt) extends Money {
     def cents: BigInt = d * 100
   }
 
