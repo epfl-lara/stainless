@@ -38,6 +38,10 @@ class NonFreshDefaultException(tree: inox.ast.Trees#Tree) extends AliasingRewrit
 class SharedArgumentException(tree: inox.ast.Trees#Tree, facts: Seq[String]) extends AliasingRewriteException(tree,
   "an object is reachable through two different paths of this call's arguments -- the callee assumes they are distinct", facts)
 
+/** A call that replaces an element of a collection whose other elements are known at the call, at a position the call site cannot name. */
+class ReplacedElementException(tree: inox.ast.Trees#Tree, facts: Seq[String]) extends AliasingRewriteException(tree,
+  "this call replaces an element of a collection whose other elements are known here, at a position the call cannot compare with theirs", facts)
+
 trait HeapApproximationAnalyses extends HeapApproximationGraphs {
   import s._
 
@@ -140,7 +144,14 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
     private def graph: HeapApproximationGraph = definition.graph
 
     /** The captured mutable variables whose objects the body mutates, directly or by calling a local function that captures them. */
-    def resolveCapturedMutations: Set[Identifier] = {
+    def resolveCapturedMutations: Set[Identifier] = capturedVariablesMutatedBy(withFields = true)
+
+    /** The captured mutable variables whose objects the body may replace an element of: those it updates at an index or key, writes
+     * back into, or lets a local function it calls mutate.
+     */
+    def resolveCapturedReplacements: Set[Identifier] = capturedVariablesMutatedBy(withFields = false)
+
+    private def capturedVariablesMutatedBy(withFields: Boolean): Set[Identifier] = {
       def resolveReceiver(heap: HeapPointApproximation, receiver: Expr): HeapTargetSet =
         heap.dereference(heap.references(analysis.resolveLocation(heap, receiver))).toTargets
 
@@ -152,7 +163,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       def resolveMutated(heap: HeapPointApproximation, e: Expr): HeapTargetSet = e match {
-        case FieldAssignment(receiver, _, _) => resolveReceiver(heap, receiver)
+        case FieldAssignment(receiver, _, _) if withFields => resolveReceiver(heap, receiver)
         case ArrayUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
         case MutableMapUpdate(receiver, _, _) => resolveReceiver(heap, receiver)
         case assignment @ ParameterWriteBack(_) => heap.resolveObjectGraph(HeapVariable(assignment.v.id)).targets
@@ -227,8 +238,9 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
      *
      * Forgetting a dead variable is only an optimization, unlike the pruning of what goes out of scope. It keeps the unmutated
      * parameters, whose trees the exit of an opaque function is checked against, the variables `point` writes, whose new value its
-     * heap must still show, and those reaching a collection that a pending result reaches, or a collection the original location of one
-     * of whose elements a kept variable or a pending result designates, as the refreshes of that element go through it.
+     * heap must still show, and those reaching a collection that a pending result reaches, or a collection that none of the kept
+     * variables and pending results reaches but one of whose elements holds what they reach, as the refreshes of that element go
+     * through it.
      */
     def withHeap(point: ProgramPoint, heap: HeapPointApproximation)(using Symbols): HeapApproximationAnalysis = {
       val outOfScope = if point.id == graph.exitpoint then OrderedSet.empty[Identifier] else graph.locals -- graph.variablesInScopeAt(point)
@@ -236,13 +248,19 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         case HeapVariable(identifier) if graph.locals(identifier) && !graph.unmutatedParameters(identifier) && !graph.variablesLiveAt(point)(identifier) && !point.assignedVariables(identifier) => identifier
       }
 
-      val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements))
+      val pending = heap.results.values.flatMap(heap.resolveObjectGraph(_).targets.values).filter(value => heap.contains(value.elements)).toOrderedSet
 
       @tailrec
       def resolveDead(dead: Set[Identifier]): Set[Identifier] = {
         val held = (heap.variables.map(_.identifier) -- dead).flatMap(identifier => heap.resolveVariable(identifier).toSet) ++ heap.results.values
-        val collections: Set[HeapValue] = pending.toOrderedSet ++ held.collect { case HeapOriginalLocation(HeapElement(owner, _)) => owner }
-        val needed = dead.filter(identifier => heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(collections))
+        val reached: Set[HeapValue] = held.flatMap(heap.resolveObjectGraph(_).targets.values)
+
+        def holdsReached(collection: HeapValue): Boolean =
+          heap.resolveElements(collection).exists(element => heap.resolveObjectGraph(element).targets.values.exists(reached))
+
+        val needed = dead.filter { identifier =>
+          heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.exists(value => pending(value) || (!reached(value) && holdsReached(value)))
+        }
 
         if (needed.isEmpty) {
           return dead
@@ -934,6 +952,7 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
         .map(vd => HeapVariable(vd.id))
 
       ensureDistinctArguments(analysis, point, e.args, captured)
+      definition.foreach(ensureNoReplacedCapturedElement(analysis, point, _))
 
       if (!symbols.isMutableType(e.getType)) {
         return refineUntracked(analysis, point)
@@ -1005,6 +1024,8 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       val finalHeap = heap
         .withOverride(relocatedResultHeap)
         .withExpressionResult(e, relocatedResultHeap.resolveResult(graph.exitpoint))
+
+      ensureComparableReplacedElements(resultAnalysis, heap, e)
 
       analysis
         .copy(definitions = resultAnalysis.definitions)
@@ -1391,6 +1412,58 @@ trait HeapApproximationAnalyses extends HeapApproximationGraphs {
       }
 
       overlapping.orElse(entangled).foreach(facts => throw SharedArgumentException(point.e, facts))
+    }
+
+    /** Rejects a call whose body, as `callee` entered it, replaces an element of a collection of which `before` knows other elements, at
+     * an index naming one of its variables, as the caller cannot assert that it differs from theirs.
+     */
+    private def ensureComparableReplacedElements(callee: HeapApproximationAnalysis, before: HeapPointApproximation, call: Expr)(using symbols: Symbols): Unit = {
+      val replacing = callee.graph.points.values.filter { point =>
+        callee.heapAt.contains(point.id) && (point.e match {
+          case _: ArrayUpdate | _: MutableMapUpdate | _: FunctionInvocation | _: ApplyLetRec => true
+          case _ => false
+        })
+      }
+
+      replacing.foreach { point =>
+        callee.resolveHeapAt(point.id).resolveReplacedElements(callee.resolveParentHeap(point)).foreach { element =>
+          val others = before.resolveElements(element.owner).filter(_ != element)
+          val local = exprOps.variablesOf(element.index).map(_.id).filter(callee.graph.localVariables).toSeq
+
+          if (others.nonEmpty && local.nonEmpty) {
+            throw ReplacedElementException(call, Seq(
+              s"it replaces ${element.asString}, indexed by ${local.map(id => s"`${id.name}`").sorted.mkString(" and ")} of the callee",
+              s"${others.map(_.asString).sorted.mkString(" and ")} may be the same element"
+            ))
+          }
+        }
+      }
+    }
+
+    /** Rejects a call to `definition` that may replace an element of a captured collection whose elements are known at the call, as its
+     * effect does not reach the heap of the caller.
+     */
+    private def ensureNoReplacedCapturedElement(analysis: HeapApproximationAnalysis, point: ProgramPoint, definition: LocalFunctionDefinition)(using symbols: Symbols): Unit = {
+      val replacing = analysis.functions.get(ExpressionID(definition.body)).toSeq.flatMap(_.resolveCapturedReplacements)
+
+      if (replacing.isEmpty) {
+        return
+      }
+
+      val heap = analysis.resolveParentHeap(point)
+
+      replacing.foreach { identifier =>
+        heap.resolveObjectGraph(HeapVariable(identifier)).targets.values.foreach { collection =>
+          val known = heap.resolveElements(collection).filter(element => symbols.isMutableType(element.tpe))
+
+          if (known.nonEmpty) {
+            throw ReplacedElementException(point.e, Seq(
+              s"it may replace an element of ${collection.asString}, which `${identifier.name}` reaches",
+              s"${known.map(_.asString).sorted.mkString(" and ")} may be the same element"
+            ))
+          }
+        }
+      }
     }
 
     /** Rejects a mutable array default that is not a fresh value. */

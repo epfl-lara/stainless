@@ -295,6 +295,9 @@ trait HeapApproximationPoints extends HeapApproximations {
     /** The path, as written in the source. */
     def asString: String = HeapAccessor.asString(variable, accessors)
 
+    /** Whether the variable holds the target itself, through no slot. */
+    def isDirect: Boolean = slots.isEmpty
+
     /** The values the path goes through or ends at. */
     def values: Set[HeapValue] = target match {
       case value: HeapValue => slots.map(_.owner).toOrderedSet + value
@@ -347,6 +350,20 @@ trait HeapApproximationPoints extends HeapApproximations {
 
     /** Throws why `dependency` is ambiguous, if it is. */
     def ensureNotAmbiguous(dependency: HeapTargetDependency): Unit = ambiguityOf(dependency).foreach(error => throw error)
+
+    /** The paths to the values of `targets`, each under its own condition and one under which `targets` holds the value it ends at. */
+    def dependenciesOn(targets: HeapTargetSet): Seq[HeapTargetDependency] =
+      dependencies.toSeq.flatMap { dependency =>
+        dependency.target match {
+          case value: HeapValue =>
+            targets.conditionsOf(value).toSeq
+              .filterNot(dependency.condition.isDisjoint)
+              .map(condition => dependency.copy(condition = dependency.condition.and(condition)))
+
+          case _ =>
+            Seq.empty
+        }
+      }
 
     private def ambiguityOf(dependency: HeapTargetDependency): Option[AmbiguityError] = {
       val holders = HeapVariable(dependency.variable) +: dependency.slots
@@ -1033,6 +1050,20 @@ trait HeapApproximationPoints extends HeapApproximations {
         case location: HeapValueLocation if !before.contains(location) => location
       }
 
+    /** The elements of mutable type that hold something else than in `before`, apart from those that only registered their original. */
+    def resolveReplacedElements(before: HeapPointApproximation)(using symbols: Symbols): Seq[HeapElement] = {
+      def holdsOriginal(element: HeapElement): Boolean =
+        resolveValues(element).forall {
+          case original: HeapOriginalValue => original.slot == element
+          case _ => false
+        }
+
+      objects.keySet.toSeq.collect {
+        case element: HeapElement if symbols.isMutableType(element.tpe) && before.references.get(element) != references.get(element) && !holdsOriginal(element) =>
+          element
+      }
+    }
+
     /** Imports the slots `other` assigned, the locations it created and the originals it registered. */
     def withOverride(other: HeapPointApproximation): HeapPointApproximation = {
       val sources = other.references.sources.filter {
@@ -1147,17 +1178,30 @@ trait HeapApproximationPoints extends HeapApproximations {
     def resolveDependencyGraph(graph: HeapObjectGraph): HeapObjectDependencyGraph =
       new HeapObjectDependencyGraph(this, graph)
 
+    /** The paths from the variables to what `source` points to and to each value inside it, under the conditions both hold. Throws as
+     * `HeapObjectDependencyGraph.dependencies` does.
+     */
+    def resolvePathsTo(source: HeapObject): Seq[HeapTargetDependency] = {
+      val graph = resolveObjectGraph(source)
+
+      resolveDependencyGraph(graph).dependenciesOn(graph.targets)
+    }
+
+    /** Whether `slot` holds its original, first registered at `site`: whether `site` is the first read of a slot nothing assigned. */
+    def isFirstReadAt(slot: HeapSlot, site: ExpressionID): Boolean =
+      resolveValues(slot).exists {
+        case original: HeapOriginalValue => original.slot == slot && original.site == site
+        case _ => false
+      }
+
     /** Whether every variable path reaching what `source` points to goes through `source`, none of it being hidden behind an opaque location. */
     def isFresh(source: HeapObject): Boolean = {
-      val graph = resolveObjectGraph(source)
-      val targets: Set[HeapObject] = graph.targets.values.toOrderedSet
-
-      if (graph.isOpaque) {
+      if (resolveObjectGraph(source).isOpaque) {
         return false
       }
 
       try {
-        resolveDependencyGraph(graph).dependencies.filter(dependency => targets(dependency.target)).forall(_.isReachable(source))
+        resolvePathsTo(source).forall(_.isReachable(source))
       } catch {
         case _: HeapError => false
       }
