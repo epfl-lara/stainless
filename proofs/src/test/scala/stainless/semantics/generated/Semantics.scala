@@ -189,6 +189,8 @@ object Semantics {
   final case class PropIf(cond: Expr, thenn: Expr, elze: Expr) extends Expr
   final case class PropAssume(pred: Expr, body: Expr) extends Expr
   final case class ExtEquals(lhs: Expr, rhs: Expr) extends Expr
+  final case class ExtElementOfSet(elem: Expr, set: Expr) extends Expr
+  final case class ExtSubsetOf(lhs: Expr, rhs: Expr) extends Expr
   final case class NoTree() extends Expr
   final case class Choose(res: Id, tps: List[Type], args: List[Expr], tpe: Type, pred: Expr) extends Expr
   final case class Require(pred: Expr, body: Expr) extends Expr
@@ -467,9 +469,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Lambda(params, body) =>
-        Ok(ClosureV(params, body, env))
+        Ok(ClosureV(params, body, capture(env, e)))
       case Forall(params, body) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case UninterpretedCall(f, tps, args) =>
         eval_list(v_P, fuel, env, args) match {
           case Ok(vs) => (if ((fuel <= BigInt(0))) {
@@ -1448,21 +1450,25 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case PropAnd(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropOr(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropImplies(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropNot(expr) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropIf(cond, thenn, elze) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
       case ExtEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
+      case ExtElementOfSet(elem, set) =>
+        Ok(PropV(e, capture(env, e)))
+      case ExtSubsetOf(lhs, rhs) =>
+        Ok(PropV(e, capture(env, e)))
       case NoTree() =>
         Stuck()
       case Choose(res, tps, args, tpe, pred) =>
@@ -3070,16 +3076,34 @@ object Semantics {
           }
       })
 
+    def has_closure(v: Value): Boolean =
+      ((v) match {
+        case ClosureV(_, _, _) => true
+        case TupleV(xs) => any_has_closure(xs)
+        case ADTV(_, _, xs) => any_has_closure(xs)
+        case _ => false
+      })
+
+    def any_has_closure(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (has_closure(x) || any_has_closure(rest))
+      })
+
     def set_insert(v_P: Program, fuel: BigInt, xs: List[Value], v: Value): Result[List[Value]] =
-      set_contains(v_P, fuel, xs, v) match {
-        case Ok(in) => (if (in) {
-          Ok(xs)
-        } else {
-          Ok(Cons(v, xs))
-        })
-        case Stuck() => Stuck()
-        case OutOfFuel() => OutOfFuel()
-      }
+      (if (has_closure(v)) {
+        Ok(Cons(v, xs))
+      } else {
+        set_contains(v_P, fuel, xs, v) match {
+          case Ok(in) => (if (in) {
+            Ok(xs)
+          } else {
+            Ok(Cons(v, xs))
+          })
+          case Stuck() => Stuck()
+          case OutOfFuel() => OutOfFuel()
+        }
+      })
 
     def set_insert_all(v_P: Program, fuel: BigInt, xs: List[Value], vs: List[Value]): Result[List[Value]] =
       ((vs) match {
@@ -3782,6 +3806,401 @@ object Semantics {
           })
       })
 
+    def ext_member(v_P: Program, xs: List[Value], v: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (ext_equal(v_P, v, x) || ext_member(v_P, rest, v))
+      })
+
+    def ext_subset(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (ext_member(v_P, ys, x) && ext_subset(v_P, rest, ys))
+      })
+
+    def mem_id(x: Id, xs: List[Id]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(y, rest) => ((x == y) || mem_id(x, rest))
+      })
+
+    def capture(env: Env, e: Expr): Env =
+      ((env) match {
+        case Env(tys, vars) => Env(tys, sort_bindings(trim_vars(e, Nil(), vars)))
+      })
+
+    def sort_bindings(bs: List[Binding]): List[Binding] =
+      ((bs) match {
+        case Nil() => Nil()
+        case Cons(b, rest) => insert_binding(b, sort_bindings(rest))
+      })
+
+    def insert_binding(b: Binding, bs: List[Binding]): List[Binding] =
+      ((bs) match {
+        case Nil() => Cons(b, Nil())
+        case Cons(c, rest) => ((b) match {
+            case Binding(x, _) => ((c) match {
+                case Binding(y, _) => (if ((x < y)) {
+                    Cons(b, bs)
+                  } else {
+                    Cons(c, insert_binding(b, rest))
+                  })
+              })
+          })
+      })
+
+    def trim_vars(e: Expr, seen: List[Id], vars: List[Binding]): List[Binding] =
+      ((vars) match {
+        case Nil() => Nil()
+        case Cons(Binding(y, v), rest) => (if ((occurs_free(y, e) && !(mem_id(y, seen)))) {
+            Cons(Binding(y, v), trim_vars(e, Cons(y, seen), rest))
+          } else {
+            trim_vars(e, Cons(y, seen), rest)
+          })
+      })
+
+    def occurs_free(x: Id, e: Expr): Boolean = e match {
+      case Assume(pred1, body1) =>
+        (occurs_free(x, pred1) || occurs_free(x, body1))
+      case Variable(id1) =>
+        (x == id1)
+      case Let(id1, value1, body1) =>
+        (occurs_free(x, value1) || (!((x == id1)) && occurs_free(x, body1)))
+      case Application(callee1, args1) =>
+        (occurs_free(x, callee1) || occurs_free_exprs(x, args1))
+      case Lambda(params1, body1) =>
+        (occurs_free_params(x, params1) || (!(mem_id(x, param_ids(params1))) && occurs_free(x, body1)))
+      case Forall(params1, body1) =>
+        (occurs_free_params(x, params1) || (!(mem_id(x, param_ids(params1))) && occurs_free(x, body1)))
+      case UninterpretedCall(id1, tps1, args1) =>
+        (occurs_free_types(x, tps1) || occurs_free_exprs(x, args1))
+      case Error() =>
+        false
+      case FunctionInvocation(id1, tps1, args1) =>
+        (occurs_free_types(x, tps1) || occurs_free_exprs(x, args1))
+      case IfExpr(cond1, thenn1, elze1) =>
+        (occurs_free(x, cond1) || (occurs_free(x, thenn1) || occurs_free(x, elze1)))
+      case CharLiteral(code1) =>
+        false
+      case BVLiteral(signed1, width1, bits1) =>
+        false
+      case IntegerLiteral(value1) =>
+        false
+      case FractionLiteral(num1, den1) =>
+        false
+      case FPLiteral(exponent1, significand1, bits1) =>
+        false
+      case BooleanLiteral(value1) =>
+        false
+      case StringLiteral(chars1) =>
+        false
+      case UnitLiteral() =>
+        false
+      case RoundNearestTiesToEven() =>
+        false
+      case RoundNearestTiesToAway() =>
+        false
+      case RoundTowardPositive() =>
+        false
+      case RoundTowardNegative() =>
+        false
+      case RoundTowardZero() =>
+        false
+      case ADT(id1, tps1, args1) =>
+        (occurs_free_types(x, tps1) || occurs_free_exprs(x, args1))
+      case IsConstructor(expr1, id1) =>
+        occurs_free(x, expr1)
+      case ADTSelector(adt1, selector1) =>
+        occurs_free(x, adt1)
+      case Equals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case And(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case Or(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case Implies(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case Not(expr1) =>
+        occurs_free(x, expr1)
+      case StringConcat(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case SubString(expr1, start1, end1) =>
+        (occurs_free(x, expr1) || (occurs_free(x, start1) || occurs_free(x, end1)))
+      case StringLength(expr1) =>
+        occurs_free(x, expr1)
+      case Plus(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case Minus(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case UMinus(expr1) =>
+        occurs_free(x, expr1)
+      case Times(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case Division(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case Remainder(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case Modulo(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case LessThan(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case GreaterThan(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case LessEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case GreaterEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVNot(expr1) =>
+        occurs_free(x, expr1)
+      case BVAnd(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVOr(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVXor(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVShiftLeft(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVAShiftRight(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVLShiftRight(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BVNarrowingCast(expr1, width1) =>
+        occurs_free(x, expr1)
+      case BVWideningCast(expr1, width1) =>
+        occurs_free(x, expr1)
+      case BVUnsignedToSigned(expr1) =>
+        occurs_free(x, expr1)
+      case BVSignedToUnsigned(expr1) =>
+        occurs_free(x, expr1)
+      case BVToInt(expr1) =>
+        occurs_free(x, expr1)
+      case IntToBV(width1, signed1, expr1) =>
+        occurs_free(x, expr1)
+      case FPEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPAdd(rm1, lhs1, rhs1) =>
+        (occurs_free(x, rm1) || (occurs_free(x, lhs1) || occurs_free(x, rhs1)))
+      case FPSub(rm1, lhs1, rhs1) =>
+        (occurs_free(x, rm1) || (occurs_free(x, lhs1) || occurs_free(x, rhs1)))
+      case FPUMinus(expr1) =>
+        occurs_free(x, expr1)
+      case FPFMA(rm1, e11, e21, e31) =>
+        (occurs_free(x, rm1) || (occurs_free(x, e11) || (occurs_free(x, e21) || occurs_free(x, e31))))
+      case FPMul(rm1, lhs1, rhs1) =>
+        (occurs_free(x, rm1) || (occurs_free(x, lhs1) || occurs_free(x, rhs1)))
+      case FPDiv(rm1, lhs1, rhs1) =>
+        (occurs_free(x, rm1) || (occurs_free(x, lhs1) || occurs_free(x, rhs1)))
+      case FPAbs(expr1) =>
+        occurs_free(x, expr1)
+      case FPMax(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPMin(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPRound(rm1, expr1) =>
+        (occurs_free(x, rm1) || occurs_free(x, expr1))
+      case Sqrt(rm1, expr1) =>
+        (occurs_free(x, rm1) || occurs_free(x, expr1))
+      case FPCast(exponent1, significand1, rm1, expr1) =>
+        (occurs_free(x, rm1) || occurs_free(x, expr1))
+      case FPFromBinary(exponent1, significand1, expr1) =>
+        occurs_free(x, expr1)
+      case FPToBV(width1, signed1, rm1, expr1) =>
+        (occurs_free(x, rm1) || occurs_free(x, expr1))
+      case FPToReal(expr1) =>
+        occurs_free(x, expr1)
+      case FPLessThan(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPGreaterThan(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPLessEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPGreaterEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FPIsZero(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsInfinite(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsNaN(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsNegative(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsPositive(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsNormal(expr1) =>
+        occurs_free(x, expr1)
+      case FPIsSubnormal(expr1) =>
+        occurs_free(x, expr1)
+      case Tuple(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case TupleSelect(tuple1, index1) =>
+        occurs_free(x, tuple1)
+      case FiniteSet(elems1, base1) =>
+        (occurs_free_exprs(x, elems1) || occurs_free_type(x, base1))
+      case SetAdd(set1, elem1) =>
+        (occurs_free(x, set1) || occurs_free(x, elem1))
+      case ElementOfSet(elem1, set1) =>
+        (occurs_free(x, elem1) || occurs_free(x, set1))
+      case SubsetOf(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case SetIntersection(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case SetUnion(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case SetDifference(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FiniteBag(elems1, base1) =>
+        (occurs_free_entries(x, elems1) || occurs_free_type(x, base1))
+      case BagAdd(bag1, elem1) =>
+        (occurs_free(x, bag1) || occurs_free(x, elem1))
+      case MultiplicityInBag(elem1, bag1) =>
+        (occurs_free(x, elem1) || occurs_free(x, bag1))
+      case BagIntersection(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BagUnion(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case BagDifference(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FiniteMap(pairs1, default1, keys1, values1) =>
+        (occurs_free_entries(x, pairs1) || (occurs_free(x, default1) || (occurs_free_type(x, keys1) || occurs_free_type(x, values1))))
+      case MapApply(map1, key1) =>
+        (occurs_free(x, map1) || occurs_free(x, key1))
+      case MapUpdated(map1, key1, value1) =>
+        (occurs_free(x, map1) || (occurs_free(x, key1) || occurs_free(x, value1)))
+      case MapMerge(mask1, map11, map21) =>
+        (occurs_free(x, mask1) || (occurs_free(x, map11) || occurs_free(x, map21)))
+      case PropAnd(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case PropOr(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case PropImplies(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case PropNot(expr1) =>
+        occurs_free(x, expr1)
+      case PropEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case PropIf(cond1, thenn1, elze1) =>
+        (occurs_free(x, cond1) || (occurs_free(x, thenn1) || occurs_free(x, elze1)))
+      case PropAssume(pred1, body1) =>
+        (occurs_free(x, pred1) || occurs_free(x, body1))
+      case ExtEquals(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case ExtElementOfSet(elem1, set1) =>
+        (occurs_free(x, elem1) || occurs_free(x, set1))
+      case ExtSubsetOf(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case NoTree() =>
+        false
+      case Choose(res1, tps1, args1, tpe1, pred1) =>
+        ((occurs_free_types(x, tps1) || occurs_free_exprs(x, args1)) || (occurs_free_type(x, tpe1) || (!((x == res1)) && occurs_free(x, pred1))))
+      case Require(pred1, body1) =>
+        (occurs_free(x, pred1) || occurs_free(x, body1))
+      case Annotated(body1) =>
+        occurs_free(x, body1)
+      case Ensuring(body1, res1, post1) =>
+        (occurs_free(x, body1) || (!((x == res1)) && occurs_free(x, post1)))
+      case Assert(pred1, body1) =>
+        (occurs_free(x, pred1) || occurs_free(x, body1))
+      case MatchExpr(scrutinee1, cases1) =>
+        (occurs_free(x, scrutinee1) || occurs_free_cases(x, cases1))
+      case Passes(in1, out1, cases1) =>
+        ((occurs_free(x, in1) || occurs_free(x, out1)) || occurs_free_cases(x, cases1))
+      case JVMDivision(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case JVMRemainder(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case JVMShiftLeft(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case JVMAShiftRight(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case JVMLShiftRight(lhs1, rhs1) =>
+        (occurs_free(x, lhs1) || occurs_free(x, rhs1))
+      case FiniteArray(elems1) =>
+        occurs_free_exprs(x, elems1)
+      case LargeArray(elems1, default1, size1) =>
+        (occurs_free_array_entries(x, elems1) || (occurs_free(x, default1) || occurs_free(x, size1)))
+      case ArraySelect(array1, index1) =>
+        (occurs_free(x, array1) || occurs_free(x, index1))
+      case ArrayUpdated(array1, index1, value1) =>
+        (occurs_free(x, array1) || (occurs_free(x, index1) || occurs_free(x, value1)))
+      case ArrayLength(array1) =>
+        occurs_free(x, array1)
+      case Decreases(body1) =>
+        occurs_free(x, body1)
+      case Max(exprs1) =>
+        occurs_free_exprs(x, exprs1)
+      case SizedADT(id1, tps1, args1, size1) =>
+        (occurs_free_types(x, tps1) || (occurs_free_exprs(x, args1) || occurs_free(x, size1)))
+    }
+
+    def occurs_free_exprs(x: Id, es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(e, rest) => (occurs_free(x, e) || occurs_free_exprs(x, rest))
+      })
+
+    def occurs_free_entries(x: Id, es: List[ExprPair]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(ExprPair(a, b), rest) => ((occurs_free(x, a) || occurs_free(x, b)) || occurs_free_entries(x, rest))
+      })
+
+    def occurs_free_type(x: Id, t: Type): Boolean = t match {
+      case IntegerType() =>
+        false
+      case BooleanType() =>
+        false
+      case UnitType() =>
+        false
+      case CharType() =>
+        false
+      case RealType() =>
+        false
+      case StringType() =>
+        false
+      case BVType(signed1, width1) =>
+        false
+      case FPType(exponent1, significand1) =>
+        false
+      case RoundingModeType() =>
+        false
+      case TypeParameter(id1) =>
+        false
+      case TupleType(elems1) =>
+        occurs_free_types(x, elems1)
+      case SetType(elem1) =>
+        occurs_free_type(x, elem1)
+      case BagType(elem1) =>
+        occurs_free_type(x, elem1)
+      case MapType(from1, to1) =>
+        (occurs_free_type(x, from1) || occurs_free_type(x, to1))
+      case FunctionType(from1, to1) =>
+        (occurs_free_types(x, from1) || occurs_free_type(x, to1))
+      case ADTType(sort1, args1) =>
+        occurs_free_types(x, args1)
+      case RefinementType(id1, base1, prop1) =>
+        (occurs_free_type(x, base1) || (!((x == id1)) && occurs_free(x, prop1)))
+      case PropType() =>
+        false
+      case PiType(params1, to1) =>
+        (occurs_free_params(x, params1) || (!(mem_id(x, param_ids(params1))) && occurs_free_type(x, to1)))
+      case SigmaType(params1, to1) =>
+        (occurs_free_params(x, params1) || (!(mem_id(x, param_ids(params1))) && occurs_free_type(x, to1)))
+      case ArrayType(base1) =>
+        occurs_free_type(x, base1)
+    }
+
+    def occurs_free_types(x: Id, ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => false
+        case Cons(t, rest) => (occurs_free_type(x, t) || occurs_free_types(x, rest))
+      })
+
+    def occurs_free_params(x: Id, ps: List[Param]): Boolean =
+      ((ps) match {
+        case Nil() => false
+        case Cons(Param(y, t), rest) => (occurs_free_type(x, t) || (!((x == y)) && occurs_free_params(x, rest)))
+      })
+
     def append_pairs(xs: List[IdPair], ys: List[IdPair]): List[IdPair] =
       ((xs) match {
         case Nil() => ys
@@ -4395,6 +4814,16 @@ object Semantics {
       case ExtEquals(lhs1, rhs1) =>
         ((f) match {
           case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case _ => None()
+        })
+      case ExtElementOfSet(elem1, set1) =>
+        ((f) match {
+          case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
+          case _ => None()
+        })
+      case ExtSubsetOf(lhs1, rhs1) =>
+        ((f) match {
+          case ExtSubsetOf(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
           case _ => None()
         })
       case NoTree() =>
@@ -5286,5 +5715,40 @@ object Semantics {
 
     def respects_has_type(v_P: Program, env: Env, x: Id, v: Value, tpe: Type, env2: Env, y: Id, w: Value, tpe2: Type): Boolean =
       (!((equiv_value(v, w) && equiv_value(ClosureV(Cons(Param(x, tpe), Nil()), UnitLiteral(), env), ClosureV(Cons(Param(y, tpe2), Nil()), UnitLiteral(), env2)))) || (has_type(v_P, env, v, tpe) == has_type(v_P, env2, w, tpe2)))
+
+    def occurs_free_array_entries(x: Id, es: List[ArrayEntry]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(ArrayEntry(_, v), rest) => (occurs_free(x, v) || occurs_free_array_entries(x, rest))
+      })
+
+    def occurs_free_cases(x: Id, cs: List[MatchCase]): Boolean =
+      ((cs) match {
+        case Nil() => false
+        case Cons(MatchCase(p, g, r), rest) => ((occurs_free_pattern(x, p) || (occurs_free_guard(x, g) || occurs_free(x, r))) || occurs_free_cases(x, rest))
+      })
+
+    def occurs_free_guard(x: Id, g: Option[Expr]): Boolean =
+      ((g) match {
+        case None() => false
+        case Some(e) => occurs_free(x, e)
+      })
+
+    def occurs_free_pattern(x: Id, p: Pattern): Boolean =
+      ((p) match {
+        case WildcardPattern(_) => false
+        case ADTPattern(_, _, subs) => occurs_free_patterns(x, subs)
+        case TuplePattern(_, subs) => occurs_free_patterns(x, subs)
+        case LiteralPattern(_, lit) => occurs_free(x, lit)
+        case AlternativePattern(_, subs) => occurs_free_patterns(x, subs)
+        case RefinementPattern(under, y, pred) => (occurs_free_pattern(x, under) || (!((x == y)) && occurs_free(x, pred)))
+        case UnapplyPattern(_, recs, _, tps, _, etps, _, gtps, subs) => ((occurs_free_exprs(x, recs) || occurs_free_patterns(x, subs)) || (occurs_free_types(x, tps) || (occurs_free_types(x, etps) || occurs_free_types(x, gtps))))
+      })
+
+    def occurs_free_patterns(x: Id, ps: List[Pattern]): Boolean =
+      ((ps) match {
+        case Nil() => false
+        case Cons(p, rest) => (occurs_free_pattern(x, p) || occurs_free_patterns(x, rest))
+      })
   }
 }

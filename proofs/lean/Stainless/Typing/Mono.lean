@@ -361,6 +361,8 @@ include hO hve
 theorem le_set_insert {xs : List Value} {v : Value} :
     Le (set_insert O P n xs v) (set_insert O P m xs v) := by
   rw [set_insert, set_insert]
+  split
+  · exact Le.refl _
   le_step (le_set_contains hO fun x _ => hve x v)
   exact Le.refl _
 
