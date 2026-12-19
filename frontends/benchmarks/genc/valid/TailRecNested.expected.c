@@ -45,15 +45,11 @@ static void println_1(void);
 
 static STAINLESS_FUNC_PURE int32_t inner(int32_t* n, int32_t x) {
     int32_t x_0 = x;
-    while (true) {
-        if (x_0 == 0) {
-            return 0;
-        } else {
-            int32_t x_0_0 = x_0 - 1;
-            x_0 = x_0_0;
-            continue;
-        }
+    while (x_0 != 0) {
+        int32_t x_0_0 = x_0 - 1;
+        x_0 = x_0_0;
     }
+    return 0;
 }
 
 void main(void) {

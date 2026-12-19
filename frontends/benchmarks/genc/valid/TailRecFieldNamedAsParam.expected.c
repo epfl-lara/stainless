@@ -51,15 +51,11 @@ static void println_1(void);
 
 static STAINLESS_FUNC_PURE Pair count(int32_t x) {
     int32_t x_0 = x;
-    while (true) {
-        if (x_0 >= 10) {
-            return (Pair) { .x = x_0, .y = 0 };
-        } else {
-            int32_t x_0_0 = x_0 + 1;
-            x_0 = x_0_0;
-            continue;
-        }
+    while (x_0 < 10) {
+        int32_t x_0_0 = x_0 + 1;
+        x_0 = x_0_0;
     }
+    return (Pair) { .x = x_0, .y = 0 };
 }
 
 void main(void) {

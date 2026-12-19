@@ -84,15 +84,11 @@ static void println_1(void) {
 static STAINLESS_FUNC_PURE Acc_int32 sum(int32_t x, Acc_int32 acc) {
     int32_t x_0 = x;
     Acc_int32 acc_0 = acc;
-    while (true) {
-        if (x_0 >= 10) {
-            return acc_0;
-        } else {
-            int32_t x_0_0 = x_0 + 1;
-            Acc_int32 acc_0_0 = (Acc_int32) { .x = (acc_0.x + x_0), .last = x_0 };
-            x_0 = x_0_0;
-            acc_0 = acc_0_0;
-            continue;
-        }
+    while (x_0 < 10) {
+        int32_t x_0_0 = x_0 + 1;
+        Acc_int32 acc_0_0 = (Acc_int32) { .x = (acc_0.x + x_0), .last = x_0 };
+        x_0 = x_0_0;
+        acc_0 = acc_0_0;
     }
+    return acc_0;
 }

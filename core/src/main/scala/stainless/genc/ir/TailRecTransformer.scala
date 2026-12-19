@@ -71,49 +71,44 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     tails > 0 && refs == tails
   }
 
-  /** Rewrites a tail-recursive function into a `while (true)` loop.
-    *
-    * Example:
-    * {{{
-    * def fib(n: Int, i: Int = 0, j: Int = 1): Int =
-    *   if (n == 0)
-    *     return i
-    *   else
-    *     return fib(n-1, j, i+j)
-    *
-    * ==>
-    *
-    * def fib(n: Int, i: Int = 0, j: Int = 1): Int = {
-    *   var n$ = n
-    *   var i$ = i
-    *   var j$ = j
-    *   while (true) {
-    *     if (n$ == 0) {
-    *       return i$
-    *     } else {
-    *       val n$1 = n$ - 1
-    *       val i$1 = j$
-    *       val j$1 = i$ + j$
-    *       n$ = n$1
-    *       i$ = i$1
-    *       j$ = j$1
-    *       continue
-    *     }
-    *   }
-    * }
-    * }}}
-    *
-    * Steps:
-    *  - Create a new variable for each parameter of the function.
-    *  - Replace existing parameter references with the new variables.
-    *  - Replace each recursive return with assignments to the new variables and a jump to the next
-    *    iteration: a `continue`, or a `goto` to a label put before the loop when the call is inside
-    *    a nested loop, where a `continue` would restart that nested loop instead.
-    *  - For a Unit function, end the loop body with a `return`, so that a base case that reaches the
-    *    end of the body leaves the function. Non-Unit functions need none: the Normaliser puts a
-    *    `return` at the end of every path of their bodies.
+  /** Prefer a guarded while when one arm finishes and the other ends with
+    * a restart. The guard stays at the original evaluation point, before
+    * any effects of the recursive arm. See GenC/TailRec/Guarded.lean.
     */
-  // Lean: proofs/genc/GenC/TailRec/Rewrite.lean (Rewrite.tir and target).
+  private def guardedLoop(body: Expr, unit: Boolean): Option[Seq[Expr]] = {
+    def negate(e: Expr): Expr = e match {
+      case BinOp(Equals, a, b) => BinOp(NotEquals, a, b)
+      case BinOp(NotEquals, a, b) => BinOp(Equals, a, b)
+      case BinOp(LessThan, a, b) => BinOp(GreaterEquals, a, b)
+      case BinOp(GreaterEquals, a, b) => BinOp(LessThan, a, b)
+      case BinOp(LessEquals, a, b) => BinOp(GreaterThan, a, b)
+      case BinOp(GreaterThan, a, b) => BinOp(LessEquals, a, b)
+      case UnOp(Not, arg) => arg
+      case _ => UnOp(Not, e)
+    }
+
+    def build(cond: Expr, step: Expr, base: Expr): Option[Seq[Expr]] = step match {
+      case Block(stmts) if stmts.size > 1 && stmts.last == Continue =>
+        val loop = While(cond, Block(stmts.init))
+        base match {
+          case Lit(UnitLit) | Return(Lit(UnitLit)) if unit => Some(Seq(loop))
+          case ret: Return => Some(Seq(loop, ret))
+          case _ => None
+        }
+      case _ => None
+    }
+
+    body match {
+      case IfElse(cond, yes, no) =>
+        build(cond, yes, no).orElse(build(negate(cond), no, yes))
+      case If(cond, yes) if unit => build(cond, yes, Lit(UnitLit))
+      case Block(IfElse(cond, ret: Return, Lit(UnitLit)) +: rest) if rest.nonEmpty =>
+        build(negate(cond), Block(rest), ret)
+      case _ => None
+    }
+  }
+
+  // Lean: proofs/genc/GenC/TailRec/{Lower,Correct,Guarded}.lean.
   // The projection is checked against actual output in proofs/genc/Tests/tailrec.sh.
   private def rewriteToALoop(fd: FunDef): FunDef = fd.body match {
     case FunBodyAST(body) =>
@@ -123,12 +118,15 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
       val bodyWithNewParams = replaceBindings(newParamMap, body)
       val declarations = newParamMap.toList.map { case (old, nw) => Decl(nw, Some(Binding(old))) }
       val (newBody, usesLabel) = replaceRecursiveCalls(fd, bodyWithNewParams, newParams.toList, labelName)
-      val loopBody =
-        if fd.returnType.isUnitType then buildBlock(Seq(newBody, Return(Lit(UnitLit))))
-        else newBody
-      val loop = While(True, loopBody)
-      val labelledLoop = if usesLabel then Labeled(labelName, loop) else loop
-      FunDef(fd.id, fd.returnType, fd.ctx, fd.params, FunBodyAST(Block(declarations :+ labelledLoop)), fd.isExported, fd.isPure)
+      val unit = fd.returnType.isUnitType
+      val loop = (if usesLabel then None else guardedLoop(newBody, unit)).getOrElse {
+        // Multiple exits or restarts. A Unit path that falls through must
+        // leave the function instead of starting a new iteration.
+        val loopBody = if unit then buildBlock(Seq(newBody, Return(Lit(UnitLit)))) else newBody
+        val loop = While(True, loopBody)
+        Seq(if usesLabel then Labeled(labelName, loop) else loop)
+      }
+      fd.copy(body = FunBodyAST(Block(declarations ++ loop)))
     case _ => fd
   }
 
