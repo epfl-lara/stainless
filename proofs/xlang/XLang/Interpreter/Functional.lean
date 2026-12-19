@@ -1,26 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import XLang.Interpreter.Values
+import XLang.Interpreter.Heap
 
 namespace XLang.Runtime
 open SExpr
 
 structure Context where
   functions : List Decl := []
-
-def allocate (v : Value) : Exec Nat := do
-  let heap ← get
-  set (heap.push v)
-  return heap.size
-
-def load (i : Nat) : Exec Value := do
-  let some v := (← get)[i]? | throw (.stuck "dangling reference")
-  return v
-
-def arrayData : Value → Exec (List Value)
-  | .ref i => do
-    let .array xs ← load i | throw (.stuck "expected array")
-    return xs
-  | _ => throw (.stuck "expected array reference")
+  before : Heap := #[]
 
 def literal (x : SExpr) : Exec Value := do
   match x.view with
@@ -85,7 +71,7 @@ def invoke (ctx : Context) (ev : Eval) (id : String) (args : List Value)
     (outer : Env := []) : Exec Value := do
   let some f := ctx.functions.find? (·.id == id) | throw (.unsupported s!"unknown function {id}")
   if f.flags.any (fun flag => flag.view.1 == "extern") then throw (.unsupported s!"external {id}")
-  ev (← extend outer f.params args) f.body
+  boundary (ev (← extend outer f.params args) f.body)
 
 def applyClosure (ev : Eval) (fn : Value) (args : List Value) : Exec Value := do
   let .closure params body captured := fn | throw (.stuck "expected a closure")
@@ -149,7 +135,9 @@ def eval (ctx : Context) : Nat → Eval
     | ("unit-literal", _) | ("int", _) | ("char", _) | ("string", _) | ("bv", _) | ("bool", _) => literal e
     | ("var", .atom x :: _) =>
       let some v := env.lookup x | throw (.stuck s!"unbound variable {x}")
-      return v
+      match v with
+      | .cell i => load i
+      | _ => return v
     | ("let", [vd, a, b]) => recurse ((← checked (binder vd), ← sub a) :: env) b
     | ("ite", [c, a, b]) => if ← expectBool (← sub c) then sub a else sub b
     | ("and", [.list xs]) =>
@@ -165,7 +153,9 @@ def eval (ctx : Context) : Nat → Eval
       let z := match v with | .bv s w _ => Value.bv s w 0 | _ => Value.int 0
       arithmetic .sub z v
     | ("=", [a,b]) => return .bool (← equal (← sub a) (← sub b))
-    | ("call", [.atom id, _, .list args]) => invoke ctx recurse id (← args.mapM sub)
+    | ("call", [.atom id, _, .list args]) =>
+      let vs ← args.mapM sub
+      invoke ctx (eval { ctx with before := ← get } n) id vs
     | ("lambda", [.list ps, body]) => return .closure (← checked (ps.mapM binder)) body env
     | ("apply", [fn, .list args]) => applyClosure recurse (← sub fn) (← args.mapM sub)
     | ("match", [x, .list arms]) => casesOf recurse env (← sub x) arms (.stuck "match failure")
@@ -173,18 +163,27 @@ def eval (ctx : Context) : Nat → Eval
       unless ← expectBool (← sub c) do throw (.stuck "contract")
       sub b
     | ("ensuring", [b,post]) =>
-      let v ← sub b
+      let (v, early) ← captureReturn (sub b)
       unless ← expectBool (← applyClosure recurse (← sub post) [v]) do throw (.stuck "postcondition")
+      if early then throw (.returned v)
       return v
     | ("!", [b,_]) | ("decreases", [_,b]) => sub b
     | ("error", _) => throw (.stuck "error")
-    | (tag, args) => collection sub tag args
+    | (tag, args) =>
+      if effectTags.contains tag then effects ctx.before recurse env e tag args
+      else collection sub tag args
 
 def execute (p : Program) (name : String) (args : List Value) (fuel : Nat) :
     Except String (Except Signal Value × Heap) := do
   let fs ← p.functions
   let entry ← p.resolve fs name
-  let ctx : Context := { functions := fs }
-  return (invoke ctx (eval ctx fuel) entry args).run #[]
+  let action : Exec Value := do
+    let vs ← args.mapM fun v => do
+      match v with
+      | .array _ => return Value.ref (← allocate v)
+      | _ => return v
+    let ctx : Context := { functions := fs, before := ← get }
+    invoke ctx (eval ctx fuel) entry vs
+  return action.run #[]
 
 end XLang.Runtime

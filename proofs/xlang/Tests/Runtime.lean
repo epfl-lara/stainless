@@ -20,3 +20,15 @@ def gives (s : String) (v : Value) := (executeExpr s).toOption == some v
 #guard (match read (include_str "Sum.xlang") with
   | .ok p => ((Runtime.execute p "testSum" [] 100).toOption.bind (·.1.toOption)) == some (.int 15)
   | _ => false)
+
+#guard gives "(let-var (val x (Int) ()) (int 3) (block ((assign (var x (Int) ()) (int 6))) (var x (Int) ())))" (.int 6)
+#guard gives "(let (val a (array-type (Int)) ()) (finite-array ((int 2)) (Int)) (let (val b (array-type (Int)) ()) (var a (array-type (Int)) ()) (block ((array-update (var b (array-type (Int)) ()) (bv true #b0 32) (int 7))) (array-select (var a (array-type (Int)) ()) (bv true #b0 32)))))" (.int 7)
+#guard (match executeExpr "(while (bool true) (unit-literal) () () ())" 5 with
+  | .error .exhausted => true
+  | _ => false)
+#guard (match executeExpr "(while (bool false) (unit-literal) ((bool false)) () ())" with
+  | .error (.stuck _) => true
+  | _ => false)
+#guard (match executeExpr "(block ((return (int 4))) (int 5))" with
+  | .error (.returned (.int 4)) => true
+  | _ => false)
