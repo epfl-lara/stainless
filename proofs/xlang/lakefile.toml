@@ -1,0 +1,6 @@
+name = "StainlessXLang"
+defaultTargets = ["XLang"]
+
+[[lean_lib]]
+name = "XLang"
+moreLeanArgs = ["-DwarningAsError=true"]
