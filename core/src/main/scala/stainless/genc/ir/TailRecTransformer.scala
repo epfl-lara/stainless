@@ -8,7 +8,6 @@ import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
 import Literals._
 import Operators._
 import IRs._
-import scala.collection.mutable
 
 final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, TIR) with NoEnv {
   import from._
@@ -36,6 +35,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     def go(expr: Expr): Expr = expr match {
       case Block(stmts) if stmts.nonEmpty =>
         Block(stmts.init :+ go(stmts.last))
+      case If(cond, thenn) => If(cond, go(thenn))
       case IfElse(cond, thenn, elze) =>
         IfElse(cond, go(thenn), go(elze))
       case app @ App(FunVal(calledFd), _, _) if calledFd.id == fd.id =>
@@ -50,24 +50,25 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   }
 
   private def isTailRecursive(fd: FunDef): Boolean = {
-    var functionRefs = mutable.ListBuffer.empty[FunDef]
-    val functionRefVisitor = new ir.Visitor(from) {
-      override protected def visit(expr: Expr): Unit = expr match {
-        case FunVal(fd) => functionRefs += fd
-        case _ =>
-      }
-    }
-    var tailFunctionRefs = mutable.ListBuffer.empty[FunDef]
-    val tailRecCallVisitor = new ir.Visitor(from) {
-      override protected def visit(expr: Expr): Unit = expr match {
-        case Return(App(FunVal(fdcall), _, _)) => tailFunctionRefs += fdcall
+    // Only count references in this body. Following a FunVal can mistake
+    // mutual recursion for a direct self call. The loop reuses its context,
+    // so only identity captures can be omitted at a restart.
+    var refs = 0
+    var tails = 0
+    val captures = fd.ctx.map(Binding(_))
+    val calls = new ir.Visitor(from) {
+      override protected def followFunVals = false
 
-        case _ =>
+      override protected def visit(expr: Expr): Unit = expr match {
+        case FunVal(callee) if callee == fd => refs += 1
+        case Return(App(FunVal(callee), extra, args))
+            if callee == fd && extra == captures && args.size == fd.params.size =>
+          tails += 1
+        case _ => ()
       }
     }
-    functionRefVisitor(fd)
-    tailRecCallVisitor(fd)
-    functionRefs.contains(fd) && functionRefs.filter(_ == fd).size == tailFunctionRefs.filter(_ == fd).size
+    calls(fd)
+    tails > 0 && refs == tails
   }
 
   /** Rewrites a tail-recursive function into a `while (true)` loop.
@@ -136,7 +137,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     * whether one of the jumps is a `goto labelName`.
     */
   // Lean: run_restart in proofs/genc/GenC/TailRec/Rewrite.lean proves the
-  // Continue case. The nested-loop Goto case is outside the certificate.
+  // Continue case. Control.lean also proves the Goto case through nested loops.
   private def replaceRecursiveCalls(fd: FunDef, body: Expr, valdefs: List[ValDef], labelName: => String): (Expr, Boolean) = {
     var usesLabel = false
     val replacer = new Transformer(from, from) {
@@ -145,6 +146,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
       val Ø = false
 
       override def recImpl(e: Expr)(using inNestedLoop: Env): (Expr, Env) = e match {
+        case fun: FunVal => fun -> inNestedLoop
         case While(cond, loopBody) =>
           While(this.rec(cond), this.rec(loopBody)(using true)) -> inNestedLoop
         case Return(App(FunVal(fdcall), _, args)) if fdcall == fd && args.length == valdefs.length =>
@@ -157,8 +159,6 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
               Goto(labelName)
             else Continue
           Block(tmpDecls ++ valdefAssign :+ jump) -> inNestedLoop
-        case Return(App(FunVal(fdcall), _, _)) if fdcall == fd && fd.returnType.isUnitType =>
-          Return(Lit(UnitLit)) -> inNestedLoop
         case _ =>
           super.recImpl(e)
       }
@@ -173,6 +173,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     val replacer = new Transformer(from, from) with NoEnv {
       // Only the bindings: the fields of a class are ValDefs too, and one may be equal to a parameter
       override protected def recImpl(e: Expr)(using Env): (to.Expr, Env) = e match {
+        case fun: FunVal => fun -> ()
         case Binding(vd) if mapping.contains(vd) => Binding(mapping(vd)) -> ()
         case _ => super.recImpl(e)
       }
@@ -193,14 +194,8 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     freshNames.reserve(prog)
     super.rec {
       val newFdsMap = prog.functions.map { fd => 
-        val fdWithTailRecUnitInReturn = putTailRecursiveUnitCallInReturn(fd)
-        if isTailRecursive(fdWithTailRecUnitInReturn) then
-          val fdRewrittenToLoop = rewriteToALoop(fdWithTailRecUnitInReturn)
-          // val irPrinter = IRPrinter(SIR)
-          // print(irPrinter.apply(newFd)(using irPrinter.Context(0)))
-          fd -> fdRewrittenToLoop
-        else
-          fd -> fdWithTailRecUnitInReturn
+        val candidate = putTailRecursiveUnitCallInReturn(fd)
+        fd -> (if isTailRecursive(candidate) then rewriteToALoop(candidate) else fd)
       }.toOrderedMap
       val newProg = Prog(prog.decls, newFdsMap.values.toSeq, prog.classes)
       replaceWithNewFuns(newProg, newFdsMap)
