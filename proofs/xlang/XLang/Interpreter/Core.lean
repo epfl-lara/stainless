@@ -21,13 +21,13 @@ inductive Expr where
   | require (cond body : Expr)
   | ensuring (body : Expr) (result : String) (post : Expr)
   | call (id : String) (args : List Expr)
-  deriving Repr
+  deriving Repr, BEq
 
 structure Fun where
   id : String
   params : List String
   body : Expr
-  deriving Repr
+  deriving Repr, BEq
 
 inductive Result (α : Type) where
   | ok (v : α)

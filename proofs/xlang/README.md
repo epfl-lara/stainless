@@ -59,6 +59,26 @@ expression lemma by mutual induction with arguments. This proves agreement
 after projection. Correctness of Scala extraction, projection from raw syntax,
 and later Stainless transformations are separate obligations.
 
+[Agreement/Sum.lean](agreement/Agreement/Sum.lean) proves that the recursive
+sum example computes the sum from 1 through n in both evaluators, for every
+natural n with n + 1 levels of call fuel. A Lean test checks that the snapshot
+projects to that program. The theorem about running a snapshot takes the
+projection as a hypothesis.
+
+[Agreement/Arrays.lean](agreement/Agreement/Arrays.lean) defines a representation
+relation for first-order values. It proves correspondence of lengths, reads
+and writes with the final array semantics. `Runtime.update_correct` also proves
+that a successful in-place update is visible at the same address, leaves every
+other address unchanged and produces contents related to the functional
+`Stainless.Semantics.array_set` result.
+
+The representation relation includes tuples, data constructors, array contents,
+sets, bags, maps and scalar closures. The relation on finite collections relates
+entries in order. [Agreement.closure_eq](agreement/Agreement/Core.lean) proves
+application of a projected scalar closure agrees with Stainless, including
+argument shadowing, wrong arities and fuel exhaustion. The relation alone
+does not establish agreement for every operation on these collections.
+
 ## Extended execution
 
 `lake exe xlang Tests/Sum.xlang --run sum 5` evaluates the raw snapshot with
@@ -122,17 +142,3 @@ Run `Tests/genc.sh` with a C compiler supporting the undefined behavior
 sanitizer. It exports ArrayAlgorithms, passes the snapshot through Lean, runs
 GenC on the rewritten snapshot, compiles the emitted C and compares return
 values and array contents against the Lean interpreter on 35 runs.
-
-[Agreement/Arrays.lean](agreement/Agreement/Arrays.lean) defines a representation
-relation for first-order values. It proves correspondence of lengths, reads
-and writes with the final array semantics. `Runtime.update_correct` also proves
-that a successful in-place update is visible at the same address, leaves every
-other address unchanged and produces contents related to the functional
-`Stainless.Semantics.array_set` result.
-
-The representation relation includes tuples, data constructors, array contents,
-sets, bags, maps and scalar closures. The relation on finite collections relates
-entries in order. [Agreement.closure_eq](agreement/Agreement/Core.lean) proves
-application of a projected scalar closure agrees with Stainless, including
-argument shadowing, wrong arities and fuel exhaustion. The relation alone
-does not establish agreement for every operation on these collections.
