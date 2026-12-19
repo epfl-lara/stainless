@@ -15,7 +15,16 @@ check_pair() {
     "$snapshots/TailRecElim.genc")
   printf '%s\n' "$result"
   # Detect a pass that silently stops eliminating recursion.
-  printf '%s\n' "$result" | grep -Eq '\((guarded|loop|labelled)\)$'
+  case "$fixture" in
+    TailEffects) expected=3 ;;
+    TailRecFreshNames) expected=4 ;;
+    *) expected=1 ;;
+  esac
+  actual=$(printf '%s\n' "$result" | grep -Ec '\((guarded|loop|labelled)\)$' || :)
+  if [ "$actual" -ne "$expected" ]; then
+    echo "$fixture expected $expected loop rewrites, checked $actual" >&2
+    exit 1
+  fi
 }
 
 check_pair Tests/Example.scala
@@ -39,6 +48,7 @@ for stage in StructInlining TailRecElim; do
   test "$(.lake/build/bin/genc "$file" --run rotate 3 10 20 30)" = 30
 done
 
-for input in ../../frontends/benchmarks/genc/valid/TailRec*.scala; do
+benchmarks=../../frontends/benchmarks/genc/valid
+for input in "$benchmarks"/TailRec*.scala "$benchmarks"/Global.scala "$benchmarks"/GlobalUninitialized.scala "$benchmarks"/ImageProcessing.scala; do
   check_pair "$input"
 done

@@ -4,7 +4,7 @@ package ir
 
 import inox.collections.*
 
-import PrimitiveTypes.{ PrimitiveType => PT, _ } // For desambiguation
+import PrimitiveTypes.BoolType
 import Literals._
 import Operators._
 import IRs._
@@ -12,24 +12,9 @@ import IRs._
 final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, TIR) with NoEnv {
   import from._
 
-  private given givenDebugSection: DebugSectionGenC.type = DebugSectionGenC
-
-  private given printer.Context = printer.Context(0)
-
-  /**
-    * If the function returns Unit type and the last one statement is a recursive call,
-    * put the recursive call in a return statement.
-    * 
-    * Example:
-    * def countDown(n: Int): Unit =
-    *   if (n == 0) return
-    *   countDown(n - 1)
-    * 
-    * ==>
-    *
-    * def countDown(n: Int): Unit =
-    *   if (n == 0) return
-    *   return countDown(n - 1)
+  /** A Unit call may omit the return only at the end of the function.
+    * GenC.TailRec.Control.eligible tracks that position through branches
+    * and blocks. Run.lower proves the discarded result case.
     */
   private def putTailRecursiveUnitCallInReturn(fd: FunDef): FunDef = {
     def go(expr: Expr): Expr = expr match {
@@ -87,21 +72,37 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
       case _ => UnOp(Not, e)
     }
 
-    def build(cond: Expr, step: Expr, base: Expr): Option[Seq[Expr]] = step match {
-      case Block(stmts) if stmts.size > 1 && stmts.last == Continue =>
-        val loop = While(cond, Block(stmts.init))
-        base match {
-          case Lit(UnitLit) | Return(Lit(UnitLit)) if unit => Some(Seq(loop))
-          case ret: Return => Some(Seq(loop, ret))
-          case _ => None
-        }
+    // At the end of an iteration a continue is redundant in either
+    // branch. Keep real exits. Reject paths with a Unit fall-through,
+    // since those must leave the function rather than start another step.
+    def iteration(e: Expr): Option[Expr] = e match {
+      case ret: Return => Some(ret)
+      case IfElse(test, yes, no) =>
+        for (a <- iteration(yes); b <- iteration(no)) yield IfElse(test, a, b)
+      case Block(stmts) if stmts.init.forall {
+        case _: If | _: IfElse | _: While | _: Return | _: Labeled | _: Goto | Break | Continue => false
+        case _ => true
+      } =>
+        if stmts.last == Continue then Option.when(stmts.size > 1)(Block(stmts.init))
+        else iteration(stmts.last).map(last => buildBlock(stmts.init :+ last))
       case _ => None
+    }
+
+    def build(cond: Expr, step: Expr, base: Expr): Option[Seq[Expr]] = {
+      val exit = base match {
+        case Lit(UnitLit) | Return(Lit(UnitLit)) if unit => Some(Seq.empty)
+        case ret: Return => Some(Seq(ret))
+        case _ => None
+      }
+      for (suffix <- exit; body <- iteration(step)) yield While(cond, body) +: suffix
     }
 
     body match {
       case IfElse(cond, yes, no) =>
         build(cond, yes, no).orElse(build(negate(cond), no, yes))
       case If(cond, yes) if unit => build(cond, yes, Lit(UnitLit))
+      case Block(If(cond, ret: Return) +: rest) if rest.nonEmpty =>
+        build(negate(cond), Block(rest), ret)
       case Block(IfElse(cond, ret: Return, Lit(UnitLit)) +: rest) if rest.nonEmpty =>
         build(negate(cond), Block(rest), ret)
       case _ => None
@@ -181,7 +182,8 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   }
 
   /* Replace the bindings in the function body with the mapped variables */
-  // Lean: Term.emit and Computes.eval_emit in proofs/genc/GenC/TailRec/Rewrite.lean.
+  // Lean: norm in proofs/genc/GenC/TailRec/Project.lean, and the
+  // executable fragment's Computes.eval_emit in Rewrite.lean.
   private def replaceBindings(mapping: Map[ValDef, ValDef], funBody: Expr): Expr = {
     val replacer = new Transformer(from, from) with NoEnv {
       // Only the bindings: the fields of a class are ValDefs too, and one may be equal to a parameter

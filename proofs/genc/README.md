@@ -8,13 +8,13 @@ The test suite also reads the GenC Scala sources to detect changes. From `proofs
 
 ```sh
 Tests/check.sh
-lake exe genc Tests/StructInlining.genc --check-tail Tests/TailRecElim.genc accumulate
+lake exe genc Tests/StructInlining.genc --check-tail-all Tests/TailRecElim.genc
 lake exe genc Tests/Scala2IR.genc --run viaCall 5
 lake exe genc Tests/IR2C.genc --run viaCall 5
 lake exe genc Tests/IR2C.genc /tmp/rewritten.genc
 ```
 
-The checker validates a tail elimination without running the function.
+The checker validates every changed function using the [tail recursion proof](TAILREC.md).
 Both calls to viaCall return 15. The first tree contains a recursive function and the
 last contains the loop produced by tail-call elimination. Without an output
 path or `--run`, the tool checks the snapshot and prints its phase. The CLI
@@ -84,7 +84,7 @@ shows both initial stores.
   left to right. Boolean conjunction and disjunction short-circuit.
   Scala2IR permits an implicit result. Later non-void functions require a
   return. Blocks restore the outer bindings while keeping memory updates.
-* Loops handle break, continue and early return. Fuel bounds expression
+* Loops handle break, continue, early return and backward jumps to enclosing labels. Fuel bounds expression
   nesting, iterations and recursive call depth. Exhaustion is distinct from
   failed assertions, undefined operations and unsupported features.
 * The store models scalar locals, addresses, dereferences, explicitly
@@ -100,12 +100,12 @@ The model assumes well-typed programs, live pointers, and expressions whose
 effects permit this evaluation order in C. Memory is append-only with updates,
 without deallocation or a byte-level layout. The executable fragment excludes
 globals, indirect calls, manual C bodies, general casts, pointer arithmetic,
-VLA initialization, mutable struct fields, class hierarchies, unions, goto,
+VLA initialization, mutable struct fields, class hierarchies, unions, arbitrary jumps,
 and widths other than signed int32. Unsupported bodies can be present in
 uncalled functions. Projection rejects global declarations and ambiguous
-function names. The [tail recursion theorem](TAILREC.md) covers validated pairs of direct
-self-recursive functions. General pass correctness and a formal connection
-to a C language semantics remain open.
+function names. The [tail recursion proofs](TAILREC.md) cover effectful
+control flow in a separate parametric semantics and a smaller pure fragment
+directly in this interpreter. Formal agreement with emitted C remains open.
 
 ## Cross-language tests
 

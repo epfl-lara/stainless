@@ -1,95 +1,131 @@
 # Tail recursion elimination from SIR to TIR
 
-The entry point is [`GenC.TailRec.checkSnapshots_sound`](GenC/TailRec/Check.lean).
-It is a **translation validation** theorem for one named function in a pair
-of snapshots. The check is entirely structural. It does not execute the
-function or enumerate inputs.
-
-From `proofs/genc` run
+Run the translation validator on the two snapshots exported by Stainless.
+From `proofs/genc` the following examples exercise a guarded loop, effects,
+a restart across one inner loop and a restart across two inner loops.
 
 ```sh
-lake exe genc Tests/StructInlining.genc --check-tail Tests/TailRecElim.genc accumulate
+lake exe genc Tests/StructInlining.genc --check-tail-all Tests/TailRecElim.genc
+lake exe genc Tests/effects/StructInlining.genc --check-tail-all Tests/effects/TailRecElim.genc
 ```
 
-## What success guarantees
+## Guarantee for changed functions
 
-Suppose both snapshots project successfully and `checkSnapshots` accepts the
-pair. For **every** argument list and initial store, if `GenC.execute` returns
-a value on SIR with any fuel bound, then for every sufficiently large fuel
-bound it returns that same value on TIR. The target restores the caller's
-bindings and preserves every memory cell present on entry. Private allocations
-can differ. The proof permits different fuel bounds because calls, declarations
-and loop iterations consume different amounts of expression depth.
+[`Control.checkChanges_sound`](GenC/TailRec/Project.lean) applies to each
+function pair returned by the command. For any interpretation of ordinary
+expressions shared by SIR and TIR, if a call to the source succeeds, the
+target can return **the same value and the same final external state**. This
+holds for all arguments, initial external states and finite successful
+source call depths. The proof allows nondeterministic operations and reasons
+about each successful source execution.
 
-This is a forward implication for successful calls. Termination on all inputs,
-equivalence of errors or divergence, the Scala implementation's behavior on
-unvalidated inputs, and the later translation to C remain open. The theorem
-uses the [projected semantics](GenC/Project.lean). For instance, projection
-combines context and ordinary arguments and discards mutability annotations.
-The exporter and the correspondence of this projection with Scala are outside
-the Lean proof.
+The validator reads the **pre-simplification** SIR and the final TIR. It
+matches definitions by name and checks globals, classes and signatures.
+Identical repeated SIR definitions can coalesce, as in ImageProcessing.
+Conflicting definitions fail. Every changed function must project and pass
+the structural check. Unchanged bodies need no proof of a rewrite. A
+successful check on an unchanged program reports no pairs.
 
-### Accepted functions
+[Control.lean](GenC/TailRec/Control.lean) defines the operational semantics.
+An invocation owns its parameters, local variables and temporary cells.
+A return discards the private frame. The external state can include heap
+cells shared through arrays and references, globals and a log of I/O.
+`Ops.eval` interprets the unchanged non-control expressions, including
+assignments and calls to helpers. It can modify locals and external state.
+Arguments pass this state from left to right. No commutativity or purity
+assumption is needed for staging.
 
-* Branches can nest and have multiple self-call sites. Each leaf returns a
-  pure expression or directly returns a call to the same function.
-* Pure expressions include parameter reads, int32, boolean and unit literals,
-  signed arithmetic and comparisons, equality and boolean negation. The
-  evaluator checks defined arithmetic. No arity limit is built into the proof.
-* Each parameter gets a distinct mutable copy. Each recursive call site
-  evaluates all next arguments into distinct temporaries before copying them
-  into the mutable cells and executing `Continue`. The checker discovers
-  the names in the target and checks freshness.
-* The checker rejects unsupported shapes, including local statement sequences
-  requiring simplification, calls to helpers, effectful arguments, implicit
-  Unit returns and tail calls inside nested loops that require `Goto`.
-  A rejection can mean either unsupported syntax or an incorrect rewrite.
+[Project.lean](GenC/TailRec/Project.lean) checks the mutable parameter
+prologue and converts bindings to a common naming scheme. It checks
+identity captures, distinct and fresh staging cells, their types and the
+exact left-to-right sequence of writes. Only binding occurrences change,
+so fields with the same spelling keep their names. Complementary comparisons
+and boolean negation give the same test with opposite polarities. The
+projection recognizes the explicit Unit fallback of an infinite loop and
+the implicit Unit epilogue of a guarded loop.
+
+The model assumes well-typed, normalized GenC input, immutable parameter
+bindings, invariant captures and frame-private storage. Operations must
+respect scope and cannot observe the addresses of eliminated locals.
+The same operations must have the same interpretation on each side,
+including helpers that may themselves be transformed. The projection
+rejects unsupported cases such as hidden control inside an operand,
+non-identity captures, ambiguous local bindings and references to a
+parameter cell whose address could escape.
+
+This is a proof over **projected control flow**. The mapping of the Scala
+trees into this language, the interpretation of ordinary operations in
+terms of the executable interpreter and the final emission of C remain
+outside the general theorem. It gives forward simulation of successful
+calls. It makes no assertion about errors, divergence or unvalidated
+Scala inputs.
 
 ## Correspondence with Scala
 
-| Scala implementation | Lean definition and obligation |
+| Scala implementation | Lean check and proof |
 | --- | --- |
-| [TailRecElimPhase.run](../../core/src/main/scala/stainless/genc/phases/TailRecElimPhase.scala) | [`snapshot`, `checkSnapshots`](GenC/TailRec/Check.lean) demand StructInlining (SIR) and TailRecElim (TIR) in order. |
-| [TailRecSimpTransformer](../../core/src/main/scala/stainless/genc/ir/TailRecSimpTransformer.scala) | [`source`](GenC/TailRec/Rewrite.lean) matches the actual pre-simplification body. The checker has no assumption that the simplifier is correct. |
-| [TailRecTransformer.isTailRecursive](../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala) | [`Body`, `source`](GenC/TailRec/Rewrite.lean) constrain all recursive references to return positions in the admitted syntax. |
-| [FreshNames.reserve and apply](../../core/src/main/scala/stainless/genc/ir/FreshNames.scala) | [`Fresh`, `Staging`](GenC/TailRec/Frame.lean) require disjoint live identifiers where capture would affect evaluation. |
-| [TailRecTransformer.replaceBindings](../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala) | [`Term.emit`, `Computes.eval_emit`](GenC/TailRec/Rewrite.lean) relate parameter reads to reads of their mutable copies. |
-| [TailRecTransformer.replaceRecursiveCalls](../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala) | [`declare_all`, `copy_all`](GenC/TailRec/Frame.lean) and [`run_restart`](GenC/TailRec/Rewrite.lean) preserve the simultaneous update even when arguments are permuted. |
-| [TailRecTransformer.rewriteToALoop](../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala) | [`Rewrite.tir`](GenC/TailRec/Rewrite.lean) builds the loop. [`Returns.target_correct`, `compiled_call`](GenC/TailRec/Simulation.lean) realize its iterations in the actual interpreter. |
+| [TailRecElimPhase.run](../../core/src/main/scala/stainless/genc/phases/TailRecElimPhase.scala) | [`projectChanges`, `checkChanges_sound`](GenC/TailRec/Project.lean) check the phase order and all changed bodies. |
+| [TailRecSimpTransformer.recImpl](../../core/src/main/scala/stainless/genc/ir/TailRecSimpTransformer.scala) | [`Run.simplify`](GenC/TailRec/Control.lean) removes dead suffixes and forwards an initialized local immediately returned. [`simplify_correct`](GenC/TailRec/Audit.lean) also covers functions with no loop rewrite. |
+| [TailRecTransformer.isTailRecursive and putTailRecursiveUnitCallInReturn](../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala) | [`eligible`, `Run.lower`](GenC/TailRec/Lower.lean) track final positions through blocks and branches. A discarded result can become a restart only in a final Unit position. |
+| [FreshNames.reserve](../../core/src/main/scala/stainless/genc/ir/FreshNames.scala) and `replaceBindings` | [`norm`, `prologue`, `staging`](GenC/TailRec/Project.lean) check names and binding uses on the actual trees. |
+| `replaceRecursiveCalls` | [`Args.stage`, `runCopies`, `Args.resume`](GenC/TailRec/Lower.lean) prove that all arguments are saved before any parameter is overwritten. |
+| `rewriteToALoop` | [`Run.lower`](GenC/TailRec/Lower.lean) simulates the statements. [`correct`](GenC/TailRec/Correct.lean) turns the source call stack into iterations and checks label binding. |
+| `guardedLoop` | [`Run.fuse`, `stripContinue`, `guarded_correct`](GenC/TailRec/Guarded.lean) move the base case after a conventional while, keep early exits and remove redundant continues from the recursive branches. |
 
-[`classify_body` and `classify_call`](GenC/TailRec/Inversion.lean) extract a
-finite derivation from a successful call, by induction on fuel. This supplies
-the premise of [`tailRecElim_correct`](GenC/TailRec/Simulation.lean).
-[`preserves_execution`](GenC/TailRec/Inversion.lean) combines both directions
-of this argument. [`discover`](GenC/TailRec/Check.lean) proposes a witness.
-Its correctness is unnecessary because `matchesDef_sound` proves that the
-reconstructed definitions agree with both actual name lookups. This includes
-the staging expressions, assignments and jump.
+A direct restart continues the function loop. Across one inner loop Scala
+declares a fresh flag initialized to false. A restart sets it and breaks.
+The test immediately after the loop continues the outer loop only on that
+path. The projection checks all three pieces and represents the private bit
+on the break signal. `Run.marked` consumes that signal. An ordinary break
+takes the ordinary suffix. Across more loops Scala jumps to a label on
+the function loop to avoid a flag test after each loop. `Run.leaveLoop`
+propagates the jump and `Iterations.next` checks its destination.
+
+## Additional theorem for the executable interpreter
+
+[`GenC.TailRec.checkSnapshots_sound`](GenC/TailRec/Check.lean) gives a
+stronger connection to [`GenC.execute`](GenC/Semantics.lean) on the
+smaller fragment of pure, direct self calls with explicit returns, staged
+assignments and `Continue`. The original loop form of `accumulate` is
+preserved as a regression fixture. The current compiler emits a guarded loop
+for that function. The live test also checks the general loop in `rotate`.
+
+```sh
+lake exe genc Tests/StructInlining.genc --check-tail Tests/legacy/TailRecElim.genc accumulate
+```
+
+For every successful source call and all sufficiently large target fuel
+bounds the executable target returns the same value, restores caller
+bindings and preserves every memory cell present on entry. Private
+allocations may differ. [Inversion.lean](GenC/TailRec/Inversion.lean)
+extracts a derivation from the source execution. [Frame.lean](GenC/TailRec/Frame.lean),
+[Rewrite.lean](GenC/TailRec/Rewrite.lean) and
+[Simulation.lean](GenC/TailRec/Simulation.lean) realize the derivation in
+the target interpreter.
 
 ## When Scala changes
 
-1. [ScalaSources.lean](Tests/ScalaSources.lean) records the Lean string hashes of
-   the phase, both transformers, fresh-name generation and the shared visitor
-   and transformer. The standalone test script rechecks them even with a warm
-   Lake cache. A change, including a comment edit, flags the file for review.
-   These fingerprints detect drift and have no role as proof assumptions.
-2. Inspect the changed method against the table above. Update the certificate
-   language, proof or regression cases as appropriate and record the reviewed
-   hash printed by the test. A change to an unsupported case can leave the
-   proof unchanged.
-3. From the repository root run the same checks as CI.
+[ScalaSources.lean](Tests/ScalaSources.lean) fingerprints the phase, both
+transformers, fresh-name generation, IR definitions, visitor and common
+transformer. The test elaborates it even with a warm Lake cache. Review
+the affected rules and fixtures before recording the new hash printed by
+the test. The fingerprints detect drift and play no role in the proof.
+
+Run the following from the repository root with the pinned solvers on PATH.
 
 ```sh
 proofs/genc/Tests/check.sh
-sbt -batch stainless-dotty/stage
+sbt -batch 'stainless-core/testOnly stainless.genc.*' stainless-dotty/stage
 proofs/genc/Tests/tailrec.sh
+sbt -batch 'stainless-dotty/IntegrationTest/testOnly stainless.GenCSuite'
 ```
 
-[Tests/tailrec.sh](Tests/tailrec.sh) checks fresh exports of
-[accumulate](Tests/Example.scala) and [rotate](Tests/TailCalls.scala).
-The second example takes two recursive branches and reserves a likely
-temporary name. The first pair is also compared with the checked-in
-snapshots. If the representation legitimately changes, regenerate both
-files from the same run with `--genc-export-trees`, inspect their diff and
-rerun the checker. [Tests/TailRec.lean](Tests/TailRec.lean) exercises
-rejections including writing a parameter before all arguments are saved.
+[Tests/tailrec.sh](Tests/tailrec.sh) validates fresh exports from all
+TailRec benchmarks, the two recursive Global examples, ImageProcessing
+and the local fixtures. It checks rewrite counts and runs
+[TailEffects.c](Tests/TailEffects.c) with undefined-behavior sanitization.
+[Control.lean](Tests/Control.lean) runs the same calls on the SIR and
+TIR interpreters and rejects damaged guards, writes, flags and jumps.
+[TailRec.lean](Tests/TailRec.lean) checks the executable fragment,
+including an interleaved parameter write. Regenerate paired fixtures in
+one run with `--genc-export-trees` and inspect both diffs.
