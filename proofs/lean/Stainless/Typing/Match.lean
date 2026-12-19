@@ -28,15 +28,15 @@ variable (O : Oracle) (P : Program)
 /-- Matching `v` against `p` gives `m`: the bindings of the pattern's variables, or none when
 the pattern doesn't match. -/
 def Matches (env : Env) (v : Value) (p : Pattern) (m : Option (List Binding)) : Prop :=
-  ∃ fuel, match_pattern O P fuel env v p = .Ok m
+  ∃ fuel, match_pattern O.lowA P true fuel env v p = .Ok m
 
 def MatchesAll (env : Env) (vs : List Value) (ps : List Pattern) (m : Option (List Binding)) :
     Prop :=
-  ∃ fuel, match_patterns O P fuel env vs ps = .Ok m
+  ∃ fuel, match_patterns O.lowA P true fuel env vs ps = .Ok m
 
 /-- The cases return `r` on the value `v`. -/
 def CasesEval (env : Env) (v : Value) (cases : List MatchCase) (r : Value) : Prop :=
-  ∃ fuel, eval_cases O P fuel env v cases .Stuck = .Ok r
+  ∃ fuel, eval_cases O.lowA P true fuel env v cases .Stuck = .Ok r
 
 end
 
@@ -44,23 +44,23 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem pattern_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {v : Value}
-    {p : Pattern} {r : Option (List Binding)} (h : match_pattern O P n env v p = .Ok r) :
-    match_pattern O P m env v p = .Ok r :=
-  (le_pattern (sizeOf p + 1) (fun e _ env => eval_mono_all hO hnm e env) (call_mono_all hO hnm)
-    (value_eq_mono_all hO hnm) p (by omega) env v).ok h
+    {p : Pattern} {r : Option (List Binding)} (h : match_pattern O.lowA P true n env v p = .Ok r) :
+    match_pattern O.lowA P true m env v p = .Ok r :=
+  (le_pattern (sizeOf p + 1) (fun e _ env => eval_mono_all hO.lowA hnm e env) (call_mono_all hO.lowA hnm)
+    (value_eq_mono_all hO.lowA hnm) p (by omega) env v).ok h
 
 theorem patterns_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {vs : List Value}
-    {ps : List Pattern} {r : Option (List Binding)} (h : match_patterns O P n env vs ps = .Ok r) :
-    match_patterns O P m env vs ps = .Ok r :=
-  ((le_patterns_k (sizeOf ps + 1) (fun e _ env => eval_mono_all hO hnm e env)
-    (call_mono_all hO hnm) (value_eq_mono_all hO hnm) (sizeOf ps + 1)).2.2 ps (by omega)
+    {ps : List Pattern} {r : Option (List Binding)} (h : match_patterns O.lowA P true n env vs ps = .Ok r) :
+    match_patterns O.lowA P true m env vs ps = .Ok r :=
+  ((le_patterns_k (sizeOf ps + 1) (fun e _ env => eval_mono_all hO.lowA hnm e env)
+    (call_mono_all hO.lowA hnm) (value_eq_mono_all hO.lowA hnm) (sizeOf ps + 1)).2.2 ps (by omega)
     (by omega) env vs).ok h
 
 theorem cases_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {v : Value}
-    {cs : List MatchCase} {r : Value} (h : eval_cases O P n env v cs .Stuck = .Ok r) :
-    eval_cases O P m env v cs .Stuck = .Ok r :=
-  (le_cases (sizeOf cs + 1) (fun e _ env => eval_mono_all hO hnm e env) (call_mono_all hO hnm)
-    (value_eq_mono_all hO hnm) (Le.refl _) cs (by omega) env v).ok h
+    {cs : List MatchCase} {r : Value} (h : eval_cases O.lowA P true n env v cs .Stuck = .Ok r) :
+    eval_cases O.lowA P true m env v cs .Stuck = .Ok r :=
+  (le_cases (sizeOf cs + 1) (fun e _ env => eval_mono_all hO.lowA hnm e env) (call_mono_all hO.lowA hnm)
+    (value_eq_mono_all hO.lowA hnm) (Le.refl _) cs (by omega) env v).ok h
 
 /-! ## Patterns -/
 

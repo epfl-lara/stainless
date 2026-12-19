@@ -89,7 +89,7 @@ theorem Typed.max (hO : O.Sound) {es : List Expr} (hne : es ≠ [])
 theorem Typed.forall_ {ps : List Param} {body : Expr} :
     Typed O P S C Φ Γ (.Forall ps body) .PropType :=
   .op (args := []) (As := []) rfl (by simp) fun env _ _ _ _ _ =>
-    ⟨_, ⟨0, by rw [eval]⟩, Oracle.Det.leaf fun _ _ => rfl⟩
+    ⟨_, ⟨0, by rw [eval]⟩, Oracle.DetA.leaf fun _ _ => rfl⟩
 
 /-- An error, under path conditions that never hold: the type checker's verification condition
 that it is unreachable. -/

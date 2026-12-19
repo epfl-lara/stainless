@@ -20,19 +20,19 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem allHaveType_iff {env : Env} {t : Ty} : ∀ {vs : List Value},
-    O.Det (.all_have_type P env vs t) true ↔ ∀ v ∈ vs, HasType O P env v t
-  | [] => ⟨fun _ v h => (by cases h), fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+    O.DetA (.all_have_type P env vs t) true ↔ ∀ v ∈ vs, HasType O P env v t
+  | [] => ⟨fun _ v h => (by cases h), fun _ => Oracle.DetA.leaf fun _ _ => rfl⟩
   | v :: vs => by
     constructor
     · intro h
-      have := h.rhs (Oracle.consistent_fill fun _ => false)
-      simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fill_true] at this
+      have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+      simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fillA_true] at this
       intro u hu
       rcases List.mem_cons.mp hu with rfl | hu
       · exact this.1
       · exact allHaveType_iff.mp this.2 u hu
     · intro h
-      refine Oracle.Det.step fun qa hqa => ?_
+      refine Oracle.DetA.step fun qa hqa => ?_
       simp only [Oracle.rhsWith]
       rw [hqa _ _ (h v List.mem_cons_self),
         hqa _ _ (allHaveType_iff.mpr fun u hu => h u (List.mem_cons_of_mem _ hu))]
@@ -47,14 +47,14 @@ theorem hasType_array {env : Env} {v : Value} {t : Ty} :
       ∃ vs, v = .ArrayV vs ∧ (∀ u ∈ vs, HasType O P env u t) ∧ (vs.length : Int) < pow2 31 := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try (simp at this; done)
     rename_i vs
-    simp only [Bool.and_eq_true, Oracle.fill_true, decide_eq_true_eq] at this
+    simp only [Bool.and_eq_true, Oracle.fillA_true, decide_eq_true_eq] at this
     exact ⟨vs, rfl, allHaveType_iff.mp this.1, values_length_eq vs ▸ this.2⟩
   · rintro ⟨vs, rfl, hall, hl⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ (allHaveType_iff.mpr hall)]
     simpa [values_length_eq] using hl
@@ -109,8 +109,8 @@ theorem argsHaveTypes_replicate {env : Env} {t : Ty} : ∀ {vs : List Value} {n 
       · exact argsHaveTypes_replicate h2 v hv
 
 theorem eval_list_cons_ok {m : Int} {env : Env} {e : Expr} {es : List Expr} {vs : List Value}
-    (h : eval_list O P m env (e :: es) = .Ok vs) :
-    ∃ v vs', vs = v :: vs' ∧ eval O P m env e = .Ok v ∧ eval_list O P m env es = .Ok vs' := by
+    (h : eval_list O.lowA P true m env (e :: es) = .Ok vs) :
+    ∃ v vs', vs = v :: vs' ∧ eval O.lowA P true m env e = .Ok v ∧ eval_list O.lowA P true m env es = .Ok vs' := by
   rw [eval_list] at h
   split at h
   · split at h
@@ -123,8 +123,8 @@ def entryExpr : ArrayEntry → Expr
   | .ArrayEntry _ e => e
 
 theorem eval_entries_ok {m : Int} {env : Env} : ∀ {es : List ArrayEntry} {vs : List Value},
-    eval_list O P m env (es.map entryExpr) = .Ok vs →
-    ∃ evs, eval_entries O P m env es = .Ok evs ∧
+    eval_list O.lowA P true m env (es.map entryExpr) = .Ok vs →
+    ∃ evs, eval_entries O.lowA P true m env es = .Ok evs ∧
       ∀ j v, ArrayEntryValue.ArrayEntryValue j v ∈ evs → v ∈ vs
   | [], vs, h => by
     rw [List.map_nil, eval_list] at h

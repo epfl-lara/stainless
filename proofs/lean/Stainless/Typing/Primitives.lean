@@ -21,19 +21,19 @@ variable (O : Oracle) (P : Program)
 
 /-- The expression `mk a` evaluates `a`, and then computes its value from `a`'s by `g`. -/
 def UnStrict (mk : Expr → Expr) (g : Int → Value → Result Value) : Prop :=
-  ∀ fuel env a v, eval O P fuel env a = .Ok v → eval O P fuel env (mk a) = g fuel v
+  ∀ fuel env a v, eval O.lowA P true fuel env a = .Ok v → eval O.lowA P true fuel env (mk a) = g fuel v
 
 /-- The expression `mk a b` evaluates `a` and `b`, and then computes its value from theirs. -/
 def BinStrict (mk : Expr → Expr → Expr) (g : Int → Value → Value → Result Value) : Prop :=
-  ∀ fuel env a b v w, eval O P fuel env a = .Ok v → eval O P fuel env b = .Ok w →
-    eval O P fuel env (mk a b) = g fuel v w
+  ∀ fuel env a b v w, eval O.lowA P true fuel env a = .Ok v → eval O.lowA P true fuel env b = .Ok w →
+    eval O.lowA P true fuel env (mk a b) = g fuel v w
 
 /-- The expression `mk a b c` evaluates `a`, `b` and `c`, and then computes its value from
 theirs. -/
 def TernStrict (mk : Expr → Expr → Expr → Expr)
     (g : Int → Value → Value → Value → Result Value) : Prop :=
-  ∀ fuel env a b c u v w, eval O P fuel env a = .Ok u → eval O P fuel env b = .Ok v →
-    eval O P fuel env c = .Ok w → eval O P fuel env (mk a b c) = g fuel u v w
+  ∀ fuel env a b c u v w, eval O.lowA P true fuel env a = .Ok u → eval O.lowA P true fuel env b = .Ok v →
+    eval O.lowA P true fuel env c = .Ok w → eval O.lowA P true fuel env (mk a b c) = g fuel u v w
 
 /-- `g` eventually returns `r`, at every fuel from some fuel on. -/
 def Eventually (g : Int → Result Value) (r : Value) : Prop := ∃ n, ∀ m, n ≤ m → g m = .Ok r
@@ -51,10 +51,10 @@ theorem Prim.hasType_iff {A : Ty} (h : Prim A) {env : Env} {v : Value} :
     HasType O P env v A ↔ prim_has_type v A = true := by
   constructor
   · intro hv
-    have := hv.rhs (Oracle.consistent_fill fun _ => false)
+    have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     cases h <;> simpa only [Oracle.rhsWith] using this
   · intro hv
-    exact Oracle.Det.leaf fun _ _ => by cases h <;> simpa only [Oracle.rhsWith] using hv
+    exact Oracle.DetA.leaf fun _ _ => by cases h <;> simpa only [Oracle.rhsWith] using hv
 
 theorem evals_un (hO : O.Sound) {mk : Expr → Expr} {g : Int → Value → Result Value}
     (hs : UnStrict O P mk g) {env : Env} {a : Expr} {v r : Value} (ha : Evals O P env a v)

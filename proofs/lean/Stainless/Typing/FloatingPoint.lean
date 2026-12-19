@@ -48,9 +48,9 @@ theorem fp_class_ok (k : FPClass) (e s x : Int) :
   cases k <;> exact ⟨_, rfl⟩
 
 theorem strict_fpRel (rel : FPRel) (swap : Bool) (mk : Expr → Expr → Expr)
-    (he : ∀ fuel env a b, eval O P fuel env (mk a b) =
-      (match eval O P fuel env a with
-      | .Ok v => (match eval O P fuel env b with
+    (he : ∀ fuel env a b, eval O.lowA P true fuel env (mk a b) =
+      (match eval O.lowA P true fuel env a with
+      | .Ok v => (match eval O.lowA P true fuel env b with
         | .Ok w => (if swap then fp_rel rel w v else fp_rel rel v w)
         | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) :
@@ -59,18 +59,18 @@ theorem strict_fpRel (rel : FPRel) (swap : Bool) (mk : Expr → Expr → Expr)
   rw [he, ha, hb]
 
 theorem strict_fpClass (k : FPClass) (mk : Expr → Expr)
-    (he : ∀ fuel env a, eval O P fuel env (mk a) =
-      (match eval O P fuel env a with
+    (he : ∀ fuel env a, eval O.lowA P true fuel env (mk a) =
+      (match eval O.lowA P true fuel env a with
       | .Ok v => fp_class k v | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) :
     UnStrict O P mk (fun _ v => fp_class k v) := by
   intro _ _ _ v ha
   rw [he, ha]
 
 theorem strict_fpBinary (op : FPOp) (mk : Expr → Expr → Expr → Expr)
-    (he : ∀ fuel env r a b, eval O P fuel env (mk r a b) =
-      (match eval_rm O P fuel env r with
-      | .Ok m => (match eval O P fuel env a with
-        | .Ok v => (match eval O P fuel env b with
+    (he : ∀ fuel env r a b, eval O.lowA P true fuel env (mk r a b) =
+      (match eval_rm O.lowA P true fuel env r with
+      | .Ok m => (match eval O.lowA P true fuel env a with
+        | .Ok v => (match eval O.lowA P true fuel env b with
           | .Ok w => fp_binary op m v w
           | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
         | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
@@ -82,9 +82,9 @@ theorem strict_fpBinary (op : FPOp) (mk : Expr → Expr → Expr → Expr)
   cases u <;> rfl
 
 theorem strict_fpMinMax (op : FPOp) (mk : Expr → Expr → Expr)
-    (he : ∀ fuel env a b, eval O P fuel env (mk a b) =
-      (match eval O P fuel env a with
-      | .Ok v => (match eval O P fuel env b with
+    (he : ∀ fuel env a b, eval O.lowA P true fuel env (mk a b) =
+      (match eval O.lowA P true fuel env a with
+      | .Ok v => (match eval O.lowA P true fuel env b with
         | .Ok w => fp_binary op .RNE v w
         | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) :

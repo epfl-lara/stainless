@@ -142,7 +142,10 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def functions(using syms: Symbols): Map[Identifier, S.FunDef] =
       syms.functions.values.flatMap { fd =>
         current = scala.Some(fd)
-        expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
+        // evaluation doesn't read the types of the functions
+        def ty(tp: Type): S.Type = tpe(tp).getOrElse(S.UnitType())
+        expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)),
+          list(fd.params.map(_.id)), list(fd.params.map(vd => ty(vd.tpe))), ty(fd.returnType), b))
       }.toMap
 
     def program(fs: Map[Identifier, S.FunDef])(using syms: Symbols): S.Program = S.Program(
@@ -274,15 +277,22 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       case S.Ok(_: S.PropV) => throw Unsupported()
       case _ => false
     }
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = truth(eval(P, EncoderSemanticsSuite.this.fuel, env, prop))
+    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = truth(eval(P, true, EncoderSemanticsSuite.this.fuel, env, prop))
+    def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
+    def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)
     def invariant_holds(P: S.Program, f: inox.Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
-      truth(call(P, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())))
+      truth(call(P, true, EncoderSemanticsSuite.this.fuel, f, args, tenv, S.Cons(v, S.Nil())))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
+    def admits(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def ctx_vars(ctx: S.List[S.Param], e: S.Expr): Boolean = throw Unsupported()
+    def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
+      throw Unsupported()
   }
 
   /** Values equal up to closures, whose bodies the encoder changes, and arrays, which the encoder
@@ -591,9 +601,9 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     val inoxEvaluator = inox.evaluators.RecursiveEvaluator(encoded, evalCtx)
     // The value of a literal of the evaluators, in the semantics
     def sourceValue(v: Any) = Stainless.expr(v.asInstanceOf[stainless.trees.Expr])(using program.symbols)
-      .map(Sem.eval(sourceP, fuel, S.Env(S.Nil(), S.Nil()), _))
+      .map(Sem.eval(sourceP, false, fuel, S.Env(S.Nil(), S.Nil()), _))
     def targetValue(v: Any) = Inox.expr(v.asInstanceOf[inox.trees.Expr])(using encoded.symbols)
-      .map(Sem.eval(targetP, fuel, S.Env(S.Nil(), S.Nil()), _))
+      .map(Sem.eval(targetP, false, fuel, S.Env(S.Nil(), S.Nil()), _))
     // A `choose` has the value that a model gives in the semantics, and none here, where the
     // program has no model, while the evaluators look for one
     def chooses(id: inox.Identifier): Boolean = (program.symbols.transitiveCallees(id) + id).exists { c =>
@@ -613,10 +623,10 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
           val pre = st.exprOps.preconditionOf(fd.fullBody).getOrElse(st.BooleanLiteral(true))
           val bound = fd.params.zip(args.flatten).foldRight(pre) { case ((p, a), b) => st.Let(p, a, b) }
           val outcome = try {
-            val preHolds = Sem.eval(sourceP, fuel, S.Env(S.Nil(), S.Nil()), Stainless.expr(bound).get) == S.Ok(S.BoolV(true))
+            val preHolds = Sem.eval(sourceP, false, fuel, S.Env(S.Nil(), S.Nil()), Stainless.expr(bound).get) == S.Ok(S.BoolV(true))
             if (!preHolds) Outcome.Skipped
             else {
-              val src = Sem.eval(sourceP, fuel, S.Env(S.Nil(), S.Nil()), Stainless.expr(call).get)
+              val src = Sem.eval(sourceP, false, fuel, S.Env(S.Nil(), S.Nil()), Stainless.expr(call).get)
               val label = s"${fd.id.name}(${args.flatten.mkString(", ")})"
               if (src != S.OutOfFuel() && !chooses(fd.id)) for ((name, ev) <- stainlessEvaluators) {
                 evaluatorAgrees(ev.eval(call), src, sourceP, sourceValue) match {
@@ -628,7 +638,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
               if (src == S.Stuck()) Outcome.SourceStuck
               else {
                 val tgtCall = encoder.encode(call).asInstanceOf[inox.trees.Expr]
-                val tgt = Sem.eval(targetP, fuel, S.Env(S.Nil(), S.Nil()), Inox.expr(tgtCall)(using encoded.symbols).get)
+                val tgt = Sem.eval(targetP, false, fuel, S.Env(S.Nil(), S.Nil()), Inox.expr(tgtCall)(using encoded.symbols).get)
                 if (tgt != S.OutOfFuel() && !chooses(fd.id)) {
                   val name = "Inox's RecursiveEvaluator"
                   val r = inoxEvaluator.eval(tgtCall)

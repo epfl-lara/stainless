@@ -21,30 +21,30 @@ theorem hasType_int {env : Env} {v : Value} :
     HasType O P env v .IntegerType ↔ ∃ n, v = .IntV n := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith, prim_has_type] at this
     cases v <;> first | exact ⟨_, rfl⟩ | cases this
   · rintro ⟨n, rfl⟩
-    exact Oracle.Det.leaf fun _ _ => rfl
+    exact Oracle.DetA.leaf fun _ _ => rfl
 
 theorem hasType_bool {env : Env} {v : Value} :
     HasType O P env v .BooleanType ↔ ∃ b, v = .BoolV b := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith, prim_has_type] at this
     cases v <;> first | exact ⟨_, rfl⟩ | cases this
   · rintro ⟨b, rfl⟩
-    exact Oracle.Det.leaf fun _ _ => rfl
+    exact Oracle.DetA.leaf fun _ _ => rfl
 
 theorem hasType_unit {env : Env} {v : Value} : HasType O P env v .UnitType ↔ v = .UnitV := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith, prim_has_type] at this
     cases v <;> first | rfl | cases this
   · rintro rfl
-    exact Oracle.Det.leaf fun _ _ => rfl
+    exact Oracle.DetA.leaf fun _ _ => rfl
 
 theorem reduces_int {env : Env} {i : Int} : Reduces O P env (.IntegerLiteral i) .IntegerType :=
   ⟨.IntV i, ⟨0, by rw [eval]⟩, hasType_int.mpr ⟨i, rfl⟩⟩
@@ -62,14 +62,8 @@ theorem hasType_typeParameter {env : Env} {v : Value} {x y : Id} {u : Ty}
     {uenv : List TypeBinding} (hx : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
     HasType O P env v (.TypeParameter x) ↔ HasType O P (.Env uenv []) v u := by
   constructor
-  · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
-    simp only [Oracle.rhsWith, hx] at this
-    exact (Oracle.fill_true rfl).mp this
-  · intro h
-    refine Oracle.Det.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, hx]
-    exact hqa _ _ h
+  · intro h; exact Oracle.DetA.of_rhs h fun qa => (Oracle.rhsWith_tparam qa hx).symm
+  · intro h; exact Oracle.DetA.of_rhs h fun qa => Oracle.rhsWith_tparam qa hx
 
 end
 

@@ -790,7 +790,7 @@ theorem Typed.fpFMA (hO : O.Sound) {r a b c : Expr} {e s : Int} (hF : FPFormat e
             refine ⟨_, ⟨Max.max (Max.max n1 n2) (Max.max n3 n4), ?_⟩,
               hasType_fp.mpr ⟨_, rfl, fp_fma_ok (x := x) (y := y) hF m hz⟩⟩
             have hN : ∀ k, k = Max.max (Max.max n1 n2) (Max.max n3 n4) →
-                eval O P k env (.FPFMA r a b c) = .Ok (.FPV e s (fp_fma m e s x y z)) := by
+                eval O.lowA P true k env (.FPFMA r a b c) = .Ok (.FPV e s (fp_fma m e s x y z)) := by
               intro k hk
               rw [eval]
               simp only [eval_rm, eval_mono hO (show n1 ≤ k by omega) h1,

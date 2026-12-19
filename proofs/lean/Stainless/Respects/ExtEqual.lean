@@ -41,6 +41,33 @@ theorem all_ext_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')
   | _, _, [], _ :: _, _, h => by simp [EVs] at h
   | _, _, _ :: _, [], _, h => by simp [EVs] at h
 
+theorem member_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')) {x x' : Value}
+    (hx : EV x x') : ∀ (ys ys' : List Value), EVs ys ys' →
+    Imp d (ext_member_with O qa P ys x) (ext_member_with O qa' P ys' x')
+  | [], [], _ => by simp only [ext_member_with]; exact Imp.refl _ _
+  | y :: ys, y' :: ys', hy => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hy
+    simp only [ext_member_with]
+    exact Imp.or (Hp H (r := .ext_equal P x y) (r' := .ext_equal P x' y') rfl ⟨rfl, hx, hy.1⟩)
+      (member_imp H hx ys ys' hy.2)
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+
+theorem subset_imp (H : ∀ r r', QE r r' → Imp (d == polN r) (qa r) (qa' r')) {ys ys' : List Value}
+    (hy : EVs ys ys') : ∀ (xs xs' : List Value), EVs xs xs' →
+    Imp d (ext_subset_with O qa P xs ys) (ext_subset_with O qa' P xs' ys')
+  | [], [], _ => by simp only [ext_subset_with]; exact Imp.refl _ _
+  | x :: xs, x' :: xs', hx => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hx
+    simp only [ext_subset_with]
+    exact Imp.and (member_imp H hx.1 ys ys' hy) (subset_imp H hy xs xs' hx.2)
+  | [], _ :: _, h => by simp [EVs] at h
+  | _ :: _, [], h => by simp [EVs] at h
+
+theorem not_set {b b' : Value} (h : EV b b') (hn : ∀ u ys, b ≠ .SetV u ys) :
+    ∀ u ys, b' ≠ .SetV u ys := by
+  revert hn; apply eqv_elim _ _ h <;> intros <;> simp_all
+
 theorem not_tuple {b b' : Value} (h : EV b b') (hn : ∀ ys, b ≠ .TupleV ys) :
     ∀ ys, b' ≠ .TupleV ys := by
   revert hn; apply eqv_elim _ _ h <;> intros <;> simp_all
@@ -61,7 +88,7 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
   cases q' <;> try exact h.elim
   rename_i P' a' b'
   obtain ⟨rfl, ha, hb⟩ := h
-  intro d qa qa' H
+  intro d qa qa' HG H
   have ha0 := ha
   have hb0 := hb
   cases a
@@ -78,6 +105,19 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
       have hn := not_tuple hb0 (by intro ys; simp)
       simp only [Oracle.rhsWith]
       cases b' <;> first | exact Imp.refl _ _ | exact (hn _ rfl).elim
+  case SetV t xs =>
+    rw [EV, eqv_iff] at ha; simp only [Inv] at ha
+    obtain ⟨t', xs', rfl, -, hxs⟩ := ha
+    cases b
+    case SetV u ys =>
+      rw [EV, eqv_iff] at hb; simp only [Inv] at hb
+      obtain ⟨u', ys', rfl, -, hys⟩ := hb
+      simp only [Oracle.rhsWith]
+      exact Imp.and (subset_imp H hys _ _ hxs) (subset_imp H hxs _ _ hys)
+    all_goals
+      have hn := not_set hb0 (by intro u ys; simp)
+      simp only [Oracle.rhsWith]
+      cases b' <;> first | exact Imp.refl _ _ | exact (hn _ _ rfl).elim
   case ADTV c tps xs =>
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha
     obtain ⟨xs', rfl, hxs⟩ := ha
@@ -95,50 +135,50 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
   case ClosureV ps body cenv =>
     obtain ⟨ctys, vars⟩ := cenv
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha
-    obtain ⟨qs, body', vars2, pairs, rfl, hj, hc⟩ := ha
+    obtain ⟨qs, body', ctysa', vars2, pairs, rfl, hj, hc⟩ := ha
     cases b
     case ClosureV ps2 body2 cenv2 =>
       obtain ⟨ctys2, varsb⟩ := cenv2
       rw [EV, eqv_iff] at hb; simp only [Inv] at hb
-      obtain ⟨qs2, body2', varsb2, pairs2, rfl, hj2, hc2⟩ := hb
+      obtain ⟨qs2, body2', ctysb', varsb2, pairs2, rfl, hj2, hc2⟩ := hb
       obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
       cases eq <;> simp only [Oracle.rhsWith]
       · exact Imp.refl _ _
       · obtain ⟨xs, ys, hxs, -, -⟩ := join_some hj
         refine Imp.all (fun vs => ⟨vs, ?_⟩) (fun vs => ⟨vs, ?_⟩) <;>
-          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, rfl, values_refl' vs, [], by
+          refine Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], by
             simp only [env_types]
-            rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hO _ hxs]
-            exact G.refl_nil (refl_types _ [] Diag.nil fun t _ rho hd => refl_type hd t)⟩))
+            rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs]
+            exact G.refl_nil (refl_types _ [] Diag.nil fun t _ rho hd => refl_type (TEq.self []) hd t)⟩))
             (Imp.or ?_ ?_)
         all_goals first
           | (refine Imp.dec ?_ ?_
              · rintro - h fuel x'
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x, hx1, -⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok' hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV HG.bw fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).1 hx1
-               · obtain ⟨x, hx1, -⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok' hx
+               · obtain ⟨x, hx1, -⟩ := apply_bw hV HG.bw fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x)).2 hx1
              · rintro - h fuel x
                rw [band_not]
                refine ⟨fun hx => ?_, fun hx => ?_⟩
-               · obtain ⟨x', hx1, -⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV HG.fw fuel ha0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).1 hx1
-               · obtain ⟨x', hx1, -⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok hx
+               · obtain ⟨x', hx1, -⟩ := apply_fw hV HG.fw fuel hb0 (values_refl' vs) hx
                  exact (band_not.mp (h fuel x')).2 hx1)
           | (refine Imp.dec ?_ ?_
              · rintro rfl ⟨fuel, x, y, hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x', hx', hxx⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok hxy.1
-               obtain ⟨y', hy', hyy⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok hxy.2
+               obtain ⟨x', hx', hxx⟩ := apply_fw hV HG.fw fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y', hy', hyy⟩ := apply_fw hV HG.fw fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x', y', band_dec'.mpr ⟨⟨hx', hy'⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).fw hh⟩⟩
              · rintro rfl ⟨fuel, x', y', hh⟩
                obtain ⟨hxy, hh⟩ := band_dec'.mp hh
-               obtain ⟨x, hx, hxx⟩ := (apply_rr' hV fuel ha0 (values_refl' vs)).ok' hxy.1
-               obtain ⟨y, hy, hyy⟩ := (apply_rr' hV fuel hb0 (values_refl' vs)).ok' hxy.2
+               obtain ⟨x, hx, hxx⟩ := apply_bw hV HG.bw fuel ha0 (values_refl' vs) hxy.1
+               obtain ⟨y, hy, hyy⟩ := apply_bw hV HG.bw fuel hb0 (values_refl' vs) hxy.2
                exact ⟨fuel, x, y, band_dec'.mpr ⟨⟨hx, hy⟩,
                  (Hp H (r := .ext_equal _ x y) (r' := .ext_equal _ x' y') rfl
                    ⟨rfl, hxx, hyy⟩).bw hh⟩⟩)
@@ -150,12 +190,14 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
     have h1 := not_tuple ha0 (by intro ys; simp)
     have h2 := not_adt ha0 (by intro c tps ys; simp)
     have h3 := not_closure ha0 (by intro ps e env; simp)
+    have h4 := not_set ha0 (by intro u ys; simp)
     simp only [Oracle.rhsWith]
     cases a' <;> first
       | exact imp_value_eq hV ha0 hb0
       | exact (h1 _ rfl).elim
       | exact (h2 _ _ _ rfl).elim
       | exact (h3 _ _ _ rfl).elim
+      | exact (h4 _ _ rfl).elim
 
 end
 

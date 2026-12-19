@@ -110,23 +110,23 @@ termination, not by evaluation.
 
 ```inox-sem
 (case eval (Require pred body)
-  (let! ((b (eval-bool P fuel env pred)))
-    (if b (eval P fuel env body) (Stuck))))
+  (let! ((b (eval-bool P guarded fuel env pred)))
+    (if b (eval P guarded fuel env body) (Stuck))))
 
 (case eval (Ensuring body res post)
-  (let! ((v (eval P fuel env body))
-         (b (eval-bool P fuel (env-bind env res v) post)))
+  (let! ((v (eval P guarded fuel env body))
+         (b (eval-bool P guarded fuel (env-bind env res v) post)))
     (if b (Ok v) (Stuck))))
 
 (case eval (Assert pred body)
-  (let! ((b (eval-bool P fuel env pred)))
-    (if b (eval P fuel env body) (Stuck))))
+  (let! ((b (eval-bool P guarded fuel env pred)))
+    (if b (eval P guarded fuel env body) (Stuck))))
 
 (case eval (Annotated body)
-  (eval P fuel env body))
+  (eval P guarded fuel env body))
 
 (case eval (Decreases body)
-  (eval P fuel env body))
+  (eval P guarded fuel env body))
 
 (case eval (NoTree)
   (Stuck))
@@ -152,17 +152,17 @@ refers to.
 
 ```inox-sem
 (case eval (Choose res tps args tpe pred)
-  (let! ((vs (eval-list P fuel env args)))
+  (let! ((vs (eval-list P guarded fuel env args)))
     (if (<= fuel 0)
       (OutOfFuel)
       (match P
         ((Program _ _ _ is _ _)
-          (let! ((i (lookup-interpretation is res (resolve-all (env-types env) tps))))
+          (let! ((i (lookup-interpretation is res (erase-all (resolve-all (env-types env) tps)))))
             (match i
               ((Interpretation _ _ params body)
                 (let! ((bs (bind-all params vs))
-                       (v (eval P (- fuel 1) (Env (Nil) bs) body))
-                       (b (eval-bool P fuel (env-bind env res v) pred)))
+                       (v (eval P guarded (- fuel 1) (Env (Nil) bs) body))
+                       (b (eval-bool P guarded fuel (env-bind env res v) pred)))
                   (if b (Ok v) (Stuck)))))))))))
 ```
 
@@ -188,32 +188,32 @@ with `out` itself when none applies.
 
 ```inox-sem
 (case eval (MatchExpr scrutinee cases)
-  (let! ((v (eval P fuel env scrutinee)))
-    (eval-cases P fuel env v cases (Stuck))))
+  (let! ((v (eval P guarded fuel env scrutinee)))
+    (eval-cases P guarded fuel env v cases (Stuck))))
 
 (case eval (Passes in out cases)
-  (let! ((o (eval P fuel env out))
-         (v (eval P fuel env in))
-         (r (eval-cases P fuel env v cases (Ok o)))
+  (let! ((o (eval P guarded fuel env out))
+         (v (eval P guarded fuel env in))
+         (r (eval-cases P guarded fuel env v cases (Ok o)))
          (same (value-eq P fuel o r)))
     (Ok (BoolV same))))
 
-(define (eval-cases (P Program) (fuel Int) (env Env) (v Value) (cases (List MatchCase)) (none (Result Value))) (Result Value)
+(define (eval-cases (P Program) (guarded Bool) (fuel Int) (env Env) (v Value) (cases (List MatchCase)) (none (Result Value))) (Result Value)
   (match cases
     ((Nil) none)
     ((Cons (MatchCase pat guard rhs) rest)
-      (let! ((m (match-pattern P fuel env v pat)))
+      (let! ((m (match-pattern P guarded fuel env v pat)))
         (match m
-          ((None) (eval-cases P fuel env v rest none))
+          ((None) (eval-cases P guarded fuel env v rest none))
           ((Some bs)
             (match env
               ((Env tys vars)
                 (let ((inner (Env tys (append-env bs vars))))
                   (match guard
-                    ((None) (eval P fuel inner rhs))
+                    ((None) (eval P guarded fuel inner rhs))
                     ((Some g)
-                      (let! ((b (eval-bool P fuel inner g)))
-                        (if b (eval P fuel inner rhs) (eval-cases P fuel env v rest none))))))))))))))
+                      (let! ((b (eval-bool P guarded fuel inner g)))
+                        (if b (eval P guarded fuel inner rhs) (eval-cases P guarded fuel env v rest none))))))))))))))
 
 (define (bind-binder (b (Option Id)) (v Value) (bs (List Binding))) (List Binding)
   (match b
@@ -225,46 +225,46 @@ with `out` itself when none applies.
     ((None) (None))
     ((Some bs) (Some (bind-binder b v bs)))))
 
-(define (match-pattern (P Program) (fuel Int) (env Env) (v Value) (p Pattern)) (Result (Option (List Binding)))
+(define (match-pattern (P Program) (guarded Bool) (fuel Int) (env Env) (v Value) (p Pattern)) (Result (Option (List Binding)))
   (match p
     ((WildcardPattern b) (Ok (Some (bind-binder b v (Nil)))))
     ((ADTPattern b c subs)
       (match v
         ((ADTV d _ vs)
           (if (= c d)
-            (let! ((m (match-patterns P fuel env vs subs)))
+            (let! ((m (match-patterns P guarded fuel env vs subs)))
               (Ok (add-binder b v m)))
             (Ok (None))))
         (_ (Stuck))))
     ((TuplePattern b subs)
       (match v
         ((TupleV vs)
-          (let! ((m (match-patterns P fuel env vs subs)))
+          (let! ((m (match-patterns P guarded fuel env vs subs)))
             (Ok (add-binder b v m))))
         (_ (Stuck))))
     ((LiteralPattern b lit)
-      (let! ((l (eval P fuel env lit))
+      (let! ((l (eval P guarded fuel env lit))
              (same (value-eq P fuel v l)))
         (if same (Ok (Some (bind-binder b v (Nil)))) (Ok (None)))))
     ((AlternativePattern b subs)
-      (let! ((any (match-any P fuel env v subs)))
+      (let! ((any (match-any P guarded fuel env v subs)))
         (if any (Ok (Some (bind-binder b v (Nil)))) (Ok (None)))))
     ((RefinementPattern under x pred)
-      (let! ((m (match-pattern P fuel env v under)))
+      (let! ((m (match-pattern P guarded fuel env v under)))
         (match m
           ((None) (Ok (None)))
           ((Some bs)
-            (let! ((b (eval-bool P fuel (env-bind env x v) pred)))
+            (let! ((b (eval-bool P guarded fuel (env-bind env x v) pred)))
               (if b (Ok (Some bs)) (Ok (None))))))))
     ((UnapplyPattern b recs f tps is-empty is-empty-tps get get-tps subs)
-      (let! ((rs (eval-list P fuel env recs))
-             (u (call P fuel f tps (env-types env) (append-values rs (Cons v (Nil)))))
-             (e (call P fuel is-empty is-empty-tps (env-types env) (Cons u (Nil)))))
+      (let! ((rs (eval-list P guarded fuel env recs))
+             (u (call P guarded fuel f tps (env-types env) (append-values rs (Cons v (Nil)))))
+             (e (call P guarded fuel is-empty is-empty-tps (env-types env) (Cons u (Nil)))))
         (match e
           ((BoolV true) (Ok (None)))
           ((BoolV false)
-            (let! ((g (call P fuel get get-tps (env-types env) (Cons u (Nil))))
-                   (m (match-patterns P fuel env (unapplied g (patterns-length subs)) subs)))
+            (let! ((g (call P guarded fuel get get-tps (env-types env) (Cons u (Nil))))
+                   (m (match-patterns P guarded fuel env (unapplied g (patterns-length subs)) subs)))
               (Ok (add-binder b v m))))
           (_ (Stuck)))))))
 
@@ -282,16 +282,16 @@ with `out` itself when none applies.
     ((Nil) 0)
     ((Cons _ rest) (+ 1 (patterns-length rest)))))
 
-(define (match-any (P Program) (fuel Int) (env Env) (v Value) (ps (List Pattern))) (Result Bool)
+(define (match-any (P Program) (guarded Bool) (fuel Int) (env Env) (v Value) (ps (List Pattern))) (Result Bool)
   (match ps
     ((Nil) (Ok false))
     ((Cons p rest)
-      (let! ((m (match-pattern P fuel env v p)))
+      (let! ((m (match-pattern P guarded fuel env v p)))
         (match m
-          ((None) (match-any P fuel env v rest))
+          ((None) (match-any P guarded fuel env v rest))
           ((Some _) (Ok true)))))))
 
-(define (match-patterns (P Program) (fuel Int) (env Env) (vs (List Value)) (ps (List Pattern))) (Result (Option (List Binding)))
+(define (match-patterns (P Program) (guarded Bool) (fuel Int) (env Env) (vs (List Value)) (ps (List Pattern))) (Result (Option (List Binding)))
   (match ps
     ((Nil)
       (match vs
@@ -301,11 +301,11 @@ with `out` itself when none applies.
       (match vs
         ((Nil) (Stuck))
         ((Cons v others)
-          (let! ((m (match-pattern P fuel env v p)))
+          (let! ((m (match-pattern P guarded fuel env v p)))
             (match m
               ((None) (Ok (None)))
               ((Some bs)
-                (let! ((n (match-patterns P fuel env others rest)))
+                (let! ((n (match-patterns P guarded fuel env others rest)))
                   (match n
                     ((None) (Ok (None)))
                     ((Some cs) (Ok (Some (append-env bs cs))))))))))))))
@@ -324,7 +324,7 @@ which otherwise divide as Inox's do.
 
 ```inox-sem
 (case eval (JVMDivision lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (if (zero-divisor b)
       (Stuck)
       (match a
@@ -335,7 +335,7 @@ which otherwise divide as Inox's do.
         (_ (arith-div a b))))))
 
 (case eval (JVMRemainder lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (if (zero-divisor b)
       (Stuck)
       (match a
@@ -368,15 +368,15 @@ agree on amounts from `0` to the width.
     (_ (Stuck))))
 
 (case eval (JVMShiftLeft lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (jvm-shift (ShiftLeftOp) a b)))
 
 (case eval (JVMAShiftRight lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (jvm-shift (AShiftRightOp) a b)))
 
 (case eval (JVMLShiftRight lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (jvm-shift (LShiftRightOp) a b)))
 ```
 
@@ -391,39 +391,39 @@ array of fewer than `2^31` values of `base`.
 
 ```inox-sem
 (case eval (FiniteArray elems)
-  (let! ((vs (eval-list P fuel env elems)))
+  (let! ((vs (eval-list P guarded fuel env elems)))
     (Ok (ArrayV vs))))
 
 (case eval (LargeArray elems default size)
-  (let! ((es (eval-entries P fuel env elems))
-         (d (eval P fuel env default))
-         (n (eval-index P fuel env size)))
+  (let! ((es (eval-entries P guarded fuel env elems))
+         (d (eval P guarded fuel env default))
+         (n (eval-index P guarded fuel env size)))
     (if (< n 0) (Stuck) (Ok (ArrayV (array-fill 0 n d es))))))
 
 (case eval (ArraySelect array index)
-  (let! ((vs (eval-array P fuel env array))
-         (i (eval-index P fuel env index)))
+  (let! ((vs (eval-array P guarded fuel env array))
+         (i (eval-index P guarded fuel env index)))
     (array-get vs i)))
 
 (case eval (ArrayUpdated array index value)
-  (let! ((vs (eval-array P fuel env array))
-         (i (eval-index P fuel env index))
-         (v (eval P fuel env value))
+  (let! ((vs (eval-array P guarded fuel env array))
+         (i (eval-index P guarded fuel env index))
+         (v (eval P guarded fuel env value))
          (ws (array-set vs i v)))
     (Ok (ArrayV ws))))
 
 (case eval (ArrayLength array)
-  (let! ((vs (eval-array P fuel env array)))
+  (let! ((vs (eval-array P guarded fuel env array)))
     (Ok (bv true 32 (values-length vs)))))
 
-(define (eval-array (P Program) (fuel Int) (env Env) (e Expr)) (Result (List Value))
-  (let! ((a (eval P fuel env e)))
+(define (eval-array (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result (List Value))
+  (let! ((a (eval P guarded fuel env e)))
     (match a
       ((ArrayV vs) (Ok vs))
       (_ (Stuck)))))
 
-(define (eval-index (P Program) (fuel Int) (env Env) (e Expr)) (Result Int)
-  (let! ((a (eval P fuel env e)))
+(define (eval-index (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Int)
+  (let! ((a (eval P guarded fuel env e)))
     (match a
       ((BVV s w x) (Ok (bv-int s w x)))
       (_ (Stuck)))))
@@ -431,12 +431,12 @@ array of fewer than `2^31` values of `base`.
 (datatype ArrayEntryValue
   (ArrayEntryValue (index Int) (value Value)))
 
-(define (eval-entries (P Program) (fuel Int) (env Env) (es (List ArrayEntry))) (Result (List ArrayEntryValue))
+(define (eval-entries (P Program) (guarded Bool) (fuel Int) (env Env) (es (List ArrayEntry))) (Result (List ArrayEntryValue))
   (match es
     ((Nil) (Ok (Nil)))
     ((Cons (ArrayEntry i e) rest)
-      (let! ((v (eval P fuel env e))
-             (vs (eval-entries P fuel env rest)))
+      (let! ((v (eval P guarded fuel env e))
+             (vs (eval-entries P guarded fuel env rest)))
         (Ok (Cons (ArrayEntryValue i v) vs))))))
 
 (define (entry-at (es (List ArrayEntryValue)) (i Int) (d Value)) Value
@@ -485,6 +485,10 @@ array of fewer than `2^31` values of `base`.
 
 (case erase (ArrayType base) (ArrayType (erase base)))
 (case resolve (ArrayType base) (ArrayType (resolve tenv base)))
+(case subst-type (ArrayType base) (ArrayType (subst-type s base)))
+
+;; arrays carry no type of their elements: closures that capture them don't type check
+(case value-type (ArrayV _) (None))
 ```
 
 ## Other expressions
@@ -494,7 +498,7 @@ applied to its arguments, as `ADT`, after evaluating its size.
 
 ```inox-sem
 (case eval (Max exprs)
-  (let! ((vs (eval-list P fuel env exprs)))
+  (let! ((vs (eval-list P guarded fuel env exprs)))
     (int-max vs)))
 
 (define (int-max (vs (List Value))) (Result Value)
@@ -508,9 +512,148 @@ applied to its arguments, as `ADT`, after evaluating its size.
     (_ (Stuck))))
 
 (case eval (SizedADT c tps args size)
-  (let! ((vs (eval-list P fuel env args))
-         (n (eval P fuel env size)))
-    (construct P fuel env c tps vs)))
+  (let! ((vs (eval-list P guarded fuel env args))
+         (n (eval P guarded fuel env size)))
+    (construct P guarded fuel env c tps vs)))
+```
+
+## Free variables
+
+A variable occurs free in a Stainless expression as in Inox's (see "Captured
+environments" in Inox's semantics): outside its binders. The `res` of a
+`choose` and of an `Ensuring` is bound in its predicate. The binders of a
+pattern are bound in the guard and the right-hand side of its case, and the
+parameter of a refinement pattern in its predicate only; the expressions and
+types that a pattern holds are evaluated outside its binders.
+
+```inox-sem
+(case occurs-free (NoTree) false)
+
+(case occurs-free (Choose res1 tps1 args1 tpe1 pred1)
+  (or (occurs-free-types x tps1)
+    (or (occurs-free-exprs x args1)
+      (or (occurs-free-type x tpe1) (and (not (= x res1)) (occurs-free x pred1))))))
+
+(case occurs-free (Require pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (Annotated body1)
+  (occurs-free x body1))
+
+(case occurs-free (Ensuring body1 res1 post1)
+  (or (occurs-free x body1) (and (not (= x res1)) (occurs-free x post1))))
+
+(case occurs-free (Assert pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (MatchExpr scrutinee1 cases1)
+  (or (occurs-free x scrutinee1) (occurs-free-cases x cases1)))
+
+(case occurs-free (Passes in1 out1 cases1)
+  (or (occurs-free x in1) (or (occurs-free x out1) (occurs-free-cases x cases1))))
+
+(case occurs-free (JVMDivision lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMRemainder lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMShiftLeft lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMAShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (JVMLShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteArray elems1)
+  (occurs-free-exprs x elems1))
+
+(case occurs-free (LargeArray elems1 default1 size1)
+  (or (occurs-free-array-entries x elems1) (or (occurs-free x default1) (occurs-free x size1))))
+
+(case occurs-free (ArraySelect array1 index1)
+  (or (occurs-free x array1) (occurs-free x index1)))
+
+(case occurs-free (ArrayUpdated array1 index1 value1)
+  (or (occurs-free x array1) (or (occurs-free x index1) (occurs-free x value1))))
+
+(case occurs-free (ArrayLength array1)
+  (occurs-free x array1))
+
+(case occurs-free (Decreases body1)
+  (occurs-free x body1))
+
+(case occurs-free (Max exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (SizedADT id1 tps1 args1 size1)
+  (or (occurs-free-types x tps1) (or (occurs-free-exprs x args1) (occurs-free x size1))))
+
+(case occurs-free-type (ArrayType base1)
+  (occurs-free-type x base1))
+
+(define (occurs-free-array-entries (x Id) (es (List ArrayEntry))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons (ArrayEntry _ v) rest) (or (occurs-free x v) (occurs-free-array-entries x rest)))))
+
+(define (occurs-free-cases (x Id) (cs (List MatchCase))) Bool
+  (match cs
+    ((Nil) false)
+    ((Cons (MatchCase p g r) rest)
+      (or (occurs-free-pattern x p)
+        (or (and (not (mem-id x (pattern-ids p (Nil))))
+              (or (occurs-free-guard x g) (occurs-free x r)))
+          (occurs-free-cases x rest))))))
+
+(define (occurs-free-guard (x Id) (g (Option Expr))) Bool
+  (match g
+    ((None) false)
+    ((Some e) (occurs-free x e))))
+
+;; the variables that matching a pattern binds, added to `acc`
+(define (pattern-ids (p Pattern) (acc (List Id))) (List Id)
+  (match p
+    ((WildcardPattern b) (binder-ids b acc))
+    ((ADTPattern b _ subs) (binder-ids b (patterns-ids subs acc)))
+    ((TuplePattern b subs) (binder-ids b (patterns-ids subs acc)))
+    ((LiteralPattern b _) (binder-ids b acc))
+    ((AlternativePattern b _) (binder-ids b acc))
+    ((RefinementPattern under _ _) (pattern-ids under acc))
+    ((UnapplyPattern b _ _ _ _ _ _ _ subs) (binder-ids b (patterns-ids subs acc)))))
+
+(define (patterns-ids (ps (List Pattern)) (acc (List Id))) (List Id)
+  (match ps
+    ((Nil) acc)
+    ((Cons p rest) (pattern-ids p (patterns-ids rest acc)))))
+
+(define (binder-ids (b (Option Id)) (acc (List Id))) (List Id)
+  (match b
+    ((None) acc)
+    ((Some y) (Cons y acc))))
+
+;; whether `x` occurs free in the expressions and types that a pattern holds
+(define (occurs-free-pattern (x Id) (p Pattern)) Bool
+  (match p
+    ((WildcardPattern _) false)
+    ((ADTPattern _ _ subs) (occurs-free-patterns x subs))
+    ((TuplePattern _ subs) (occurs-free-patterns x subs))
+    ((LiteralPattern _ lit) (occurs-free x lit))
+    ((AlternativePattern _ subs) (occurs-free-patterns x subs))
+    ((RefinementPattern under y pred)
+      (or (occurs-free-pattern x under) (and (not (= x y)) (occurs-free x pred))))
+    ((UnapplyPattern _ recs _ tps _ is-empty-tps _ get-tps subs)
+      (or (occurs-free-exprs x recs)
+        (or (occurs-free-types x tps)
+          (or (occurs-free-types x is-empty-tps)
+            (or (occurs-free-types x get-tps) (occurs-free-patterns x subs))))))))
+
+(define (occurs-free-patterns (x Id) (ps (List Pattern))) Bool
+  (match ps
+    ((Nil) false)
+    ((Cons p rest) (or (occurs-free-pattern x p) (occurs-free-patterns x rest)))))
 ```
 
 ## Equivalent values
@@ -541,79 +684,79 @@ Two arrays are equivalent when their elements are.
 (case pair-expr (Choose res1 tps1 args1 tpe1 pred1)
   (match f
     ((Choose res2 tps2 args2 tpe2 pred2)
-      (join-pairs (pairs-if (and (= res1 res2) (= tps1 tps2)))
-        (join-pairs (pair-types rho tps1 tps2)
-          (join-pairs (pair-exprs rho args1 args2)
-            (join-pairs (pair-type rho tpe1 tpe2) (pair-expr (Cons (IdPair res1 res2) rho) pred1 pred2))))))
+      (join-pairs (pairs-if (= res1 res2))
+        (join-pairs (pair-types tys1 tys2 rho tps1 tps2)
+          (join-pairs (pair-exprs tys1 tys2 rho args1 args2)
+            (join-pairs (pair-type tys1 tys2 rho tpe1 tpe2) (pair-expr tys1 tys2 (Cons (IdPair res1 res2) rho) pred1 pred2))))))
     (_ (None))))
 
 (case pair-expr (Require pred1 body1)
-  (match f ((Require pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+  (match f ((Require pred2 body2) (join-pairs (pair-expr tys1 tys2 rho pred1 pred2) (pair-expr tys1 tys2 rho body1 body2))) (_ (None))))
 
 (case pair-expr (Annotated body1)
-  (match f ((Annotated body2) (pair-expr rho body1 body2)) (_ (None))))
+  (match f ((Annotated body2) (pair-expr tys1 tys2 rho body1 body2)) (_ (None))))
 
 (case pair-expr (Ensuring body1 res1 post1)
-  (match f ((Ensuring body2 res2 post2) (join-pairs (pair-expr rho body1 body2) (pair-expr (Cons (IdPair res1 res2) rho) post1 post2))) (_ (None))))
+  (match f ((Ensuring body2 res2 post2) (join-pairs (pair-expr tys1 tys2 rho body1 body2) (pair-expr tys1 tys2 (Cons (IdPair res1 res2) rho) post1 post2))) (_ (None))))
 
 (case pair-expr (Assert pred1 body1)
-  (match f ((Assert pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+  (match f ((Assert pred2 body2) (join-pairs (pair-expr tys1 tys2 rho pred1 pred2) (pair-expr tys1 tys2 rho body1 body2))) (_ (None))))
 
 (case pair-expr (MatchExpr scrutinee1 cases1)
-  (match f ((MatchExpr scrutinee2 cases2) (join-pairs (pair-expr rho scrutinee1 scrutinee2) (pair-cases rho cases1 cases2))) (_ (None))))
+  (match f ((MatchExpr scrutinee2 cases2) (join-pairs (pair-expr tys1 tys2 rho scrutinee1 scrutinee2) (pair-cases tys1 tys2 rho cases1 cases2))) (_ (None))))
 
 (case pair-expr (Passes in1 out1 cases1)
-  (match f ((Passes in2 out2 cases2) (join-pairs (pair-expr rho in1 in2) (join-pairs (pair-expr rho out1 out2) (pair-cases rho cases1 cases2)))) (_ (None))))
+  (match f ((Passes in2 out2 cases2) (join-pairs (pair-expr tys1 tys2 rho in1 in2) (join-pairs (pair-expr tys1 tys2 rho out1 out2) (pair-cases tys1 tys2 rho cases1 cases2)))) (_ (None))))
 
 (case pair-expr (JVMDivision lhs1 rhs1)
-  (match f ((JVMDivision lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((JVMDivision lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (JVMRemainder lhs1 rhs1)
-  (match f ((JVMRemainder lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((JVMRemainder lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (JVMShiftLeft lhs1 rhs1)
-  (match f ((JVMShiftLeft lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((JVMShiftLeft lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (JVMAShiftRight lhs1 rhs1)
-  (match f ((JVMAShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((JVMAShiftRight lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (JVMLShiftRight lhs1 rhs1)
-  (match f ((JVMLShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((JVMLShiftRight lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FiniteArray elems1)
-  (match f ((FiniteArray elems2) (pair-exprs rho elems1 elems2)) (_ (None))))
+  (match f ((FiniteArray elems2) (pair-exprs tys1 tys2 rho elems1 elems2)) (_ (None))))
 
 (case pair-expr (LargeArray elems1 default1 size1)
-  (match f ((LargeArray elems2 default2 size2) (join-pairs (pair-array-entries rho elems1 elems2) (join-pairs (pair-expr rho default1 default2) (pair-expr rho size1 size2)))) (_ (None))))
+  (match f ((LargeArray elems2 default2 size2) (join-pairs (pair-array-entries tys1 tys2 rho elems1 elems2) (join-pairs (pair-expr tys1 tys2 rho default1 default2) (pair-expr tys1 tys2 rho size1 size2)))) (_ (None))))
 
 (case pair-expr (ArraySelect array1 index1)
-  (match f ((ArraySelect array2 index2) (join-pairs (pair-expr rho array1 array2) (pair-expr rho index1 index2))) (_ (None))))
+  (match f ((ArraySelect array2 index2) (join-pairs (pair-expr tys1 tys2 rho array1 array2) (pair-expr tys1 tys2 rho index1 index2))) (_ (None))))
 
 (case pair-expr (ArrayUpdated array1 index1 value1)
-  (match f ((ArrayUpdated array2 index2 value2) (join-pairs (pair-expr rho array1 array2) (join-pairs (pair-expr rho index1 index2) (pair-expr rho value1 value2)))) (_ (None))))
+  (match f ((ArrayUpdated array2 index2 value2) (join-pairs (pair-expr tys1 tys2 rho array1 array2) (join-pairs (pair-expr tys1 tys2 rho index1 index2) (pair-expr tys1 tys2 rho value1 value2)))) (_ (None))))
 
 (case pair-expr (ArrayLength array1)
-  (match f ((ArrayLength array2) (pair-expr rho array1 array2)) (_ (None))))
+  (match f ((ArrayLength array2) (pair-expr tys1 tys2 rho array1 array2)) (_ (None))))
 
 (case pair-expr (Decreases body1)
-  (match f ((Decreases body2) (pair-expr rho body1 body2)) (_ (None))))
+  (match f ((Decreases body2) (pair-expr tys1 tys2 rho body1 body2)) (_ (None))))
 
 (case pair-expr (Max exprs1)
-  (match f ((Max exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((Max exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (SizedADT id1 tps1 args1 size1)
-  (match f ((SizedADT id2 tps2 args2 size2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (join-pairs (pair-exprs rho args1 args2) (pair-expr rho size1 size2))))) (_ (None))))
+  (match f ((SizedADT id2 tps2 args2 size2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types tys1 tys2 rho tps1 tps2) (join-pairs (pair-exprs tys1 tys2 rho args1 args2) (pair-expr tys1 tys2 rho size1 size2))))) (_ (None))))
 
-(case pair-type (ArrayType base1)
-  (match u ((ArrayType base2) (pair-type rho base1 base2)) (_ (None))))
+(case pair-shape (ArrayType base1)
+  (match u ((ArrayType base2) (pair-type tys1 tys2 rho base1 base2)) (_ (None))))
 
-(define (pair-array-entries (rho (List IdPair)) (es (List ArrayEntry)) (fs (List ArrayEntry))) (Option (List IdPair))
+(define (pair-array-entries (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (es (List ArrayEntry)) (fs (List ArrayEntry))) (Option (List IdPair))
   (match es
     ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
     ((Cons (ArrayEntry i e) es2)
       (match fs
         ((Cons (ArrayEntry j g) fs2)
-          (join-pairs (pairs-if (= i j)) (join-pairs (pair-expr rho e g) (pair-array-entries rho es2 fs2))))
+          (join-pairs (pairs-if (= i j)) (join-pairs (pair-expr tys1 tys2 rho e g) (pair-array-entries tys1 tys2 rho es2 fs2))))
         (_ (None))))))
 
 (define (pair-binder (b (Option Id)) (c (Option Id)) (rho (List IdPair))) (List IdPair)
@@ -649,63 +792,65 @@ Two arrays are equivalent when their elements are.
     ((Some _) (match c ((Some _) true) (_ false)))))
 
 ;; the pairs of the free variables of the expressions in two patterns
-(define (pair-pattern (rho (List IdPair)) (p Pattern) (q Pattern)) (Option (List IdPair))
+(define (pair-pattern (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (p Pattern) (q Pattern)) (Option (List IdPair))
   (match p
     ((WildcardPattern b) (match q ((WildcardPattern c) (pairs-if (same-binder b c))) (_ (None))))
     ((ADTPattern b id1 subs1)
       (match q
         ((ADTPattern c id2 subs2)
-          (join-pairs (pairs-if (and (same-binder b c) (= id1 id2))) (pair-patterns rho subs1 subs2)))
+          (join-pairs (pairs-if (and (same-binder b c) (= id1 id2))) (pair-patterns tys1 tys2 rho subs1 subs2)))
         (_ (None))))
     ((TuplePattern b subs1)
       (match q
-        ((TuplePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns rho subs1 subs2)))
+        ((TuplePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns tys1 tys2 rho subs1 subs2)))
         (_ (None))))
     ((LiteralPattern b lit1)
       (match q
-        ((LiteralPattern c lit2) (join-pairs (pairs-if (same-binder b c)) (pair-expr rho lit1 lit2)))
+        ((LiteralPattern c lit2) (join-pairs (pairs-if (same-binder b c)) (pair-expr tys1 tys2 rho lit1 lit2)))
         (_ (None))))
     ((AlternativePattern b subs1)
       (match q
-        ((AlternativePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns rho subs1 subs2)))
+        ((AlternativePattern c subs2) (join-pairs (pairs-if (same-binder b c)) (pair-patterns tys1 tys2 rho subs1 subs2)))
         (_ (None))))
     ((RefinementPattern under1 x1 pred1)
       (match q
         ((RefinementPattern under2 x2 pred2)
-          (join-pairs (pair-pattern rho under1 under2) (pair-expr (Cons (IdPair x1 x2) rho) pred1 pred2)))
+          (join-pairs (pair-pattern tys1 tys2 rho under1 under2) (pair-expr tys1 tys2 (Cons (IdPair x1 x2) rho) pred1 pred2)))
         (_ (None))))
     ((UnapplyPattern b recs1 id1 tps1 ie1 iet1 get1 gett1 subs1)
       (match q
         ((UnapplyPattern c recs2 id2 tps2 ie2 iet2 get2 gett2 subs2)
           (join-pairs
-            (pairs-if (and (same-binder b c) (and (= id1 id2) (and (= tps1 tps2) (and (= ie1 ie2)
-              (and (= iet1 iet2) (and (= get1 get2) (= gett1 gett2))))))))
-            (join-pairs (pair-exprs rho recs1 recs2) (pair-patterns rho subs1 subs2))))
+            (pairs-if (and (same-binder b c) (and (= id1 id2) (and (= ie1 ie2) (= get1 get2)))))
+            (join-pairs (pair-types tys1 tys2 rho tps1 tps2)
+              (join-pairs (pair-types tys1 tys2 rho iet1 iet2)
+                (join-pairs (pair-types tys1 tys2 rho gett1 gett2)
+                  (join-pairs (pair-exprs tys1 tys2 rho recs1 recs2) (pair-patterns tys1 tys2 rho subs1 subs2)))))))
         (_ (None))))))
 
-(define (pair-patterns (rho (List IdPair)) (ps (List Pattern)) (qs (List Pattern))) (Option (List IdPair))
+(define (pair-patterns (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (ps (List Pattern)) (qs (List Pattern))) (Option (List IdPair))
   (match ps
     ((Nil) (match qs ((Nil) (Some (Nil))) (_ (None))))
     ((Cons p ps2)
       (match qs
-        ((Cons q qs2) (join-pairs (pair-pattern rho p q) (pair-patterns rho ps2 qs2)))
+        ((Cons q qs2) (join-pairs (pair-pattern tys1 tys2 rho p q) (pair-patterns tys1 tys2 rho ps2 qs2)))
         (_ (None))))))
 
-(define (pair-guard (rho (List IdPair)) (g (Option Expr)) (h (Option Expr))) (Option (List IdPair))
+(define (pair-guard (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (g (Option Expr)) (h (Option Expr))) (Option (List IdPair))
   (match g
     ((None) (match h ((None) (Some (Nil))) (_ (None))))
-    ((Some e) (match h ((Some f) (pair-expr rho e f)) (_ (None))))))
+    ((Some e) (match h ((Some f) (pair-expr tys1 tys2 rho e f)) (_ (None))))))
 
-(define (pair-cases (rho (List IdPair)) (cs (List MatchCase)) (ds (List MatchCase))) (Option (List IdPair))
+(define (pair-cases (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (cs (List MatchCase)) (ds (List MatchCase))) (Option (List IdPair))
   (match cs
     ((Nil) (match ds ((Nil) (Some (Nil))) (_ (None))))
     ((Cons (MatchCase p g r) cs2)
       (match ds
         ((Cons (MatchCase q h s) ds2)
           (let ((inner (binder-pairs p q rho)))
-            (join-pairs (pair-pattern rho p q)
-              (join-pairs (pair-guard inner g h)
-                (join-pairs (pair-expr inner r s) (pair-cases rho cs2 ds2))))))
+            (join-pairs (pair-pattern tys1 tys2 rho p q)
+              (join-pairs (pair-guard tys1 tys2 inner g h)
+                (join-pairs (pair-expr tys1 tys2 inner r s) (pair-cases tys1 tys2 rho cs2 ds2))))))
         (_ (None))))))
 
 (define (respects-has-type (P Program) (env Env) (x Id) (v Value) (tpe Type)

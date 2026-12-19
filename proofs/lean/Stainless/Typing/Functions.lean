@@ -23,12 +23,12 @@ open Stainless.Semantics
 /-- The program defines `f` with these type parameters, parameters and body. -/
 def Defines (P : Program) (f : Id) (tparams params : List Id) (body : Expr) : Prop :=
   match P with
-  | .Program fs _ _ _ _ _ => ∃ g, lookup_fun fs f = .Ok (.FunDef g tparams params body)
+  | .Program fs _ _ _ _ _ => ∃ g ptys res, lookup_fun fs f = .Ok (.FunDef g tparams params ptys res body)
 
 /-- The call of `f` returns a value of type `T`, in the environment of the body. -/
 def CallReduces (O : Oracle) (P : Program) (f : Id) (tparams params : List Id) (T : Ty)
     (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Prop :=
-  ∃ bs r, bind_all params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+  ∃ bs r, bind_all params vs = .Ok bs ∧ (∃ fuel, call O.lowA P true fuel f tps tenv vs = .Ok r) ∧
     HasType O P (.Env (bind_types tparams tps tenv) bs) r T
 
 section
@@ -39,11 +39,11 @@ theorem call_of_body (hO : O.Sound) {f : Id} {tparams params : List Id} {body : 
     (hdef : Defines P f tparams params body) {tps : List Ty} {tenv : List TypeBinding}
     {vs : List Value} {bs : List Binding} {r : Value} (hbs : bind_all params vs = .Ok bs)
     (h : Evals O P (.Env (bind_types tparams tps tenv) bs) body r) :
-    ∃ fuel, call O P fuel f tps tenv vs = .Ok r := by
+    ∃ fuel, call O.lowA P true fuel f tps tenv vs = .Ok r := by
   obtain ⟨n, hn⟩ := h
   refine ⟨max n 0 + 1, ?_⟩
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
-  obtain ⟨g, hg⟩ := hdef
+  obtain ⟨g, ptys, res, hg⟩ := hdef
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hg, hbs]
   simpa using eval_mono hO (by omega) hn
@@ -90,7 +90,7 @@ theorem reduces_call (hO : O.Sound) {env : Env} {f : Id} {tparams params : List 
   obtain ⟨n, hn⟩ := hargs
   refine ⟨bs, r, hbs, ⟨max n k, ?_⟩, ht⟩
   rw [eval, eval_list_mono hO (by omega) hn]
-  exact (call_mono_all hO (by omega) f tps (env_types env) vs).ok hk
+  exact (call_mono_all hO.lowA (by omega) f tps (env_types env) vs).ok hk
 
 end
 

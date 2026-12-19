@@ -57,9 +57,10 @@ def polF : Question → Bool
   | .ext_equal .. => false
   | _ => true
 
-theorem ge_of_prop {t u : Expr} {vars vars2 : List Binding} {pairs : List IdPair}
-    (h : pair_expr [] t u = some pairs) (hc : equiv_captures pairs vars vars2 = true) :
-    GE vars vars2 t u := ⟨[], pairs, h, Rel.of_captures hc⟩
+theorem ge_of_prop {t u : Expr} {ta tb : List TypeBinding} {vars vars2 : List Binding}
+    {pairs : List IdPair} (h : pair_expr ta tb [] t u = some pairs)
+    (hc : equiv_captures pairs vars vars2 = true) :
+    GE ta tb vars vars2 t u := ⟨[], pairs, h, Rel.of_captures hc⟩
 
 theorem vhw_imp {P : Program} (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
     (hpol : ∀ P env t, pol (.prop_holds P env t) = true) {v w : Value} (h : EV v w) :
@@ -69,9 +70,9 @@ theorem vhw_imp {P : Program} (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r)
     intro v hs
     cases v <;> simp [scalar] at hs <;> simp only [value_holds_with] <;> exact Imp.refl _ _
   case prop =>
-    intro t tys vars u vars2 pairs hp hc
+    intro t ta vars u tb vars2 pairs hp hc
     simp only [value_holds_with]
-    exact Hp H (hpol _ _ _) ⟨rfl, rfl, ge_of_prop hp hc⟩
+    exact Hp H (hpol _ _ _) ⟨rfl, ge_of_prop hp hc⟩
   all_goals intros; simp only [value_holds_with]; exact Imp.refl _ _
 
 theorem vfw_imp {P : Program} (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r) (qa' r'))
@@ -82,9 +83,9 @@ theorem vfw_imp {P : Program} (H : ∀ r r', QE r r' → Imp (d == pol r) (qa r)
     intro v hs
     cases v <;> simp [scalar] at hs <;> simp only [value_fails_with] <;> exact Imp.refl _ _
   case prop =>
-    intro t tys vars u vars2 pairs hp hc
+    intro t ta vars u tb vars2 pairs hp hc
     simp only [value_fails_with]
-    exact Hp H (hpol _ _ _) ⟨rfl, rfl, ge_of_prop hp hc⟩
+    exact Hp H (hpol _ _ _) ⟨rfl, ge_of_prop hp hc⟩
   all_goals intros; simp only [value_fails_with]; exact Imp.refl _ _
 
 theorem sim_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {q' : Question}
@@ -93,17 +94,17 @@ theorem sim_holds (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, rho, hg⟩ := h
-  intro d qa qa' H
+  obtain ⟨rfl, rho, hg⟩ := h
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, v, hh⟩
     obtain ⟨hv, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := (eval_rr hV fuel tys hg).ok hv
+    obtain ⟨w, hw, hvw⟩ := eval_fw hV HG.fw fuel tys tys' hg hv
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨v, hv, hvw⟩ := (eval_rr hV fuel tys hg).ok' hw
+    obtain ⟨v, hv, hvw⟩ := eval_bw hV HG.bw fuel tys tys' hg hw
     exact ⟨fuel, v, band_dec.mpr ⟨hv, (vhw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 theorem sim_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {q' : Question}
@@ -112,17 +113,17 @@ theorem sim_fails (hV : RespectsValues O) {P : Program} {env : Env} {e : Expr} {
   cases q' <;> try exact h.elim
   rename_i P' env' f
   obtain ⟨tys', v2⟩ := env'
-  obtain ⟨rfl, rfl, rho, hg⟩ := h
-  intro d qa qa' H
+  obtain ⟨rfl, rho, hg⟩ := h
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, v, hh⟩
     obtain ⟨hv, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := (eval_rr hV fuel tys hg).ok hv
+    obtain ⟨w, hw, hvw⟩ := eval_fw hV HG.fw fuel tys tys' hg hv
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vfw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨v, hv, hvw⟩ := (eval_rr hV fuel tys hg).ok' hw
+    obtain ⟨v, hv, hvw⟩ := eval_bw hV HG.bw fuel tys tys' hg hw
     exact ⟨fuel, v, band_dec.mpr ⟨hv, (vfw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 theorem sim_invariant (hV : RespectsValues O) {P : Program} {f : Id} {args : List Ty}
@@ -130,19 +131,19 @@ theorem sim_invariant (hV : RespectsValues O) {P : Program} {f : Id} {args : Lis
     (h : QE (.invariant_holds P f args tenv v) q') :
     Sim O pos (.invariant_holds P f args tenv v) q' := by
   cases q' <;> try exact h.elim
-  obtain ⟨rfl, rfl, rfl, rfl, hv⟩ := h
-  intro d qa qa' H
+  obtain ⟨rfl, rfl, ⟨ps, hps⟩, hv⟩ := h
+  intro d qa qa' HG H
   simp only [Oracle.rhsWith]
   rename_i w0
   have hvs : EVs [v] [w0] := by simpa [EVs] using hv
   refine Imp.dec ?_ ?_
   · rintro rfl ⟨fuel, r, hh⟩
     obtain ⟨hr, hh⟩ := band_dec.mp hh
-    obtain ⟨w, hw, hvw⟩ := (call_rr' hV fuel f args tenv hvs).ok hr
+    obtain ⟨w, hw, hvw⟩ := call_fw hV HG.fw fuel f hps hvs hr
     exact ⟨fuel, w, band_dec.mpr ⟨hw, (vhw_imp H (fun _ _ _ => rfl) hvw).fw hh⟩⟩
   · rintro rfl ⟨fuel, w, hh⟩
     obtain ⟨hw, hh⟩ := band_dec.mp hh
-    obtain ⟨r, hr, hvw⟩ := (call_rr' hV fuel f args tenv hvs).ok' hw
+    obtain ⟨r, hr, hvw⟩ := call_bw hV HG.bw fuel f hps hvs hw
     exact ⟨fuel, r, band_dec.mpr ⟨hr, (vhw_imp H (fun _ _ _ => rfl) hvw).bw hh⟩⟩
 
 end

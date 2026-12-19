@@ -104,15 +104,21 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
       Typed O P S C Φ Γ (.TupleSelect e ((i : Int) + 1)) T
   | lam {Φ Γ x A B body} : Ground A → Erasable B → ShapeTyped O P A →
       TypedShape O P (erase B) → Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+      LamAdmissible O P [.Param x A] body (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | lamGen {Φ Γ x A B body} : NotFree x A →
       (∀ env, Sat O P Γ env → Φ env → ∀ v,
         ParamsMayHaveTypes O P env [v] [.Param x A] → HasType O P env v A) →
-      (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveTypes O P env [v] [erase A] →
-        Evals O P (env_bind env x v) body r → HasType O P env r (erase B)) →
-      (∀ env, Sat O P Γ env → Φ env → ∀ v r, MayHaveShapes O P env [v] [erase A] →
-        Evals O P (env_bind env x v) body r → HasShape O P env r (erase B)) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v r,
+        MayHaveTypes O P (.Env [] (env_vars env)) [v] [erase (O.resolve (env_types env) A)] →
+        EvalsH O P (env_bind env x v) body r →
+        HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) B))) →
+      (∀ env, Sat O P Γ env → Φ env → ∀ v r,
+        MayHaveShapes O P (.Env [] (env_vars env)) [v] [erase (O.resolve (env_types env) A)] →
+        EvalsH O P (env_bind env x v) body r →
+        HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) B))) →
       Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+      LamAdmissible O P [.Param x A] body (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | app {Φ Γ f a x A B} : NotFree x B → Typed O P S C Φ Γ f (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ a A → Typed O P S C Φ Γ (.Application f [a]) B
@@ -124,6 +130,7 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | lams {Φ Γ ps B body} : GroundParams ps → Erasable B →
       (∀ A ∈ param_types ps, ShapeTyped O P A) → TypedShape O P (erase B) →
       Typed O P S C (BindLams Φ ps) (paramsCtx ps ++ Γ) body B →
+      LamAdmissible O P ps body (.PiType ps B) →
       Typed O P S C Φ Γ (.Lambda ps body) (.PiType ps B)
   | apps {Φ Γ f args ps B} : GroundParams ps → (∀ x ∈ param_ids ps, NotFree x B) →
       Typed O P S C Φ Γ f (.PiType ps B) → args.length = ps.length →
@@ -258,7 +265,8 @@ theorem semTyped_var (hO : O.Sound) (hV : RespectsValues O) :
 /-- Soundness, relative to an invariant `I` of the environments under which the table's calls
 that `C` allows are sound: an expression that the judgment types evaluates, in every
 environment of the context of which `Φ` and `I` hold, to a value of the type. -/
-theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P) {S : Sig}
     {I : Env → Prop} {C : Env → Id → List Value → Prop} (hS : SigSoundIn O P S I C)
     (hI : Prepends I) {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : Typed O P S C Φ Γ e T) : SemTypedIn O P (fun env => Φ env ∧ I env) Γ e T := by
@@ -297,19 +305,18 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
     exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
   | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
-  | lam hA hB hsA hsB _ ih =>
-    exact semTyped_lam hO hV hA (notFree_erase _ _) (fun _ _ => hasType_erase hO hB) hsA hsB
-      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
-  | lamGen hxA hdec herased hshape _ ih =>
+  | lam hA hB hsA hsB _ hadm ih =>
+    exact semTyped_lam hO hV hAd hA hB hsA hsB
+      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
+  | lamGen hxA hdec herased hshape _ hadm ih =>
     exact semTyped_lamGen hO hV hxA (fun env hs h => hdec env hs h.1)
       (fun env hs h => herased env hs h.1) (fun env hs h => hshape env hs h.1)
-      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih
+      (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
-  | lams hg hB hsA hsB _ ih =>
-    exact semTyped_lams hO hV hg (fun x => notFree_erase x _) (fun _ _ => hasType_erase hO hB)
-      hsA hsB
-      (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih
+  | lams hg hB hsA hsB _ hadm ih =>
+    exact semTyped_lams (hAd := hAd) hO hV hg hB hsA hsB
+      (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih hadm
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
   | adt hc hs hl _ hf hinv ih =>
     exact semTyped_adt hO hc hs hl ih (fun env hs' h => hf env hs' h.1)
@@ -374,7 +381,7 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
     obtain ⟨a, r, -, hr, -, hB⟩ := reduces_second (ih env hs hφ)
     exact ⟨r, hr, hasType_of_bind hO hV hx hB⟩
   | erased hT' _ ih =>
-    exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_erase hO hT' h.2⟩
+    exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_ground hO hV hT' hAd h.2⟩
   | app hx _ _ ihf iha => exact semTyped_app hO hV hT hx ihf iha
   | call hf hl _ hA hB hP hc iha =>
     exact semTyped_call hO hS (fun _ h => h.2) hf hl iha (fun env hs h => hA env hs h.1)
@@ -389,54 +396,65 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S :
 
 /-- Soundness: an expression that the judgment types evaluates, in every environment of the
 context of which `Φ` holds, to a value of the type. -/
-theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+theorem Typed.sound (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P) {S : Sig}
     (hS : SigSound O P S) {C : Env → Id → List Value → Prop} {Φ : Env → Prop}
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : Typed O P S C Φ Γ e T) :
     SemTypedIn O P Φ Γ e T := fun env hs hφ =>
-  h.soundIn hO hV hT (I := fun _ => True) hS.in (fun _ _ _ _ => trivial) env hs ⟨hφ, trivial⟩
+  h.soundIn hO hV hT hAd (I := fun _ => True) hS.in (fun _ _ _ _ => trivial) env hs ⟨hφ, trivial⟩
 
 /-- Soundness in every environment of the context. -/
-theorem Typed.sound' (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {S : Sig}
+theorem Typed.sound' (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P) {S : Sig}
     (hS : SigSound O P S) {C : Env → Id → List Value → Prop} {Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (h : Typed O P S C (fun _ => True) Γ e T) : SemTyped O P Γ e T :=
-  fun env hs => h.sound hO hV hT hS env hs trivial
+  fun env hs => h.sound hO hV hT hAd hS env hs trivial
 
 /-- The identity on integers, applied to a literal, is typed. -/
-example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x : Id} {i : Int} :
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x : Id} {i : Int}
+    (hx : LamAdmissible O P [.Param x .IntegerType] (.Variable x)
+      (.PiType [.Param x .IntegerType] .IntegerType)) :
     Typed O P S C Φ [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
   .app ((Ground.prim .int).notFree x)
-    (.lam (.prim .int) (.same (Ground.prim .int).erase) Prim.int.shapeTyped Prim.int.typedShape
-      (.var .head)) .int
+    (.lam (.prim .int) (.same (.prim .int)) Prim.int.shapeTyped Prim.int.typedShape
+      (.var .head) hx) .int
 
 /-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`, where the
 values of the shape of the functions of integers are functions of integers. -/
 example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {f x : Id}
-    (hF : ShapeTyped O P (.FunctionType [.IntegerType] .IntegerType)) :
+    (hF : ShapeTyped O P (.FunctionType [.IntegerType] .IntegerType))
+    (hf : LamAdmissible O P [.Param f (.FunctionType [.IntegerType] .IntegerType)]
+      (.Application (.Variable f) [.IntegerLiteral 1])
+      (.PiType [.Param f (.FunctionType [.IntegerType] .IntegerType)] .IntegerType))
+    (hx : LamAdmissible O P [.Param x .IntegerType] (.Variable x)
+      (.PiType [.Param x .IntegerType] .IntegerType)) :
     Typed O P S C Φ [] (.Application
       (.Lambda [.Param f (.FunctionType [.IntegerType] .IntegerType)]
         (.Application (.Variable f) [.IntegerLiteral 1]))
       [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
   .app ((Ground.prim .int).notFree f)
-    (.lam (.fn (.prim .int) (.prim .int)) (.same (Ground.prim .int).erase) hF
-      Prim.int.typedShape (.appFn (.var .head) .int))
-    (.erased (.pi (.prim .int)) (.lam (.prim .int) (.same (Ground.prim .int).erase)
-      Prim.int.shapeTyped Prim.int.typedShape (.var .head)))
+    (.lam (.fn (.prim .int) (.prim .int)) (.same (.prim .int)) hF
+      Prim.int.typedShape (.appFn (.var .head) .int) hf)
+    (.erased (.pi (.prim .int) (.same (.prim .int))) (.lam (.prim .int) (.same (.prim .int))
+      Prim.int.shapeTyped Prim.int.typedShape (.var .head) hx))
 
 /-- A lambda of two parameters, applied: `(λ(x: Int, y: Boolean). y)(1, true)`. -/
-example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hyx : y ≠ x) :
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hyx : y ≠ x)
+    (hl : LamAdmissible O P [.Param x .IntegerType, .Param y .BooleanType] (.Variable y)
+      (.PiType [.Param x .IntegerType, .Param y .BooleanType] .BooleanType)) :
     Typed O P S C Φ [] (.Application
       (.Lambda [.Param x .IntegerType, .Param y .BooleanType] (.Variable y))
       [.IntegerLiteral 1, .BooleanLiteral true]) .BooleanType := by
   have hg : GroundParams [.Param x .IntegerType, .Param y .BooleanType] :=
     .cons (.prim .int) (.cons (.prim .bool) .nil)
   refine .apps hg (fun z _ => (Ground.prim .bool).notFree z)
-    (.lams hg (.same (Ground.prim .bool).erase)
+    (.lams hg (.same (.prim .bool))
       (by simp only [param_types, List.mem_cons, List.not_mem_nil, or_false]
           rintro _ (rfl | rfl)
           · exact Prim.int.shapeTyped
           · exact Prim.bool.shapeTyped) Prim.bool.typedShape
-      (.var (.tail hyx ((Ground.prim .bool).notFree x) .head))) rfl ?_
+      (.var (.tail hyx ((Ground.prim .bool).notFree x) .head)) hl) rfl ?_
   simp only [param_types, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
     List.not_mem_nil, or_false, Prod.mk.injEq]
   rintro _ _ (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
