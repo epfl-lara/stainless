@@ -4,11 +4,12 @@
    See proofs/genc/TAILREC.md. Tests/check.sh elaborates this file on every run,
    even if Lake reused the compiled proof. -/
 def reviewed : List (String × String × UInt64) := [
-  ("phases/TailRecElimPhase", include_str "../../../core/src/main/scala/stainless/genc/phases/TailRecElimPhase.scala", 7132128569006124984),
+  ("phases/TailRecElimPhase", include_str "../../../core/src/main/scala/stainless/genc/phases/TailRecElimPhase.scala", 9770045346609794565),
   ("ir/TailRecSimpTransformer", include_str "../../../core/src/main/scala/stainless/genc/ir/TailRecSimpTransformer.scala", 6327594607035319816),
-  ("ir/TailRecTransformer", include_str "../../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala", 17213447385124356855),
+  ("ir/TailRecTransformer", include_str "../../../core/src/main/scala/stainless/genc/ir/TailRecTransformer.scala", 9122835137541739032),
   ("ir/FreshNames", include_str "../../../core/src/main/scala/stainless/genc/ir/FreshNames.scala", 8345242684511502723),
   ("ir/Transformer", include_str "../../../core/src/main/scala/stainless/genc/ir/Transformer.scala", 11713112450034246390),
+  ("ir/IR", include_str "../../../core/src/main/scala/stainless/genc/ir/IR.scala", 3337707567670673775),
   ("ir/Visitor", include_str "../../../core/src/main/scala/stainless/genc/ir/Visitor.scala", 10685211636634653763),
   ]
 

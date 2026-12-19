@@ -244,6 +244,9 @@ def projectChanges (before after : String) : Except String (List Pair) := do
   unless a.stage == .structInlining && b.stage == .tailRecElim do throw "expected SIR then TIR"
   unless globals == globals' && classes == classes' do throw "globals or classes changed"
   let reserved := (collect false a.tree.depth a.tree).filterMap (fun x => x.atom? >>= XLang.metadata)
+  -- TailRecTransformer indexes definitions by name. Identical repeated
+  -- instantiations are coalesced. Conflicting definitions still fail.
+  let fs := fs.eraseDups
   let names := fs.filterMap fun f => f.items[1]? >>= SExpr.atom?
   unless distinct names && fs.length == gs.length do throw "ambiguous or changed function set"
   let mut out := []

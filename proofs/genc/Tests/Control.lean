@@ -64,3 +64,28 @@ def main : IO Unit := do
     | throw (IO.userError "missing simplified function")
   rejected (a.replace s!"({e})" "()") b
   rejected a (b.replace "Int32Lit 7" "Int32Lit 9")
+
+  -- Add a capture to the same pair. Replacing the identity capture by a
+  -- different variable must invalidate the restart even with equal types.
+  let int := "(PrimitiveType (Int32Type))"
+  let capture := s!"(ValDef \"captured\" {int} false)"
+  let signature := s!"(FunDef \"accumulate\" {int} ()"
+  let withCapture := s!"(FunDef \"accumulate\" {int} ({capture})"
+  let self := "(App (FunVal \"accumulate\") ()"
+  let selfWith := s!"(App (FunVal \"accumulate\") ((Binding {capture}))"
+  let withN := s!"(App (FunVal \"accumulate\") ((Binding (ValDef \"n\" {int} false)))"
+  let addCapture := fun (text : String) =>
+    ((text.replace signature withCapture).replace (self ++ " ((Binding") (withN ++ " ((Binding")).replace self selfWith
+  let sir := addCapture source
+  let tir := addCapture after
+  let [_] ← IO.ofExcept (checkChanges sir tir) | throw (IO.userError "capture rejected")
+  rejected (sir.replace selfWith withN) tir
+
+  -- Both slots have type Int. A type check alone cannot detect swapped
+  -- sources or copying into the working registers in the wrong order.
+  let write := fun (reg tmp : String) =>
+    s!"(Assign (Binding (ValDef \"{reg}\" {int} true)) (Binding (ValDef \"{tmp}\" {int} false)))"
+  let first := write "n_0" "n_0_0"
+  let second := write "acc_0" "acc_0_0"
+  rejected source (after.replace first (write "n_0" "acc_0_0"))
+  rejected source (after.replace (first ++ " " ++ second) (second ++ " " ++ first))

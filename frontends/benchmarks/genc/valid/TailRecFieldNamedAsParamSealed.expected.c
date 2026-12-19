@@ -116,10 +116,8 @@ static STAINLESS_FUNC_PURE Result seek(int32_t x, int32_t index, int32_t target)
     int32_t x_0 = x;
     int32_t index_0 = index;
     int32_t target_0 = target;
-    while (true) {
-        if (index_0 == target_0) {
-            return (Result) { .tag = tag_Found, .value = (union_Result) { .Found_v = (Found) { .index = index_0 } } };
-        } else if (x_0 >= 10 || index_0 >= 100) {
+    while (index_0 != target_0) {
+        if (x_0 >= 10 || index_0 >= 100) {
             return (Result) { .tag = tag_GaveUp, .value = (union_Result) { .GaveUp_v = (GaveUp) { .index = index_0, .x = x_0 } } };
         } else {
             int32_t x_0_0 = x_0 + 1;
@@ -128,7 +126,7 @@ static STAINLESS_FUNC_PURE Result seek(int32_t x, int32_t index, int32_t target)
             x_0 = x_0_0;
             index_0 = index_0_0;
             target_0 = target_0_0;
-            continue;
         }
     }
+    return (Result) { .tag = tag_Found, .value = (union_Result) { .Found_v = (Found) { .index = index_0 } } };
 }

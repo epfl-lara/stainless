@@ -35,6 +35,7 @@ def main (args : List String) : IO Unit := do
     | .ok (.bool b) => IO.println b
     | .ok .unit => IO.println "()"
     | .ok _ => throw (IO.userError "expected scalar result")
+  | "--check-tail-all" :: _ => throw (IO.userError "expected TIR snapshot")
   | "--check-tail" :: _ => throw (IO.userError "expected TIR snapshot and function name")
   | ["--run"] => throw (IO.userError "missing function name")
   | [out] => IO.FS.writeFile out (GenC.write p)
