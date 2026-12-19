@@ -4,6 +4,7 @@ import GenC
 open GenC GenC.TailRec
 
 #print axioms GenC.TailRec.checkSnapshots_sound
+#print axioms GenC.TailRec.Control.correct
 
 def before := include_str "StructInlining.genc"
 def after := include_str "TailRecElim.genc"
