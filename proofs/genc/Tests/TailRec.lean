@@ -7,7 +7,7 @@ open GenC GenC.TailRec
 #print axioms GenC.TailRec.Control.correct
 
 def before := include_str "StructInlining.genc"
-def after := include_str "TailRecElim.genc"
+def after := include_str "legacy/TailRecElim.genc"
 
 private def accepts (a b : String) :=
   (checkSnapshots "accumulate" a b).toOption.isSome

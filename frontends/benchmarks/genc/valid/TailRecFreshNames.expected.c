@@ -48,31 +48,23 @@ static STAINLESS_FUNC_PURE int32_t sumWithTemporary(int32_t j, int32_t acc);
 
 static STAINLESS_FUNC_PURE int32_t countWithFunction(int32_t m) {
     int32_t m_1 = m;
-    while (true) {
-        if (m_1 >= 10) {
-            return m_1;
-        } else {
-            int32_t m_1_0 = m_0(m_1);
-            m_1 = m_1_0;
-            continue;
-        }
+    while (m_1 < 10) {
+        int32_t m_1_0 = m_0(m_1);
+        m_1 = m_1_0;
     }
+    return m_1;
 }
 
 static STAINLESS_FUNC_PURE int32_t countWithParameter(int32_t k, int32_t k_0) {
     int32_t k_1 = k;
     int32_t k_0_0 = k_0;
-    while (true) {
-        if (k_1 >= 10) {
-            return k_0_0;
-        } else {
-            int32_t k_1_0 = k_1 + 1;
-            int32_t k_0_0_0 = k_0_0 + 2;
-            k_1 = k_1_0;
-            k_0_0 = k_0_0_0;
-            continue;
-        }
+    while (k_1 < 10) {
+        int32_t k_1_0 = k_1 + 1;
+        int32_t k_0_0_0 = k_0_0 + 2;
+        k_1 = k_1_0;
+        k_0_0 = k_0_0_0;
     }
+    return k_0_0;
 }
 
 static STAINLESS_FUNC_PURE int32_t m_0(int32_t v) {
@@ -115,33 +107,25 @@ static void println_1(void) {
 static STAINLESS_FUNC_PURE int32_t sumWithLocal(int32_t i, int32_t acc) {
     int32_t i_1 = i;
     int32_t acc_0 = acc;
-    while (true) {
-        if (i_1 >= 10) {
-            return acc_0;
-        } else {
-            int32_t i_0 = acc_0 + i_1;
-            int32_t i_1_0 = i_1 + 1;
-            int32_t acc_0_0 = i_0;
-            i_1 = i_1_0;
-            acc_0 = acc_0_0;
-            continue;
-        }
+    while (i_1 < 10) {
+        int32_t i_0 = acc_0 + i_1;
+        int32_t i_1_0 = i_1 + 1;
+        int32_t acc_0_0 = i_0;
+        i_1 = i_1_0;
+        acc_0 = acc_0_0;
     }
+    return acc_0;
 }
 
 static STAINLESS_FUNC_PURE int32_t sumWithTemporary(int32_t j, int32_t acc) {
     int32_t j_0 = j;
     int32_t acc_1 = acc;
-    while (true) {
-        if (j_0 >= 10) {
-            return acc_1;
-        } else {
-            int32_t j_0_0 = acc_1 + j_0;
-            int32_t j_0_1 = j_0 + 1;
-            int32_t acc_1_0 = j_0_0;
-            j_0 = j_0_1;
-            acc_1 = acc_1_0;
-            continue;
-        }
+    while (j_0 < 10) {
+        int32_t j_0_0 = acc_1 + j_0;
+        int32_t j_0_1 = j_0 + 1;
+        int32_t acc_1_0 = j_0_0;
+        j_0 = j_0_1;
+        acc_1 = acc_1_0;
     }
+    return acc_1;
 }

@@ -10,6 +10,16 @@ private def argument (s : String) : IO GenC.Value := do
 def main (args : List String) : IO Unit := do
   let path :: rest := args | throw (IO.userError "expected a GenC snapshot")
   let text ← IO.FS.readFile path
+  if let ["--check-tail-all", after] := rest then
+    let pairs ← IO.ofExcept (GenC.TailRec.Control.checkChanges text (← IO.FS.readFile after))
+    for p in pairs do
+      let shape := match p.target with
+        | .plain _ => "simplified"
+        | .forever none _ => "loop"
+        | .forever (some _) _ => "labelled"
+        | .guarded _ => "guarded"
+      IO.println s!"Checked {p.name} ({shape})"
+    return
   if let ["--check-tail", after, fn] := rest then
     IO.ofExcept (GenC.TailRec.checkSnapshots fn text (← IO.FS.readFile after))
     IO.println s!"Checked SIR → TIR tail recursion elimination for {fn}"
@@ -28,4 +38,4 @@ def main (args : List String) : IO Unit := do
   | "--check-tail" :: _ => throw (IO.userError "expected TIR snapshot and function name")
   | ["--run"] => throw (IO.userError "missing function name")
   | [out] => IO.FS.writeFile out (GenC.write p)
-  | _ => throw (IO.userError "usage: genc FILE [OUTPUT | --run FUNCTION ARGS... | --check-tail TIR FUNCTION]")
+  | _ => throw (IO.userError "usage: genc FILE [OUTPUT | --run FUNCTION ARGS... | --check-tail TIR FUNCTION | --check-tail-all TIR]")
