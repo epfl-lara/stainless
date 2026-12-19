@@ -115,3 +115,7 @@ jobs:
         Tests/check.sh
         cd agreement
         lake build
+    - name: Check GenC tree serialization and execution
+      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/genc/lean-toolchain') != '' }}
+      working-directory: proofs/genc
+      run: Tests/check.sh

@@ -2,7 +2,6 @@ import GenC.Syntax
 
 open GenC
 
-#check @read_write
 #print axioms GenC.read_write
 #print axioms GenC.write_injective
 
