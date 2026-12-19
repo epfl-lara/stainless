@@ -11,3 +11,10 @@ def lowered : Except String (Result Value) := do
 #guard lowered.toOption == some (.ok (.int 9))
 #print axioms XLang.Core.run_simplified
 #print axioms XLang.Core.Block.lower_correct
+#guard GenC.cStep .div (-7) 3 == some (-2)
+#guard GenC.cStep .rem (-7) 3 == some (-1)
+#guard GenC.cStep .mul 65536 65536 == none
+#guard GenC.cStep .rem (-2147483648) (-1) == none
+#guard GenC.cStep .div 4 0 == none
+#print axioms XLang.GenC.arithmetic_eq
+#print axioms XLang.Runtime.direct_call_eq
