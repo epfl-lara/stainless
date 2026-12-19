@@ -19,13 +19,19 @@ object Codegen {
 
   /** The measures of the functions that Stainless's semantics adds, with Inox's. Pattern matching
     * recurses on the cases and patterns of a `MatchExpr`, with the fuel of its `eval`. Filling an
-    * array counts up to its size. */
+    * array counts up to its size. Matching trees goes down them, as Inox's `pair-expr` does. */
   val measures: Map[String, String] = LeanBackend.measures ++ Seq(
     "eval-cases" -> ("sizeOf cases", 0), "match-pattern" -> ("sizeOf p", 0), "match-patterns" -> ("sizeOf ps", 0),
     "match-any" -> ("sizeOf ps", 0), "eval-entries" -> ("sizeOf es", 0),
     "eval-array" -> ("sizeOf e", 1), "eval-index" -> ("sizeOf e", 1)
   ).map { case (f, (size, rank)) => f -> s"termination_by (fuel.toNat, $size, $rank)" } ++ Map(
-    "array-fill" -> "termination_by (n - i).toNat\ndecreasing_by omega")
+    "array-fill" -> "termination_by (n - i).toNat\ndecreasing_by omega") ++ Seq(
+    // matching Stainless's trees, mutually with Inox's `pair-expr`
+    "pair-array-entries" -> "es", "pair-pattern" -> "p", "pair-patterns" -> "ps",
+    "pair-guard" -> "g", "pair-cases" -> "cs"
+  ).map { case (f, arg) =>
+    f -> s"termination_by (sizeOf tys1 + sizeOf tys2, sizeOf $arg, 4)\ndecreasing_by all_goals pair_decreasing"
+  }
 
   def scala: String = inox.semantics.Codegen.scala(Path.of(source), scalaPackage)
 

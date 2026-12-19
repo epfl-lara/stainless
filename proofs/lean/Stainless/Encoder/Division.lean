@@ -33,19 +33,19 @@ def encodeJVM (op : Expr → Expr → Expr) (lhs rhs : Expr) (a q : Id) : Expr :
     (Expr.Let q (op (Expr.IfExpr nonNegative (Expr.Variable a) (Expr.UMinus (Expr.Variable a))) rhs)
       (Expr.IfExpr nonNegative (Expr.Variable q) (Expr.UMinus (Expr.Variable q))))
 
-theorem division (O : Oracle) (P : Program) (fuel : Int) (env : Env) (lhs rhs : Expr) (a q : Id)
+theorem division (O : Oracle) (P : Program) (g : Bool) (fuel : Int) (env : Env) (lhs rhs : Expr) (a q : Id)
     (hq : q ≠ a)
-    (hlhs : ∀ v, eval O P fuel env lhs = .Ok v → ∃ x, v = .IntV x)
-    (hrhs : ∀ v, eval O P fuel (env_bind env a v) rhs = eval O P fuel env rhs) :
-    eval O P fuel env (encodeJVM .Division lhs rhs a q) = eval O P fuel env (.JVMDivision lhs rhs) := by
+    (hlhs : ∀ v, eval O P g fuel env lhs = .Ok v → ∃ x, v = .IntV x)
+    (hrhs : ∀ v, eval O P g fuel (env_bind env a v) rhs = eval O P g fuel env rhs) :
+    eval O P g fuel env (encodeJVM .Division lhs rhs a q) = eval O P g fuel env (.JVMDivision lhs rhs) := by
   obtain ⟨tys, vars⟩ := env
   unfold encodeJVM
   simp only [eval]
-  cases hl : eval O P fuel (Env.Env tys vars) lhs with
+  cases hl : eval O P g fuel (Env.Env tys vars) lhs with
   | Ok v =>
     obtain ⟨x, rfl⟩ := hlhs _ hl
     simp only [hrhs]
-    cases hr : eval O P fuel (Env.Env tys vars) rhs with
+    cases hr : eval O P g fuel (Env.Env tys vars) rhs with
     | Ok b =>
       cases b with
       | IntV y =>
@@ -69,19 +69,19 @@ theorem division (O : Oracle) (P : Program) (fuel : Int) (env : Env) (lhs rhs : 
         simp [eval_bool, eval, env_vars, env_bind, lookup_var, arith_le, arith_lt, arith_neg, hx]
   | _ => rfl
 
-theorem remainder (O : Oracle) (P : Program) (fuel : Int) (env : Env) (lhs rhs : Expr) (a q : Id)
+theorem remainder (O : Oracle) (P : Program) (g : Bool) (fuel : Int) (env : Env) (lhs rhs : Expr) (a q : Id)
     (hq : q ≠ a)
-    (hlhs : ∀ v, eval O P fuel env lhs = .Ok v → ∃ x, v = .IntV x)
-    (hrhs : ∀ v, eval O P fuel (env_bind env a v) rhs = eval O P fuel env rhs) :
-    eval O P fuel env (encodeJVM .Remainder lhs rhs a q) = eval O P fuel env (.JVMRemainder lhs rhs) := by
+    (hlhs : ∀ v, eval O P g fuel env lhs = .Ok v → ∃ x, v = .IntV x)
+    (hrhs : ∀ v, eval O P g fuel (env_bind env a v) rhs = eval O P g fuel env rhs) :
+    eval O P g fuel env (encodeJVM .Remainder lhs rhs a q) = eval O P g fuel env (.JVMRemainder lhs rhs) := by
   obtain ⟨tys, vars⟩ := env
   unfold encodeJVM
   simp only [eval]
-  cases hl : eval O P fuel (Env.Env tys vars) lhs with
+  cases hl : eval O P g fuel (Env.Env tys vars) lhs with
   | Ok v =>
     obtain ⟨x, rfl⟩ := hlhs _ hl
     simp only [hrhs]
-    cases hr : eval O P fuel (Env.Env tys vars) rhs with
+    cases hr : eval O P g fuel (Env.Env tys vars) rhs with
     | Ok b =>
       cases b with
       | IntV y =>

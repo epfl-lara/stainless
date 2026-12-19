@@ -23,7 +23,8 @@ namespace Stainless.Typing
 open Stainless.Semantics Stainless.Equivalent
 
 /-- The variable `x` is not free in the type `T`. -/
-def NotFree (x : Id) (T : Ty) : Prop := ∀ ps, pair_type [] T T = some ps → IdPair.IdPair x x ∉ ps
+def NotFree (x : Id) (T : Ty) : Prop :=
+  ∀ tys ps, pair_type tys tys [] T T = some ps → IdPair.IdPair x x ∉ ps
 
 section
 variable {O : Oracle} {P : Program}
@@ -32,12 +33,12 @@ variable {O : Oracle} {P : Program}
 values. -/
 theorem hasType_agree (hO : O.Sound) (hV : RespectsValues O) {tys : List TypeBinding}
     {vars vars2 : List Binding} {v : Value} {T : Ty}
-    (h : ∀ ps y, pair_type [] T T = some ps → IdPair.IdPair y y ∈ ps →
+    (h : ∀ ps y, pair_type tys tys [] T T = some ps → IdPair.IdPair y y ∈ ps →
       lookup_var vars y = lookup_var vars2 y)
     (ht : HasType O P (.Env tys vars) v T) : HasType O P (.Env tys vars2) v T := by
-  obtain ⟨ps, hps, dps⟩ := refl_type Diag.nil T
+  obtain ⟨ps, hps, dps⟩ := refl_type (TEq.self tys) Diag.nil T
   refine det_respects hO hV ht (q' := .has_type P (.Env tys vars2) v T)
-    ⟨rfl, rfl, eqv_refl v, [], ps, hps, Rel.of_captures ((captures_iff _ _ _).2 ?_)⟩
+    ⟨rfl, eqv_refl v, [], ps, hps, Rel.of_captures ((captures_iff _ _ _).2 ?_)⟩
   intro x y hm
   have hxy := dps x y hm
   subst hxy
@@ -59,7 +60,7 @@ theorem hasType_of_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : 
   | Env tys vars =>
     refine hasType_agree hO hV (fun ps y hps hm => lookup_cons_ne ?_) ht
     rintro rfl
-    exact hx ps hps hm
+    exact hx _ ps hps hm
 
 /-- A value keeps its type under the binding of a variable that isn't free in the type. -/
 theorem hasType_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id} {w v : Value} {T : Ty}
@@ -68,7 +69,7 @@ theorem hasType_bind (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id}
   | Env tys vars =>
     refine hasType_agree hO hV (fun ps y hps hm => (lookup_cons_ne ?_).symm) ht
     rintro rfl
-    exact hx ps hps hm
+    exact hx _ ps hps hm
 
 theorem bind_all_ids : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
     bind_all ids vs = .Ok bs → ∀ (vars : List Binding) (y : Id), y ∉ ids →
@@ -100,7 +101,7 @@ theorem hasType_of_append (hO : O.Sound) (hV : RespectsValues O) {env : Env} {id
   | Env tys vars =>
     refine hasType_agree hO hV (fun ps y hps hm => bind_all_ids hbs vars y ?_) ht
     intro hy
-    exact hx y hy ps hps hm
+    exact hx y hy _ ps hps hm
 
 /-- `let`, when the body's type doesn't refer to the variable: SystemFR's rule. -/
 theorem reduces_let_weak (hO : O.Sound) (hV : RespectsValues O) {env : Env} {x : Id}
@@ -134,9 +135,9 @@ argument that isn't a variable is bound by a `let` first. -/
 /-- A value of a type has the types that match it, in the environments that give equivalent
 values to the variables that the match pairs. -/
 theorem hasType_match (hO : O.Sound) (hV : RespectsValues O) {tys : List TypeBinding}
-    {vars vars2 : List Binding} {v : Value} {T U : Ty} (h : GT vars vars2 T U)
+    {vars vars2 : List Binding} {v : Value} {T U : Ty} (h : GT tys tys vars vars2 T U)
     (ht : HasType O P (.Env tys vars) v T) : HasType O P (.Env tys vars2) v U :=
-  det_respects hO hV ht (q' := .has_type P (.Env tys vars2) v U) ⟨rfl, rfl, eqv_refl v, h⟩
+  det_respects hO hV ht (q' := .has_type P (.Env tys vars2) v U) ⟨rfl, eqv_refl v, h⟩
 
 /-- Pi elimination, SystemFR's rule for dependent function types: the result has the type that
 matches the result type, with the parameters read as the arguments. -/
@@ -147,7 +148,7 @@ theorem reduces_app_match (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hpi : HasType O P (.Env tys vars) f (.PiType ps to))
     (hargs : EvalsList O P (.Env tys vars) args vs)
     (hvs : ParamsHaveTypes O P (.Env tys vars) vs ps)
-    (hto : ∀ bs, bind_all (param_ids ps) vs = .Ok bs → GT (append_env bs vars) vars to to') :
+    (hto : ∀ bs, bind_all (param_ids ps) vs = .Ok bs → GT tys tys (append_env bs vars) vars to to') :
     Reduces O P (.Env tys vars) (.Application callee args) to' := by
   obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
   exact ⟨r, hr, hasType_match hO hV (hto bs hbs) ht⟩

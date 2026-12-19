@@ -201,7 +201,7 @@ termination_by n xs => xs.length
 variable {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {Γ : List (Id × Ty)}
   {a b c : Expr}
 
-theorem Typed.lit {e : Expr} {v : Value} {T : Ty} (he : ∀ fuel env, eval O P fuel env e = .Ok v)
+theorem Typed.lit {e : Expr} {v : Value} {T : Ty} (he : ∀ fuel env, eval O.lowA P true fuel env e = .Ok v)
     (hv : ∀ env, HasType O P env v T) : Typed O P S C Φ Γ e T :=
   .op (args := []) (As := []) rfl (by simp) fun env _ _ _ _ _ => ⟨v, ⟨0, he 0 env⟩, hv env⟩
 
@@ -228,7 +228,7 @@ theorem Typed.fraction {n d : Int} (hd : d ≠ 0) :
 
 /-- The rounding modes. -/
 theorem Typed.roundingMode {e : Expr} {m : RoundingMode}
-    (he : ∀ fuel env, eval O P fuel env e = .Ok (.RoundingModeV m)) :
+    (he : ∀ fuel env, eval O.lowA P true fuel env e = .Ok (.RoundingModeV m)) :
     Typed O P S C Φ Γ e .RoundingModeType :=
   .lit he fun _ => Prim.rounding.hasType_iff.mpr rfl
 

@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Stainless.Semantics
+import Stainless.Guarded
 
 /-!
 # Well-founded questions
@@ -137,6 +137,24 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
   | nil => rfl
   | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
 
+@[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
+    ext_member_with O O.answer P xs v = ext_member O P xs v := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [ext_member_with, ext_member, ih]; rfl
+
+theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O := by
+  funext; simp
+
+@[simp] theorem ext_subset_with_answer (P : Program) (xs ys : List Value) :
+    ext_subset_with O O.answer P xs ys = ext_subset O P xs ys := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [ext_subset_with, ext_subset, ih, ext_member_with_answer]
+
+theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
+  funext; simp
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -156,19 +174,160 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs.2.2.2] at $h:ident
   try rw [with_answer_eqs'.1] at $h:ident
   try rw [with_answer_eqs'.2.1] at $h:ident
-  try rw [with_answer_eqs'.2.2] at $h:ident))
+  try rw [with_answer_eqs'.2.2] at $h:ident
+  try rw [ext_member_with_answer_eq] at $h:ident
+  try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [eval_with_answer_eq] at $h:ident
+  try rw [call_with_answer_eq] at $h:ident
+  try rw [apply_with_answer_eq] at $h:ident))
+
+/-- The rewrites from the definitions with the oracle's answers to those with the oracle. -/
+macro "answer_eqs" : tactic => `(tactic| (
+  (try rw [with_answer_eqs.1]); (try rw [with_answer_eqs.2.1])
+  (try rw [with_answer_eqs.2.2.1]); (try rw [with_answer_eqs.2.2.2])
+  (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1])
+  (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq])
+  (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq])
+  (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])))
+
+/-- A bound type parameter has the definition of the type it stands for. -/
+theorem Oracle.rhsWith_tparam (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
+    {x y : Id} {u : Ty} {uenv : List TypeBinding}
+    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
+    O.rhsWith qa (.has_type P env v (.TypeParameter x)) =
+      O.rhsWith qa (.has_type P (.Env uenv []) v u) :=
+  calc O.rhsWith qa (.has_type P env v (.TypeParameter x))
+      = O.rhs_has_type qa P (.Env uenv []) v u := by
+        simp only [Oracle.rhsWith]
+        split
+        next _ _ _ h => rw [hl] at h; cases h; rfl
+        next h => rw [hl] at h; cases h
+    _ = _ := Oracle.rhs_has_type_eq ..
+
+theorem Oracle.rhsWith_hs_tparam (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
+    {x y : Id} {u : Ty} {uenv : List TypeBinding}
+    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
+    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
+      O.rhsWith qa (.has_shape P (.Env uenv []) v u) :=
+  calc O.rhsWith qa (.has_shape P env v (.TypeParameter x))
+      = O.rhs_has_shape qa P (.Env uenv []) v u := by
+        simp only [Oracle.rhsWith]
+        split
+        next _ _ _ h => rw [hl] at h; cases h; rfl
+        next h => rw [hl] at h; cases h
+    _ = _ := Oracle.rhs_has_shape_eq ..
+
+/-- An unbound type parameter is that of integers. -/
+theorem Oracle.rhsWith_tparam_none (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
+    {x : Id} (hl : lookup_type (env_types env) x = none) :
+    O.rhsWith qa (.has_type P env v (.TypeParameter x)) =
+      (match v with | .IntV _ => true | _ => false) := by
+  simp only [Oracle.rhsWith]
+  split
+  next _ _ _ h => rw [hl] at h; cases h
+  next => rfl
+
+theorem Oracle.rhsWith_hs_tparam_none (qa : Question → Bool) {P : Program} {env : Env}
+    {v : Value} {x : Id} (hl : lookup_type (env_types env) x = none) :
+    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
+      (match v with | .IntV _ => true | _ => false) := by
+  simp only [Oracle.rhsWith]
+  split
+  next _ _ _ h => rw [hl] at h; cases h
+  next => rfl
+
+theorem Oracle.WF.tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding} (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
+    (h : O.WF (.has_type P env v (.TypeParameter x))) : O.WF (.has_type P (.Env uenv []) v u) :=
+  let ⟨β, h⟩ := h
+  ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_tparam qa hl).symm⟩
+
+theorem Oracle.WF.hs_tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding} (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
+    (h : O.WF (.has_shape P env v (.TypeParameter x))) : O.WF (.has_shape P (.Env uenv []) v u) :=
+  let ⟨β, h⟩ := h
+  ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_hs_tparam qa hl).symm⟩
+
+/-- The type a bound type parameter stands for, with its environment, is smaller than the
+parameter with its own. -/
+theorem Oracle.tparam_sizeOf {env : Env} {x y : Id} {u : Ty} {uenv : List TypeBinding}
+    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
+    sizeOf (Env.Env uenv []) + sizeOf u < sizeOf env + sizeOf (Ty.TypeParameter x) := by
+  have h1 := lookup_type_sizeOf hl
+  have h2 := env_types_sizeOf env
+  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
+  omega
+
+theorem Oracle.Sound.answer_has_type (hO : O.Sound) (n : Nat) :
+    ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
+      O.WF (.has_type P env v t) →
+      O.answer (.has_type P env v t) = O.rhsWith O.answer (.has_type P env v t) := by
+  induction n with
+  | zero => intro _ _ _ _ h; omega
+  | succ n ih =>
+    intro P env v t hn hq
+    have e := hO.has_type P env v t hq
+    cases t
+    case TypeParameter x =>
+      cases hl : lookup_type (env_types env) x with
+      | none =>
+        simp only [hl] at e
+        simp only [Oracle.rhsWith]
+        split
+        next _ _ _ h => rw [hl] at h; cases h
+        next => exact e
+      | some b =>
+        obtain ⟨y, u, uenv⟩ := b
+        simp only [hl] at e
+        rw [Oracle.rhsWith_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
+          (hq.tparam hl)]
+        exact e
+    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
+
+theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
+    ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
+      O.WF (.has_shape P env v t) →
+      O.answer (.has_shape P env v t) = O.rhsWith O.answer (.has_shape P env v t) := by
+  induction n with
+  | zero => intro _ _ _ _ h; omega
+  | succ n ih =>
+    intro P env v t hn hq
+    have e := hO.has_shape P env v t hq
+    cases t
+    case TypeParameter x =>
+      cases hl : lookup_type (env_types env) x with
+      | none =>
+        simp only [hl] at e
+        simp only [Oracle.rhsWith]
+        split
+        next _ _ _ h => rw [hl] at h; cases h
+        next => exact e
+      | some b =>
+        obtain ⟨y, u, uenv⟩ := b
+        simp only [hl] at e
+        rw [Oracle.rhsWith_hs_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
+          (hq.hs_tparam hl)]
+        exact e
+    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     O.answer q = O.rhsWith O.answer q := by
-  cases q <;> simp only [Oracle.rhsWith] <;>
+  cases q
+  case has_type P env v t => exact hO.answer_has_type _ P env v t (Nat.lt_succ_self _) hq
+  case has_shape P env v t => exact hO.answer_has_shape _ P env v t (Nat.lt_succ_self _) hq
+  all_goals simp only [Oracle.rhsWith]
+  all_goals
     (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
-    (try rw [with_answer_eqs'.2.2])
+    (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
+    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
-    | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq
+    | exact hO.assumption_holds _ _ _ hq
+    | exact hO.assumption_fails _ _ _ hq
     | exact hO.invariant_holds _ _ _ _ _ hq
     | exact hO.function_has_type _ _ _ _ _ hq
     | exact hO.pi_has_type _ _ _ _ _ hq
@@ -196,7 +355,22 @@ well-founded question as its definition does, is sound. -/
 theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     (h : ∀ q, O.WF q → O.answer q = O.rhsWith O.answer q) : O.Sound :=
   { hO with
-    has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_type := fun x0 x1 x2 x3 hq => by
+      have e := h _ hq
+      cases x3
+      case TypeParameter x =>
+        cases hl : lookup_type (env_types x1) x with
+        | none =>
+          simp only [Oracle.rhsWith] at e
+          simp only [hl]
+          split at e
+          next _ _ _ h => rw [hl] at h; cases h
+          next => exact e
+        | some b =>
+          obtain ⟨y, u, uenv⟩ := b
+          simp only [hl]
+          exact e.trans ((Oracle.rhsWith_tparam _ hl).trans (h _ (hq.tparam hl)).symm)
+      all_goals (answer_rhs e; exact e),
     holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     invariant_holds := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
     function_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
@@ -212,8 +386,25 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_shape := fun x0 x1 x2 x3 hq => by
+      have e := h _ hq
+      cases x3
+      case TypeParameter x =>
+        cases hl : lookup_type (env_types x1) x with
+        | none =>
+          simp only [Oracle.rhsWith] at e
+          simp only [hl]
+          split at e
+          next _ _ _ h => rw [hl] at h; cases h
+          next => exact e
+        | some b =>
+          obtain ⟨y, u, uenv⟩ := b
+          simp only [hl]
+          exact e.trans ((Oracle.rhsWith_hs_tparam _ hl).trans (h _ (hq.hs_tparam hl)).symm)
+      all_goals (answer_rhs e; exact e),
     function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
     have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
@@ -426,5 +617,117 @@ theorem Oracle.fill_true_of {g : Question → Bool} {r : Question} (hg : g r = t
   · have hn : ¬ O.Det r false := fun h' => Bool.noConfusion (Oracle.Det.functional _ _ _ h' h1)
     simp [h1, hn]
   · by_cases h2 : O.Det r false <;> simp [h1, h2, hg]
+
+/-! ## The least answers -/
+
+/-- The oracle with the least answers that agree with determination: `true` exactly where a
+question is determined to hold. Evaluation with them finds a value only where every answers that
+agree with determination find it (`Oracle.Consistent.low_ok`). -/
+noncomputable def Oracle.low (O : Oracle) : Oracle := O.withAnswers (O.fill fun _ => false)
+
+theorem Oracle.low_answer_true {q : Question} : O.low.answer q = true ↔ O.Det q true := by
+  simp only [Oracle.low, Oracle.answer_withAnswers]
+  exact Oracle.fill_true rfl
+
+theorem Oracle.det_low {q : Question} {β : Bool} : O.low.Det q β ↔ O.Det q β := by
+  simp only [Oracle.low, Oracle.det_withAnswers]
+
+/-- The least answers are sound where the oracle is sound on the functions that aren't
+questions. -/
+theorem Oracle.SoundRest.low (hO : O.SoundRest) : O.low.Sound := by
+  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
+  intro q hq
+  rw [Oracle.low, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+  obtain ⟨β, h⟩ := hq
+  rw [Oracle.low, Oracle.det_withAnswers] at h
+  have hc : O.Consistent (O.fill fun _ => false) := Oracle.consistent_fill _
+  rw [hc q β h]
+  exact (h.rhs hc).symm
+
+theorem Oracle.Sound.low (hO : O.Sound) : O.low.Sound := hO.toSoundRest.low
+
+theorem eval_with_withAnswers (qa qa' : Question → Bool) :
+    eval_with (O.withAnswers qa) qa' = eval_with O qa' := by
+  funext P g n env e; exact eval_with_wa n env e
+
+theorem apply_with_withAnswers (qa qa' : Question → Bool) :
+    apply_with (O.withAnswers qa) qa' = apply_with O qa' := by
+  funext P g n f vs; exact apply_with_wa' n f vs
+
+/-- Evaluation with the least answers is evaluation with them. -/
+theorem eval_low : eval O.low = eval_with O (O.fill fun _ => false) := by
+  rw [← eval_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, eval_with_withAnswers]
+
+theorem apply_low : apply O.low = apply_with O (O.fill fun _ => false) := by
+  rw [← apply_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, apply_with_withAnswers]
+
+@[simp] theorem Oracle.low_value_eq : O.low.value_eq = O.value_eq := rfl
+@[simp] theorem Oracle.low_values_eq : O.low.values_eq = O.values_eq := rfl
+@[simp] theorem Oracle.low_set_contains : O.low.set_contains = O.set_contains := rfl
+@[simp] theorem Oracle.low_subset : O.low.subset = O.subset := rfl
+@[simp] theorem Oracle.low_bag_get : O.low.bag_get = O.bag_get := rfl
+@[simp] theorem Oracle.low_sub_bag : O.low.sub_bag = O.sub_bag := rfl
+@[simp] theorem Oracle.low_map_get : O.low.map_get = O.map_get := rfl
+@[simp] theorem Oracle.low_same_entries : O.low.same_entries = O.same_entries := rfl
+@[simp] theorem Oracle.low_resolve : O.low.resolve = O.resolve := rfl
+@[simp] theorem Oracle.low_resolve_params : O.low.resolve_params = O.resolve_params := rfl
+@[simp] theorem Oracle.low_resolve_all : O.low.resolve_all = O.resolve_all := rfl
+
+theorem call_with_withAnswers (qa qa' : Question → Bool) :
+    call_with (O.withAnswers qa) qa' = call_with O qa' := by
+  funext P g n f tps tenv vs; exact call_with_wa' n f tps tenv vs
+
+theorem call_low : call O.low = call_with O (O.fill fun _ => false) := by
+  rw [← call_with_answer_eq, Oracle.low, Oracle.answer_withAnswers, call_with_withAnswers]
+
+/-- Answers that agree with determination have `true` wherever the least answers do. -/
+theorem Oracle.Consistent.above_fill {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ q, O.fill (fun _ => false) q = true → qa q = true := fun q h =>
+  hqa q true ((Oracle.fill_true rfl).mp h)
+
+/-- The oracle with the most answers that agree with determination: `true` wherever a question
+isn't determined not to hold. Every value that evaluation finds with answers that agree with
+determination, it finds with them (`Oracle.Consistent.below_high`). -/
+noncomputable def Oracle.high (O : Oracle) : Oracle := O.withAnswers (O.fill fun _ => true)
+
+@[simp] theorem Oracle.high_value_eq : O.high.value_eq = O.value_eq := rfl
+@[simp] theorem Oracle.high_values_eq : O.high.values_eq = O.values_eq := rfl
+@[simp] theorem Oracle.high_set_contains : O.high.set_contains = O.set_contains := rfl
+@[simp] theorem Oracle.high_subset : O.high.subset = O.subset := rfl
+@[simp] theorem Oracle.high_bag_get : O.high.bag_get = O.bag_get := rfl
+@[simp] theorem Oracle.high_sub_bag : O.high.sub_bag = O.sub_bag := rfl
+@[simp] theorem Oracle.high_map_get : O.high.map_get = O.map_get := rfl
+@[simp] theorem Oracle.high_same_entries : O.high.same_entries = O.same_entries := rfl
+@[simp] theorem Oracle.high_resolve : O.high.resolve = O.resolve := rfl
+@[simp] theorem Oracle.high_resolve_params : O.high.resolve_params = O.resolve_params := rfl
+@[simp] theorem Oracle.high_resolve_all : O.high.resolve_all = O.resolve_all := rfl
+
+theorem Oracle.SoundRest.high (hO : O.SoundRest) : O.high.Sound := by
+  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
+  intro q hq
+  rw [Oracle.high, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+  obtain ⟨β, h⟩ := hq
+  rw [Oracle.high, Oracle.det_withAnswers] at h
+  have hc : O.Consistent (O.fill fun _ => true) := Oracle.consistent_fill _
+  rw [hc q β h]
+  exact (h.rhs hc).symm
+
+theorem Oracle.Sound.high (hO : O.Sound) : O.high.Sound := hO.toSoundRest.high
+
+theorem eval_high : eval O.high = eval_with O (O.fill fun _ => true) := by
+  rw [← eval_with_answer_eq, Oracle.high, Oracle.answer_withAnswers, eval_with_withAnswers]
+
+theorem apply_high : apply O.high = apply_with O (O.fill fun _ => true) := by
+  rw [← apply_with_answer_eq, Oracle.high, Oracle.answer_withAnswers, apply_with_withAnswers]
+
+/-- Answers that agree with determination have `true` only where the most answers do. -/
+theorem Oracle.Consistent.below_high {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ q, qa q = true → O.fill (fun _ => true) q = true := fun q h =>
+  (Oracle.fill_true_of rfl).mpr fun hf => Bool.noConfusion ((hqa q false hf).symm.trans h)
+
+/-- The answers that determination gives, filled where two defaults agree, agree. -/
+theorem Oracle.fill_congr {g g' : Question → Bool} {q : Question} (h : g q = g' q) :
+    O.fill g q = O.fill g' q := by
+  unfold Oracle.fill; rw [h]
 
 end Stainless.Semantics

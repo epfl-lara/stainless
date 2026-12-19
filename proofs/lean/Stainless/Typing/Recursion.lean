@@ -71,7 +71,8 @@ theorem EvalsList.unique (hO : O.Sound) {env : Env} {es : List Expr} {vs ws : Li
 /-- A group of recursive functions is total at its signatures `R`, given those of the functions
 `S` before it, when the judgment types each body under them, with calls to the group that
 decrease the measure `m`. -/
-theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S : Sig}
+theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P) {R S : Sig}
     (hS : SigSound O P S) (m : Id → List Value → Nat)
     (hR : ∀ f s, R f = some s → ∃ body, Defines P f s.tparams s.params body ∧
       s.params.length = s.types.length ∧ (∀ x ∈ s.params, ∀ A ∈ s.types, NotFree x A) ∧
@@ -81,7 +82,7 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
   have key : ∀ n f s vs, m f vs = n → R f = some s → ∀ tps tenv,
       ArgsHaveTypes O P (.Env (bind_types s.tparams tps tenv) []) vs s.types →
       (∀ bs, bind_all s.params vs = .Ok bs → s.pre (.Env (bind_types s.tparams tps tenv) bs)) →
-      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O P fuel f tps tenv vs = .Ok r) ∧
+      ∃ bs r, bind_all s.params vs = .Ok bs ∧ (∃ fuel, call O.lowA P true fuel f tps tenv vs = .Ok r) ∧
         HasType O P (.Env (bind_types s.tparams tps tenv) bs) r s.result := by
     intro n
     induction n using Nat.strongRecOn with
@@ -103,7 +104,7 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
           exact hS.in g s' (by simpa [Sig.union, hRg] using hg)
       obtain ⟨bs, hbs⟩ := bind_all_exists (hl.trans hv.length_eq.symm)
       exact call_of_reduces hO hdef hbs tps tenv
-        (hb.soundIn hO hV hT hS' (prepends_frame _ vs) _ (sat_of_bind_all hO hV hbs hxA hv)
+        (hb.soundIn hO hV hT hAd hS' (prepends_frame _ vs) _ (sat_of_bind_all hO hV hbs hxA hv)
           ⟨⟨⟨tps, tenv, vs, bs, hbs, rfl⟩, hp bs hbs⟩, frame_root hbs _⟩)
   intro g s hg
   cases hRg : R g with
@@ -116,7 +117,8 @@ theorem sigSound_rec (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {R S 
 
 /-- A recursive function is total and typed: `f (x : Boolean) = if x then f(false) else 0`, by
 the measure that is 1 on `true` and 0 on `false`. -/
-example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
+example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P) {f x : Id}
     (hdef : Defines P f [] [x] (.IfExpr (.Variable x)
       (.FunctionInvocation f [] [.BooleanLiteral false]) (.IntegerLiteral 0))) :
     SigSound O P ((Sig.empty.extend f (.plain [] [x] [.BooleanType] .IntegerType)).union
@@ -124,7 +126,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {f x : Id}
   let m : Id → List Value → Nat := fun _ vs => match vs with
     | [.BoolV true] => 1
     | _ => 0
-  refine sigSound_rec hO hV hT sigSound_empty m fun g s hg => ?_
+  refine sigSound_rec hO hV hT hAd sigSound_empty m fun g s hg => ?_
   by_cases hgf : g = f
   · subst hgf
     simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg
@@ -180,6 +182,7 @@ theorem evals_selector_inv (hO : O.Sound) {env : Env} {e : Expr} {sel : Id} {w :
 l.h) else 0`, by the size of the argument's value. The call is on a field of the argument, which
 is smaller. -/
 example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
+    {WT : Program → Value → Prop} (hAd : O.Admissible WT P)
     (hcons : Ctor P "Cons" "List" [.Param "h" .IntegerType, .Param "t" (.ADTType "List" [])])
     (hs : SortDef P "List" [] none)
     (hdef : Defines P "last" [] ["l"] (.IfExpr (.IsConstructor (.Variable "l") "Cons")
@@ -194,7 +197,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     | [v] => sizeOf v
     | _ => 0
   have hcl := closed_adt (O := O) hO hs
-  refine sigSound_rec hO hV hT sigSound_empty m fun g s hg => ?_
+  refine sigSound_rec hO hV hT hAd sigSound_empty m fun g s hg => ?_
   by_cases hgf : g = "last"
   · subst hgf
     simp only [Sig.extend, ↓reduceIte, Option.some.injEq] at hg

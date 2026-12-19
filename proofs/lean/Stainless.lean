@@ -1,7 +1,11 @@
 import Stainless.Semantics
+import Stainless.Guarded
+import Stainless.Canon
+import Stainless.Local
 import Stainless.Equivalent
 import Stainless.Encoder.Division
 import Stainless.Founded
+import Stainless.Admissible
 import Stainless.Respects
 import Stainless.Typing.Mono
 import Stainless.Typing.Semantic
@@ -31,5 +35,4 @@ import Stainless.Typing.Maps
 import Stainless.Typing.Bags
 import Stainless.Typing.FloatingPoint
 import Stainless.Typing.FPEncoding
-import Stainless.Instance
 import Stainless.Typing.Instances

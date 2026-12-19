@@ -29,23 +29,24 @@ def SortDef (P : Program) (s : Id) (tparams : List Id) (inv : Option Id) : Prop 
 /-- The invariant `f` holds of `v`: its call returns `true`, or a proposition that holds. -/
 def InvariantHolds (O : Oracle) (P : Program) (f : Id) (args : List Ty)
     (tenv : List TypeBinding) (v : Value) : Prop :=
-  ∃ r, (∃ fuel, call O P fuel f args tenv [v] = .Ok r) ∧ ValueHolds O P r
+  ∃ r, (∃ fuel, call O.lowA P true fuel f args tenv [v] = .Ok r) ∧ ValueHolds O P r
 
 section
 variable {O : Oracle} {P : Program}
 
 theorem invariantHolds_iff {f : Id} {args : List Ty} {tenv : List TypeBinding} {v : Value} :
-    O.Det (.invariant_holds P f args tenv v) true ↔ InvariantHolds O P f args tenv v := by
+    O.DetA (.invariant_holds P f args tenv v) true ↔ InvariantHolds O P f args tenv v := by
   constructor
   · intro h
-    have := h.rhs Oracle.consistent_detAnswer
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at this
     obtain ⟨fuel, r, hr, hh⟩ := this
-    exact ⟨r, ⟨fuel, hr⟩, valueHolds_of_with hh⟩
+    exact ⟨r, ⟨fuel, by rw [call_lowA]; exact hr⟩, valueHolds_of_fill hh⟩
   · rintro ⟨r, ⟨fuel, hr⟩, hh⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨fuel, r, hr, hh.with hqa⟩
+    rw [call_lowA] at hr
+    exact ⟨fuel, r, call_with_ok_mono (Oracle.ConsistentA.above_fill hqa) hr, hh.with hqa⟩
 
 /-- The values of an ADT type. -/
 theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
@@ -58,7 +59,7 @@ theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try cases this
     rename_i c tps vs
@@ -72,18 +73,18 @@ theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
           simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.and_true] at this
           obtain ⟨⟨rfl, rfl⟩, hps⟩ := this
           exact ⟨c, vs, fields, tparams, none, rfl, ⟨d, hc⟩, ⟨t, e, hs⟩,
-            (Oracle.fill_true rfl).mp hps, fun f hf => by cases hf⟩
+            (Oracle.fillA_true rfl).mp hps, fun f hf => by cases hf⟩
         | some g =>
           simp only [Bool.and_eq_true, decide_eq_true_eq] at this
           obtain ⟨⟨rfl, rfl⟩, hps, hinv⟩ := this
           refine ⟨c, vs, fields, tparams, some g, rfl, ⟨d, hc⟩, ⟨t, e, hs⟩,
-            (Oracle.fill_true rfl).mp hps, ?_⟩
+            (Oracle.fillA_true rfl).mp hps, ?_⟩
           rintro f ⟨rfl⟩
-          exact invariantHolds_iff.mp ((Oracle.fill_true rfl).mp hinv)
+          exact invariantHolds_iff.mp ((Oracle.fillA_true rfl).mp hinv)
       · cases this
     · cases this
   · rintro ⟨c, vs, fields, tparams, inv, rfl, ⟨d, hc⟩, ⟨t, e, hs⟩, hps, hinv⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, hc, hs]
     rw [hqa _ _ hps]
     cases inv with
@@ -115,14 +116,14 @@ theorem reduces_adt (hO : O.Sound) {env : Env} {c s : Id} {tps : List Ty} {args 
   | none =>
     refine ⟨n, ?_⟩
     rw [eval, hn]
-    simp only [construct, hc, hs, adtValue]
+    simp only [construct, hc, hs, adtValue, Oracle.lowA_resolve_all]
   | some f =>
     obtain ⟨r, ⟨k, hk⟩, hh⟩ := hinv f rfl
     refine ⟨max n k, ?_⟩
     rw [eval, eval_list_mono hO (by omega) hn]
-    have hk' := (call_mono_all hO (Int.le_max_right n k) f tps (env_types env) _).ok hk
+    have hk' := (call_mono_all hO.lowA (Int.le_max_right n k) f tps (env_types env) _).ok hk
     simp only [adtValue] at hk'
-    simp only [construct, hc, hs, hk', adtValue]
+    simp only [construct, hc, hs, Oracle.lowA_resolve_all, hk', adtValue]
     cases r <;> simp only [ValueHolds] at hh <;> try cases hh
     all_goals rfl
 
@@ -145,7 +146,7 @@ theorem select_field_hasType : ∀ {fields : List Param} {vs : List Value} {env 
     ∃ v, select_field fields vs sel = .Ok v ∧ HasType O P (field_env env fields vs sel) v t
   | [], _, _, _, _, _, h => by simp [field_type] at h
   | .Param f u :: fs, [], env, _, _, h, _ => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | .Param f u :: fs, v :: vs, env, sel, t, h, hf => by
     obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp h

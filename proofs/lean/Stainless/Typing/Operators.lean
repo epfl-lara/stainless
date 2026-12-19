@@ -122,7 +122,7 @@ theorem evals_equals_int (hO : O.Sound) {env : Env} {a b : Expr} {i j : Int}
   refine ⟨max n m, ?_⟩
   rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
   dsimp only
-  rw [hO.value_eq]
+  rw [Oracle.lowA_value_eq, hO.value_eq]
   simp
 
 theorem evals_equals_bool (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
@@ -133,7 +133,7 @@ theorem evals_equals_bool (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}
   refine ⟨max n m, ?_⟩
   rw [eval, eval_mono hO (Int.le_max_left n m) hn, eval_mono hO (Int.le_max_right n m) hm]
   dsimp only
-  rw [hO.value_eq]
+  rw [Oracle.lowA_value_eq, hO.value_eq]
   simp
 
 theorem evals_and (hO : O.Sound) {env : Env} {a b : Expr} {x y : Bool}

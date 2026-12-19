@@ -23,7 +23,7 @@ variable (O : Oracle) (P : Program)
 /-- The values `vs` have the types of the parameters `ps`, and then the type `to`, each where
 the earlier parameters are bound to the earlier values. -/
 def SigmaHasType (env : Env) (vs : List Value) (ps : List Param) (to : Ty) : Prop :=
-  O.Det (.sigma_has_type P env vs ps to) true
+  O.DetA (.sigma_has_type P env vs ps to) true
 
 end
 
@@ -36,12 +36,12 @@ theorem hasType_tuple {env : Env} {v : Value} {ts : List Ty} :
     HasType O P env v (.TupleType ts) ↔ ∃ vs, v = .TupleV vs ∧ HaveTypes O P env vs ts := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try cases this
-    exact ⟨_, rfl, (Oracle.fill_true rfl).mp this⟩
+    exact ⟨_, rfl, (Oracle.fillA_true rfl).mp this⟩
   · rintro ⟨vs, rfl, h⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     exact hqa _ _ h
 
@@ -50,12 +50,12 @@ theorem hasType_sigma {env : Env} {v : Value} {ps : List Param} {to : Ty} :
       ∃ vs, v = .TupleV vs ∧ SigmaHasType O P env vs ps to := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try cases this
-    exact ⟨_, rfl, (Oracle.fill_true rfl).mp this⟩
+    exact ⟨_, rfl, (Oracle.fillA_true rfl).mp this⟩
   · rintro ⟨vs, rfl, h⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     exact hqa _ _ h
 
@@ -64,16 +64,16 @@ theorem sigmaHasType_last {env : Env} {vs : List Value} {to : Ty} :
     SigmaHasType O P env vs [] to ↔ ∃ v, vs = [v] ∧ HasType O P env v to := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases vs with
     | nil => cases this
     | cons v rest =>
       cases rest with
-      | nil => exact ⟨v, rfl, (Oracle.fill_true rfl).mp this⟩
+      | nil => exact ⟨v, rfl, (Oracle.fillA_true rfl).mp this⟩
       | cons _ _ => cases this
   · rintro ⟨v, rfl, h⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     exact hqa _ _ h
 
@@ -86,15 +86,15 @@ theorem sigmaHasType_cons {env : Env} {vs : List Value} {x : Id} {t : Ty} {ps : 
         SigmaHasType O P (env_bind env x v) rest ps to := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases vs with
     | nil => cases this
     | cons v rest =>
-      simp only [Bool.and_eq_true, Oracle.fill_true] at this
+      simp only [Bool.and_eq_true, Oracle.fillA_true] at this
       exact ⟨v, rest, rfl, this⟩
   · rintro ⟨v, rest, rfl, h1, h2⟩
-    refine Oracle.Det.step fun qa hqa => ?_
+    refine Oracle.DetA.step fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [hqa _ _ h1, hqa _ _ h2]; rfl
 
@@ -140,7 +140,7 @@ theorem haveTypes_nth {env : Env} : ∀ {vs : List Value} {ts : List Ty} {i : Na
       ∃ v, nth vs ((i : Int) + 1) = .Ok v ∧ HasType O P env v T
   | [], [], _, _, _, hi => by simp at hi
   | [], _ :: _, _, _, h, _ => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | _ :: _, [], _, _, _, hi => by simp at hi
   | v :: rest, t :: ts, 0, T, h, hi => by

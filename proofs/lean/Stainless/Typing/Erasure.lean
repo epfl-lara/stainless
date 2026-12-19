@@ -47,7 +47,14 @@ end
 /-! ## An erased type has no free variables -/
 
 /-- The type pairs no variables with itself: no expression of it has a free variable. -/
-def NoPairs (T : Ty) : Prop := ∀ rho ps, pair_type rho T T = some ps → ps = []
+def NoPairs (T : Ty) : Prop :=
+  ∀ tys1 tys2 rho ps, pair_type tys1 tys2 rho T T = some ps → ps = []
+
+/-- A type that isn't a type parameter matches itself by its shape. -/
+theorem pair_type_self_shape {tys1 tys2 : List TypeBinding} {rho : List IdPair} {t : Ty}
+    (ht : ∀ x, t ≠ .TypeParameter x) :
+    pair_type tys1 tys2 rho t t = pair_shape tys1 tys2 rho t t :=
+  pair_type_shape ht (not_bound ht)
 
 theorem join_nil {a b : Option (List IdPair)} {ps : List IdPair}
     (ha : ∀ xs, a = some xs → xs = []) (hb : ∀ ys, b = some ys → ys = [])
@@ -70,12 +77,12 @@ theorem pairs_if_nil {c : Bool} : ∀ xs, pairs_if c = some xs → xs = [] := by
 
 /-- Types that pair no variables with themselves pair none as a list. -/
 theorem noPairs_list : ∀ {ts : List Ty}, (∀ t ∈ ts, NoPairs t) →
-    ∀ rho ps, pair_types rho ts ts = some ps → ps = []
-  | [], _, _, _, h => by simp only [pair_types, Option.some.injEq] at h; exact h.symm
-  | t :: ts, ht, rho, _, h => by
+    ∀ tys1 tys2 rho ps, pair_types tys1 tys2 rho ts ts = some ps → ps = []
+  | [], _, _, _, _, _, h => by simp only [pair_types, Option.some.injEq] at h; exact h.symm
+  | t :: ts, ht, tys1, tys2, rho, _, h => by
     simp only [pair_types] at h
-    exact join_nil (ht t List.mem_cons_self rho)
-      (noPairs_list (fun u hu => ht u (List.mem_cons_of_mem _ hu)) rho) h
+    exact join_nil (ht t List.mem_cons_self tys1 tys2 rho)
+      (noPairs_list (fun u hu => ht u (List.mem_cons_of_mem _ hu)) tys1 tys2 rho) h
 
 theorem append_types_eq : ∀ xs ys : List Ty, append_types xs ys = xs ++ ys
   | [], _ => rfl
@@ -83,44 +90,47 @@ theorem append_types_eq : ∀ xs ys : List Ty, append_types xs ys = xs ++ ys
 
 mutual
 theorem noPairs_erase : ∀ T : Ty, NoPairs (erase T)
-  | .TupleType ts => fun rho ps h => by
-    simp only [erase, pair_type] at h; exact noPairs_list (noPairsAll_erase_all ts) rho ps h
-  | .SetType u => fun rho ps h => by
-    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
-  | .BagType u => fun rho ps h => by
-    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
-  | .ArrayType u => fun rho ps h => by
-    simp only [erase, pair_type] at h; exact noPairs_erase u rho ps h
-  | .MapType u w => fun rho ps h => by
-    simp only [erase, pair_type] at h
-    exact join_nil (noPairs_erase u rho) (noPairs_erase w rho) h
-  | .FunctionType ts u => fun rho ps h => by
-    simp only [erase, pair_type] at h
-    exact join_nil (noPairs_list (noPairsAll_erase_all ts) rho) (noPairs_erase u rho) h
-  | .ADTType _ ts => fun rho ps h => by
-    simp only [erase, pair_type] at h
-    exact join_nil pairs_if_nil
-      (fun _ h' => join_nil pairs_if_nil (noPairs_list (noPairsAll_erase_all ts) rho) h') h
-  | .RefinementType _ u _ => fun rho ps h => by
-    simp only [erase] at h; exact noPairs_erase u rho ps h
-  | .PiType qs u => fun rho ps h => by
-    simp only [erase, pair_type] at h
-    exact join_nil (noPairs_list (noPairsAll_erase_params qs) rho) (noPairs_erase u rho) h
-  | .SigmaType qs u => fun rho ps h => by
-    simp only [erase, pair_type] at h
-    refine noPairs_list (fun t ht => ?_) rho ps h
+  | .TupleType ts => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h; exact noPairs_list (noPairsAll_erase_all ts) tys1 tys2 rho ps h
+  | .SetType u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h; exact noPairs_erase u tys1 tys2 rho ps h
+  | .BagType u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h; exact noPairs_erase u tys1 tys2 rho ps h
+  | .ArrayType u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h; exact noPairs_erase u tys1 tys2 rho ps h
+  | .MapType u w => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
+    exact join_nil (noPairs_erase u tys1 tys2 rho) (noPairs_erase w tys1 tys2 rho) h
+  | .FunctionType ts u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
+    exact join_nil (noPairs_list (noPairsAll_erase_all ts) tys1 tys2 rho) (noPairs_erase u tys1 tys2 rho) h
+  | .ADTType _ ts => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
+    exact join_nil pairs_if_nil (noPairs_list (noPairsAll_erase_all ts) tys1 tys2 rho) h
+  | .RefinementType _ u _ => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; exact noPairs_erase u tys1 tys2 rho ps h
+  | .PiType qs u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
+    exact join_nil (noPairs_list (noPairsAll_erase_params qs) tys1 tys2 rho) (noPairs_erase u tys1 tys2 rho) h
+  | .SigmaType qs u => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
+    refine noPairs_list (fun t ht => ?_) tys1 tys2 rho ps h
     rw [append_types_eq, List.mem_append, List.mem_singleton] at ht
     rcases ht with ht | rfl
     · exact noPairsAll_erase_params qs t ht
     · exact noPairs_erase u
-  | .BVType _ _ | .FPType _ _ => fun rho ps h => by
-    simp only [erase, pair_type] at h
+  | .BVType _ _ | .FPType _ _ => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h; simp only [pair_shape] at h
     exact join_nil pairs_if_nil pairs_if_nil h
-  | .TypeParameter _ => fun rho ps h => by
-    simp only [erase, pair_type] at h; exact pairs_if_nil _ h
+  | .TypeParameter x => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h
+    rcases Flat.tp_left tys1 tys2 rho x (.TypeParameter x) with h' | h' <;> rw [h'] at h
+    · cases h
+    · exact (Option.some.inj h).symm
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .RoundingModeType | .PropType => fun rho ps h => by
-    simp only [erase, pair_type, Option.some.injEq] at h; exact h.symm
+  | .RoundingModeType | .PropType => fun tys1 tys2 rho ps h => by
+    simp only [erase] at h; rw [pair_type_self_shape (by simp)] at h
+    simp only [pair_shape, Option.some.injEq] at h; exact h.symm
 
 theorem noPairsAll_erase_all : ∀ ts : List Ty, ∀ t ∈ erase_all ts, NoPairs t
   | [], _, h => by simp [erase_all] at h
@@ -140,7 +150,7 @@ theorem noPairsAll_erase_params : ∀ qs : List Param, ∀ t ∈ erase_params qs
 end
 
 /-- No variable is free in an erased type. -/
-theorem notFree_erase (x : Id) (T : Ty) : NotFree x (erase T) := fun ps h => by
-  rw [noPairs_erase T [] ps h]; simp
+theorem notFree_erase (x : Id) (T : Ty) : NotFree x (erase T) := fun tys ps h => by
+  rw [noPairs_erase T tys tys [] ps h]; simp
 
 end Stainless.Typing

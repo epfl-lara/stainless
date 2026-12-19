@@ -161,10 +161,10 @@ theorem argsHaveTypes_of_params : ∀ {fields : List Param} {env env' : Env} {vs
       ArgsHaveTypes O P env' vs (param_types fields)
   | [], _, _, [], _, _ => .nil
   | [], _, _, _ :: _, _, h => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | .Param _ _ :: _, _, _, [], _, h => by
-    have := h.rhs (Oracle.consistent_fill fun _ => false)
+    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
     simp [Oracle.rhsWith] at this
   | .Param x A :: fields, env, env', v :: vs, hcl, h => by
     obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp h
