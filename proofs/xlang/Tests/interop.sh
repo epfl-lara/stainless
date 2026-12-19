@@ -25,3 +25,26 @@ for f in sortedHead reversedHead; do
     grep -A1 'Body evaluates to' "$dir/result" | grep -E "  $answer$"
   done
 done
+
+"$stainless" --skip-verification --export-xlang="$dir/objects.xlang" \
+  Tests/Objects.scala ../../frontends/benchmarks/verification/valid/Exceptions1.scala
+check_run() {
+  expected=$1
+  shift
+  actual=$(.lake/build/bin/xlang "$dir/objects.xlang" --run "$@")
+  if [ "$actual" != "$expected" ]; then
+    echo "$* returned $actual, expected $expected" >&2
+    exit 1
+  fi
+}
+check_run 9 dispatched
+check_run 5 stateful
+check_run 11 local 8
+check_run 14 localClass 10
+check_run 0 safe -1
+check_run 2 safe 2
+check_run 100 safe 101
+check_run 2 finallyRuns -10
+check_run 7 earlyReturn 42
+check_run -2 earlyReturn 105
+check_run -1 withVars 102

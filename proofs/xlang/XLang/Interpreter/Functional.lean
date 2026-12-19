@@ -1,12 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import XLang.Interpreter.Heap
+import XLang.Interpreter.Objects
 
 namespace XLang.Runtime
 open SExpr
-
-structure Context where
-  functions : List Decl := []
-  before : Heap := #[]
 
 def literal (x : SExpr) : Exec Value := do
   match x.view with
@@ -32,7 +28,7 @@ def bindPattern (b : SExpr) (v : Value) (env : Env) : Exec (Option Env) := do
   | .list [vd] => return some ((← checked (binder vd), v) :: env)
   | _ => throw (.stuck "invalid binder")
 
-def matchPat : Nat → SExpr → Value → Env → Exec (Option Env)
+def matchPat (ctx : Context) : Nat → SExpr → Value → Env → Exec (Option Env)
   | 0, _, _, _ => throw .exhausted
   | n+1, pat, v, env => do
     let (tag, b :: args) := pat.view | throw (.unsupported "empty pattern")
@@ -42,8 +38,18 @@ def matchPat : Nat → SExpr → Value → Env → Exec (Option Env)
       if ← equal v (← literal l) then bindPattern b v env else return none
     | "alternative-pattern", [.list ps] =>
       for p in ps do
-        if (← matchPat n p v env).isSome then return ← bindPattern b v env
+        if (← matchPat ctx n p v env).isSome then return ← bindPattern b v env
       return none
+    | "instance-of-pattern", [tp] =>
+      if ← instanceOf ctx v tp then bindPattern b v env else return none
+    | "class-pattern", [tp, .list ps] =>
+      let (id, vs) ← object v
+      unless id == (← checked (classId tp)) && ps.length == vs.length do return none
+      let mut scope := env
+      for p in ps, field in vs do
+        let some next ← matchPat ctx n p field scope | return none
+        scope := next
+      bindPattern b v scope
     | "tuple-pattern", [.list _] | "adt-pattern", [_, _, .list _] =>
       let some (ps, vs) := (match v, args with
         | .tuple vs, [.list ps] => some (ps,vs)
@@ -52,16 +58,16 @@ def matchPat : Nat → SExpr → Value → Env → Exec (Option Env)
       if ps.length != vs.length then return none
       let mut scope := env
       for p in ps, field in vs do
-        let some next ← matchPat n p field scope | return none
+        let some next ← matchPat ctx n p field scope | return none
         scope := next
       bindPattern b v scope
     | _, _ => throw (.unsupported tag)
 
-def casesOf (ev : Eval) (env : Env) (v : Value) (cases : List SExpr)
+def casesOf (ctx : Context) (ev : Eval) (env : Env) (v : Value) (cases : List SExpr)
     (failure : Signal) : Exec Value := do
   for arm in cases do
     let ("match-case", [p, .list guardExpr, rhs]) := arm.view | throw (.stuck "invalid case")
-    if let some scope ← matchPat p.depth p v env then
+    if let some scope ← matchPat ctx p.depth p v env then
       if let [g] := guardExpr then
         unless ← expectBool (← ev scope g) do continue
       return ← ev scope rhs
@@ -126,6 +132,10 @@ def collection (ev : SExpr → Exec Value) (tag : String) (args : List SExpr) : 
     else throw (.unsupported tag)
   | _, _ => throw (.unsupported tag)
 
+def recursiveScope (defs : List SExpr) (env : Env) : Exec Env := do
+  let entries ← checked (defs.mapM declaration)
+  return (entries.map fun f => (f.id, Value.recGroup defs env)) ++ env
+
 def eval (ctx : Context) : Nat → Eval
   | 0, _, _ => throw .exhausted
   | n+1, env, e => do
@@ -156,9 +166,59 @@ def eval (ctx : Context) : Nat → Eval
     | ("call", [.atom id, _, .list args]) =>
       let vs ← args.mapM sub
       invoke ctx (eval { ctx with before := ← get } n) id vs
+    | ("let-rec", [.list defs, body]) => recurse (← recursiveScope defs env) body
+    | ("apply-let-rec", [.atom id, _, _, _, .list args]) =>
+      let some (.recGroup defs captured) := env.lookup id | throw (.stuck "unbound local function")
+      let locals ← checked (defs.mapM declaration)
+      let vs ← args.mapM sub
+      let entry := { ctx with functions := locals ++ ctx.functions, before := ← get }
+      invoke entry (eval entry n) id vs (← recursiveScope defs captured)
+    | ("let-class", [.list defs, body]) =>
+      eval (← checked (ctx.extendClasses defs env)) n env body
+    | ("class-constructor", [tp, .list es]) | ("local-class-constructor", [tp, .list es]) =>
+      makeObject ctx tp (← es.mapM sub)
+    | ("class-selector", [obj, .atom id]) | ("local-class-selector", [obj, .atom id, _]) =>
+      fieldAccess ctx (← sub obj) id none
+    | ("field-assign", [obj, .atom id, rhs]) =>
+      fieldAccess ctx (← sub obj) id (some (← sub rhs))
+    | ("this", _) | ("local-this", _) =>
+      let some v := env.lookup "" | throw (.stuck "unbound receiver")
+      return v
+    | ("method-call", [receiver, .atom method, _, .list es]) =>
+      let v ← sub receiver
+      let args ← es.mapM sub
+      let (target, scope) ← dispatch ctx v method
+      invoke ctx (eval { ctx with before := ← get } n) target args scope
+    | ("local-method-invocation", [receiver, method, _, _, .list es]) =>
+      let ("var", .atom id :: _) := method.view | throw (.stuck "expected method variable")
+      let v ← sub receiver
+      let args ← es.mapM sub
+      let (target, scope) ← dispatch ctx v id
+      invoke ctx (eval { ctx with before := ← get } n) target args scope
+    | ("is-instance-of", [x, tp]) => return .bool (← instanceOf ctx (← sub x) tp)
+    | ("as-instance-of", [x, tp]) =>
+      let v ← sub x
+      unless ← instanceOf ctx v tp do throw (.stuck "failed cast")
+      return v
+    | ("throw", [x]) => throw (.thrown (← sub x))
+    | ("throwing", [body, pred]) =>
+      try sub body
+      catch
+        | .thrown v =>
+          unless ← expectBool (← applyClosure recurse (← sub pred) [v]) do
+            throw (.stuck "exception postcondition")
+          throw (.thrown v)
+        | signal => throw signal
+    | ("try", [body, .list arms, .list last]) =>
+      let action : Exec Value := do
+        try sub body
+        catch
+          | .thrown v => casesOf ctx recurse env v arms (.thrown v)
+          | signal => throw signal
+      finalize action (do for x in last do let _ ← sub x)
     | ("lambda", [.list ps, body]) => return .closure (← checked (ps.mapM binder)) body env
     | ("apply", [fn, .list args]) => applyClosure recurse (← sub fn) (← args.mapM sub)
-    | ("match", [x, .list arms]) => casesOf recurse env (← sub x) arms (.stuck "match failure")
+    | ("match", [x, .list arms]) => casesOf ctx recurse env (← sub x) arms (.stuck "match failure")
     | ("require", [c,b]) | ("assume", [c,b]) | ("assert", [c,_,b]) =>
       unless ← expectBool (← sub c) do throw (.stuck "contract")
       sub b
@@ -175,14 +235,14 @@ def eval (ctx : Context) : Nat → Eval
 
 def execute (p : Program) (name : String) (args : List Value) (fuel : Nat) :
     Except String (Except Signal Value × Heap) := do
-  let fs ← p.functions
-  let entry ← p.resolve fs name
+  let context ← Context.create p
+  let entry ← p.resolve context.functions name
   let action : Exec Value := do
     let vs ← args.mapM fun v => do
       match v with
       | .array _ => return Value.ref (← allocate v)
       | _ => return v
-    let ctx : Context := { functions := fs, before := ← get }
+    let ctx := { context with before := ← get }
     invoke ctx (eval ctx fuel) entry vs
   return action.run #[]
 

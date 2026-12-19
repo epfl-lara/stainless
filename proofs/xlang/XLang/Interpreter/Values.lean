@@ -13,6 +13,7 @@ inductive Value where
   | tuple (vs : List Value)
   | data (tag : String) (fields : List Value)
   | closure (params : List String) (body : SExpr) (captured : List (String × Value))
+  | recGroup (defs : List SExpr) (captured : List (String × Value))
   | array (xs : List Value)
   | set (xs : List Value)
   | bag (counts : List (Value × Int))
