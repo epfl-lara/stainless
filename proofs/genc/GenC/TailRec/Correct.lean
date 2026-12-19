@@ -17,7 +17,7 @@ def noGoto : Code → Bool
 theorem Run.noGoto (h : Run op call c s r) (ok : Control.noGoto c = true) :
     ∀ l t, r ≠ .jump (.gotoLabel l) t := by
   induction h with
-  | stop | ret => simp
+  | stop | ret | marked => simp
   | jump => intro l t he; cases he; contradiction
   | act _ _ ih | decl _ _ ih | uninit _ ih | save _ _ ih | copy _ _ ih => exact ih ok
   | branch _ _ _ _ ih | done _ _ _ ih | brk _ _ _ _ _ ih =>

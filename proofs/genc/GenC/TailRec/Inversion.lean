@@ -208,6 +208,9 @@ theorem classify_call {n : Nat} (found : Contains c r.sir) (fresh : Fresh r.ps)
     | brk => exact .inl ⟨.undefined "loop control outside loop",{t with locals := s.locals},
         by simp only [invoke, lookup, arity, beq_self_eq_true, ↓reduceIte, run_scope, run_bind,
           argv,run_catch,eq,run_throw],by simp⟩
+    | gotoLabel _ => exact .inl ⟨.undefined "unbound label",{t with locals := s.locals},
+        by simp only [invoke, lookup, arity, beq_self_eq_true, ↓reduceIte, run_scope, run_bind,
+          argv,run_catch,eq,run_throw],by simp⟩
     | cont => exact .inl ⟨.undefined "loop control outside loop",{t with locals := s.locals},
         by simp only [invoke, lookup, arity, beq_self_eq_true, ↓reduceIte, run_scope, run_bind,
           argv,run_catch,eq,run_throw],by simp⟩

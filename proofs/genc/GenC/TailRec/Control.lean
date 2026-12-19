@@ -18,7 +18,9 @@ inductive Rhs where
   deriving DecidableEq, Repr
 
 inductive Jump where
-  | brk | cont | gotoLabel (name : String)
+  -- A marked break is the pair restart = true; break. Only the immediately
+  -- enclosing loop reads that private bit, before executing its suffix.
+  | brk | marked | cont | gotoLabel (name : String)
   deriving DecidableEq, Repr
 
 /-- Right-associated statement sequences. Retain even unreachable suffixes.
@@ -106,6 +108,9 @@ inductive Run : Code → Frame V W → Result V W → Prop where
       Run (.loop e body k) u r → Run (.loop e body k) s r
   | brk : Eval op s.params e s.store v t → op.truth v = true →
       Run body { s with store := t } (.jump .brk u) → Run k u r → Run (.loop e body k) s r
+  | marked : Eval op s.params e s.store v t → op.truth v = true →
+      Run body { s with store := t } (.jump .marked u) →
+      Run (.loop e body k) s (.jump .cont u)
   | leaveLoop : Eval op s.params e s.store v t → op.truth v = true →
       Run body { s with store := t } r →
       (match r with | .ret .. | .jump (.gotoLabel _) _ => True | _ => False) →
@@ -192,6 +197,7 @@ theorem Run.simplify (h : Run op call c s r) : Run op call (Control.simplify c) 
   | done he hf _ ik => exact .done he hf ik
   | again he ht _ hx _ ib ik => exact .again he ht ib hx ik
   | brk he ht _ _ ib ik => exact .brk he ht ib ik
+  | marked he ht _ ib => exact .marked he ht ib
   | leaveLoop he ht _ hx ib => exact .leaveLoop he ht ib hx
   | save he _ ih => exact .save he ih
   | copy he _ ih => exact .copy he ih

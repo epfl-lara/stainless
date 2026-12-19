@@ -134,29 +134,44 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     * next iteration of the loop that `rewriteToALoop` puts around `body`. Returns the new body and
     * whether one of the jumps is a `goto labelName`.
     */
-  // Lean: run_restart in proofs/genc/GenC/TailRec/Rewrite.lean proves the
-  // Continue case. Control.lean also proves the Goto case through nested loops.
+  // Lean: Control.Run.marked, Lower.lean (Run.lower), Correct.lean (correct).
   private def replaceRecursiveCalls(fd: FunDef, body: Expr, valdefs: List[ValDef], labelName: => String): (Expr, Boolean) = {
     var usesLabel = false
-    val replacer = new Transformer(from, from) {
-      /** Whether the expression is inside a loop of `body`, to which a `continue` would apply. */
-      type Env = Boolean
-      val Ø = false
 
-      override def recImpl(e: Expr)(using inNestedLoop: Env): (Expr, Env) = e match {
-        case fun: FunVal => fun -> inNestedLoop
+    // A single intervening loop can exit with a flag and test it just
+    // after the loop. Keep the labelled jump for deeper nesting, where a
+    // chain of flags would require a test at every intervening loop.
+    final class InnerLoop {
+      lazy val restart = ValDef(freshNames("restart"), PrimitiveType(BoolType), isVar = true)
+      var used = false
+    }
+
+    val replacer = new Transformer(from, from) {
+      type Env = List[InnerLoop]
+      val Ø = Nil
+
+      override def recImpl(e: Expr)(using loops: Env): (Expr, Env) = e match {
+        case fun: FunVal => fun -> loops
         case While(cond, loopBody) =>
-          While(this.rec(cond), this.rec(loopBody)(using true)) -> inNestedLoop
+          val inner = new InnerLoop
+          val loop = While(this.rec(cond), this.rec(loopBody)(using inner :: loops))
+          if inner.used then
+            Block(Seq(Decl(inner.restart, Some(False)), loop, If(Binding(inner.restart), Continue))) -> loops
+          else loop -> loops
         case Return(App(FunVal(fdcall), _, args)) if fdcall == fd && args.length == valdefs.length =>
           val tmpValDefs = valdefs.map(vd => ValDef(freshNames(vd.id), vd.typ, isVar = false))
           val tmpDecls = tmpValDefs.zip(args).map { case (vd, arg) => Decl(vd, Some(arg)) }
           val valdefAssign = valdefs.zip(tmpValDefs).map { case (vd, tmp) => Assign(Binding(vd), Binding(tmp)) }
-          val jump =
-            if inNestedLoop then
+          val jump = loops match {
+            case Nil => List(Continue)
+            case inner :: Nil =>
+              inner.used = true
+              List(Assign(Binding(inner.restart), True), Break)
+            case _ =>
               usesLabel = true
-              Goto(labelName)
-            else Continue
-          Block(tmpDecls ++ valdefAssign :+ jump) -> inNestedLoop
+              List(Goto(labelName))
+          }
+          Block(tmpDecls ++ valdefAssign ++ jump) -> loops
         case _ =>
           super.recImpl(e)
       }
@@ -183,15 +198,15 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     val replacer = new Transformer(from, from) with NoEnv {
       override protected def recImpl(fd: FunDef)(using Env): FunDef =
         super.recImpl(newFdsMap.getOrElse(fd, fd))
-      }
-      replacer(prog)
+    }
+    replacer(prog)
   }
 
   override protected def rec(prog: from.Prog)(using Unit): to.Prog = {
     // The variables and the labels of the loops get names that the program does not use
     freshNames.reserve(prog)
     super.rec {
-      val newFdsMap = prog.functions.map { fd => 
+      val newFdsMap = prog.functions.map { fd =>
         val candidate = putTailRecursiveUnitCallInReturn(fd)
         fd -> (if isTailRecursive(candidate) then rewriteToALoop(candidate) else fd)
       }.toOrderedMap

@@ -11,6 +11,19 @@ object TailEffects {
   }
 
   @cCode.`export`
+  def single(n: Int, a: Array[Int]): Int = {
+    var i = n
+    while (i > 0) {
+      if (i % 2 == 0) {
+        a(0) = a(0) + i
+        return single(i - 1, a)
+      }
+      i -= 1
+    }
+    a(0)
+  }
+
+  @cCode.`export`
   def nested(n: Int, a: Array[Int]): Int = {
     var i = n
     while (i > 0) {

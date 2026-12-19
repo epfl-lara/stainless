@@ -57,6 +57,7 @@ theorem Run.mapCall {c : Code} {s : Frame V W} {r : Result V W}
   | done he hf _ ik => exact .done he hf ik
   | again he ht _ hx _ ib ik => exact .again he ht ib hx ik
   | brk he ht _ _ ib ik => exact .brk he ht ib ik
+  | marked he ht _ ib => exact .marked he ht ib
   | leaveLoop he ht _ hx ib => exact .leaveLoop he ht ib hx
   | save he _ ih => exact .save he ih
   | copy he _ ih => exact .copy he ih

@@ -36,9 +36,14 @@ private structure Scope where
   locals : List SExpr
   reserved : List (List UInt16)
   fuel : Nat
+  flag : Option SExpr
 
 private def fresh (s : Scope) (id : String) : Bool :=
   (XLang.metadata id).any fun key => !s.reserved.contains key
+
+private def available (s : Scope) (id : String) : Bool :=
+  let key := XLang.metadata id
+  fresh s id && !(s.regs ++ s.flag.toList).any (fun v => (name? v >>= XLang.metadata) == key)
 
 private def slot (s : Scope) (mutable : Bool) (p v : SExpr) : Option String := do
   let .list [_, _, ty, _] := p | none
@@ -74,6 +79,8 @@ private def norm (s : Scope) : Nat → SExpr → Option SExpr
 
 private def unitLit : SExpr := .list [.atom "Lit", .list [.atom "UnitLit"]]
 private def retUnit : SExpr := .list [.atom "Return", unitLit]
+private def falseLit : SExpr := .list [.atom "Lit", .list [.atom "BoolLit", .atom "false"]]
+private def boolType : SExpr := .list [.atom "PrimitiveType", .list [.atom "BoolType"]]
 private def trueLit : SExpr := .list [.atom "Lit", .list [.atom "BoolLit", .atom "true"]]
 
 private def term (s : Scope) (x : SExpr) : Option Term := do
@@ -119,7 +126,7 @@ private def staging (s : Scope) (xs : List SExpr) : Option (List Term × List SE
   let pairs ← (s.params.zip (xs.take n)).mapM fun (p, x) => do
     let .list [.atom "Decl", v, .list [arg]] := x | none
     let id ← slot s false p v
-    guard (!s.regs.any fun r => (name? r).bind XLang.metadata == XLang.metadata id)
+    guard (available s id)
     return (id, v, ← term s arg)
   guard (distinct (pairs.map Prod.fst))
   let writes := (s.regs.zip pairs).map fun (r, _, v, _) =>
@@ -138,6 +145,14 @@ private def code (s : Scope) : Nat → List SExpr → Option Code
     | .list [.atom "Decl", v, .list init] =>
       if s.locals.contains v then
         return .decl v.render (← init.head?.mapM (rhs s)) (← read rest)
+      -- A fresh flag scoped to this one inner loop. It starts false, can
+      -- only be set just before breaking, and is tested immediately on exit.
+      if let .list [.atom "While", test, body] :: .list [.atom "If", use, jump] :: tail := rest then
+        let .list [_, .atom id, ty, .atom "true"] := v | none
+        guard (available s id && ty == boolType && init == [falseLit] && use == binding v &&
+          jump == .list [.atom "Continue"] && s.flag.isNone)
+        let inner ← code { s with flag := some v } d (stmts body)
+        return .loop (← term s test) inner (← read tail)
       let (args, tail) ← staging s (x :: rest)
       return saves args (copies 0 args.length (← read tail))
     | .list [.atom "IfElse", test, a, b] =>
@@ -150,7 +165,14 @@ private def code (s : Scope) : Nat → List SExpr → Option Code
       let yes ← read (stmts a)
       return .branch q (select pos yes .stop) (select pos .stop yes) (← read rest)
     | .list [.atom "While", test, body] =>
-      return .loop (← term s test) (← read (stmts body)) (← read rest)
+      return .loop (← term s test) (← code { s with flag := none } d (stmts body)) (← read rest)
+    | .list [.atom "Assign", lhs, val] =>
+      if let some flag := s.flag then
+        if lhs == binding flag then
+          let .list [.atom "Break"] :: tail := rest | none
+          guard (val == trueLit)
+          return .jump .marked (← read tail)
+      return .act (← rhs s x) (← read rest)
     | .list [.atom "Break"] => return .jump .brk (← read rest)
     | .list [.atom "Continue"] => return .jump .cont (← read rest)
     | .list [.atom "Goto", .atom l] => return .jump (.gotoLabel l) (← read rest)
@@ -184,7 +206,7 @@ private def loopTarget (s : Scope) (unit : Bool) (x : SExpr) (implicitRet : Bool
     guard (fresh s l)
     return ← forever s unit (some l) loop
   let .list [.atom "While", test, body] :: rest := xs | none
-  if test == trueLit && rest.isEmpty then return ← forever s unit none xs.head!
+  if test == trueLit && rest.isEmpty then return ← forever s unit none (.list [.atom "While", test, body])
   let (q,pos) ← condition s s.fuel test
   guard (unit || !rest.isEmpty)
   -- Falling out of a void function and a final return () are equivalent.
@@ -203,7 +225,7 @@ private def functionPair (reserved : List (List UInt16)) (a b : SExpr) : Except 
   let fuel := old.render.length + new.render.length
   let locals := collect true old.depth old
   unless distinct ((ctx ++ ps ++ locals).filterMap name?) do throw s!"ambiguous bindings in {name}"
-  let s : Scope := ⟨name, ctx, ps, ps, locals, reserved, fuel⟩
+  let s : Scope := ⟨name, ctx, ps, ps, locals, reserved, fuel, none⟩
   let some src := code s fuel (stmts old) | throw s!"unsupported SIR in {name}"
   let candidates := [loopTarget s unit new false, loopTarget s unit new true,
     (code s fuel (stmts new)).map Target.plain]
