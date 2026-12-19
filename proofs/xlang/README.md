@@ -56,3 +56,18 @@ runs. [Agreement.eval_eq](agreement/Agreement.lean) proves the corresponding
 expression lemma by mutual induction with arguments. This proves agreement
 after projection. Correctness of Scala extraction, projection from raw syntax,
 and later Stainless transformations are separate obligations.
+
+## Extended execution
+
+`lake exe xlang Tests/Sum.xlang --run sum 5` evaluates the raw snapshot with
+the experimental interpreter. Supply BigInt arguments in decimal, booleans as
+`true` or `false`, and Scala Int arguments as `i32:5`. This evaluator bounds
+expression depth, including recursive calls. `Runtime.execute` also returns
+the heap. Run `lake env lean Tests/Runtime.lean` to exercise its operations.
+
+The extended evaluator supports lexical closures, tuples, constructor and
+literal patterns, guarded matches, finite sets, bags, maps, arrays and basic
+fixed-width arithmetic. Structural comparison is limited to immutable keys.
+It reports missing operations separately from contract violations.
+The agreement theorem above concerns `--eval`. Extensions in `--run` are
+tested, with their formal correspondence still to be established.

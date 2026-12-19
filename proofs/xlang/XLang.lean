@@ -4,3 +4,4 @@ import XLang.Proofs.RoundTrip
 import XLang.Syntax.Program
 import XLang.Interpreter.Core
 import XLang.Interpreter.Read
+import XLang.Interpreter.Functional
