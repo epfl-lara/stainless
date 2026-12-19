@@ -53,15 +53,15 @@ def buffer (xs : List Value) : Exec Value := do
   set { s with memory := s.memory ++ xs.toArray }
   return .buffer s.memory.size xs.length
 
-private def expectInt : Value → Exec Int
+def expectInt : Value → Exec Int
   | .int i => if XLang.GenC.fits i then pure i else throw (.undefined "out of int32 range")
   | _ => throw (.undefined "expected int32")
 
-private def expectBool : Value → Exec Bool
+def expectBool : Value → Exec Bool
   | .bool b => pure b
   | _ => throw (.undefined "expected bool")
 
-private def checkType (t : Ty) (v : Value) : Exec Unit := do
+def checkType (t : Ty) (v : Value) : Exec Unit := do
   match t, v with
   | .other, _ => throw (.unsupported "type")
   | .i32, _ => discard (expectInt v)
@@ -69,17 +69,15 @@ private def checkType (t : Ty) (v : Value) : Exec Unit := do
   | .array, .buffer .. | .pointer, .ptr _ | .pointer, .buffer .. => pure ()
   | _, _ => throw (.undefined "type mismatch")
 
-private def declare (x : Id) (v : Value) : Exec Unit := do
+def declare (x : Id) (v : Value) : Exec Unit := do
   let a ← allocate v
   modify fun s => { s with locals := (x, a) :: s.locals }
 
 /-- Scope exit removes bindings but preserves changes through shared addresses,
     including when control leaves via break, continue or return. -/
-private def scope (env : Env) (action : Exec Value) : Exec Value := do
-  let saved := (← get).locals
-  modify fun s => { s with locals := env }
-  try action
-  finally modify fun s => { s with locals := saved }
+def scope (env : Env) (action : Exec Value) : Exec Value := ExceptT.mk fun s =>
+  let r := action.run { s with locals := env }
+  (r.1, { r.2 with locals := s.locals })
 
 def address (ev : Eval) : Expr → Exec Nat
   | .var x => do
@@ -108,13 +106,33 @@ def binary (op : XLang.Core.Op) (x y : Int) : Except Signal Value :=
     | some z => .ok (.int z)
     | none => .error (.undefined "undefined int32 arithmetic")
 
-private def invoke (code : Code) (ev : Eval) (id : Id) (args : List Value) : Exec Value := do
+/-- Explicit list recursions expose the left-to-right order to the simulation proof. -/
+def bindParams : List (Id × Ty) → List Value → Exec Unit
+  | [], [] => pure ()
+  | (name, ty) :: ps, v :: vs => do
+    checkType ty v
+    declare name v
+    bindParams ps vs
+  | _, _ => throw (.undefined "wrong arity")
+
+def statements (ev : Eval) : List Expr → Exec Value
+  | [] => pure .unit
+  | [e] => ev e
+  | e :: next :: es => do
+    let _ ← ev e
+    statements ev (next :: es)
+
+def arguments (ev : Eval) : List Expr → Exec (List Value)
+  | [] => pure []
+  | e :: es => do
+    let v ← ev e
+    return v :: (← arguments ev es)
+
+def invoke (code : Code) (ev : Eval) (id : Id) (args : List Value) : Exec Value := do
   let some fn := code.functions.find? (·.name == id) | throw (.unsupported "unknown function")
   unless args.length == fn.params.length do throw (.undefined "wrong arity")
   scope [] do
-    for (name, ty) in fn.params, v in args do
-      checkType ty v
-      declare name v
+    bindParams fn.params args
     let v ← try
       let v ← ev fn.body
       if fn.result == .unit then pure Value.unit
@@ -140,10 +158,7 @@ def eval (code : Code) : Nat → Eval
     | .var _ | .index .. | .deref _ => load (← address ev e)
     | .ref lhs => return .ptr (← address ev lhs)
     | .block xs =>
-      scope (← get).locals do
-        let mut v := Value.unit
-        for x in xs do v ← ev x
-        return v
+      scope (← get).locals (statements ev xs)
     | .decl x t init =>
       if t == .other then throw (.unsupported "declaration type")
       let v ← match init with
@@ -195,7 +210,9 @@ def eval (code : Code) : Nat → Eval
     | .ite c y n => if ← expectBool (← ev c) then ev y else ev n
     | .loop c b =>
       unless ← expectBool (← ev c) do return .unit
-      try discard (ev b)
+      try
+        let _ ← ev b
+        pure ()
       catch
         | .brk => return .unit
         | .cont => pure ()
@@ -207,7 +224,7 @@ def eval (code : Code) : Nat → Eval
     | .check c =>
       unless ← expectBool (← ev c) do throw .assertion
       return .unit
-    | .call id args => invoke code ev id (← args.mapM ev)
+    | .call id args => invoke code ev id (← arguments ev args)
     | .unsupported why => throw (.unsupported why)
 
 def execute (code : Code) (fuel : Nat) (fn : String) (args : List Value) (initial : Store := {}) :
