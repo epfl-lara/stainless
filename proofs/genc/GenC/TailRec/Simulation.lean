@@ -48,7 +48,7 @@ theorem Returns.source_correct (run : Returns r b vs v) (found : Contains c r.si
     refine ⟨t, ?_,keep⟩
     rw [source, run_branch _ _ _ _ _ _ _ (test.eval_emit typed fr c (by omega))]
     cases flag <;> exact hr
-  | @again args vs next v step tn _ ih =>
+  | @again tmp args vs next v stage step tn _ ih =>
     obtain ⟨k,ih⟩ := ih tn result
     refine ⟨max k (bound args r.ps) + 2, ?_⟩
     rintro (_ | _ | n) hn base s g fr
@@ -97,14 +97,14 @@ theorem Returns.target_correct (run : Returns r b vs v) (c : Code)
     rcases ih n (by omega) base s g fr with ⟨t,h,k⟩ | ⟨t,h,k,more⟩
     · exact .inl ⟨t,eq.trans h,k⟩
     · exact .inr ⟨t,eq.trans h,k,fun m hm => more m (by omega)⟩
-  | @again args vs next v step tn _ ih =>
+  | @again tmp args vs next v stage step tn _ ih =>
     obtain ⟨k,ih⟩ := ih tn
     refine ⟨max k (bound args r.ps) + 3, ?_⟩
     rintro (_ | _ | _ | n) hn base s g fr
     · omega
     · omega
     · omega
-    obtain ⟨t,h,gt,keep,regs⟩ := run_restart (n := n) c fresh g fr typed step tn (by omega)
+    obtain ⟨t,h,gt,keep,regs⟩ := run_restart (n := n) c fresh stage g fr typed step tn (by omega)
     refine .inr ⟨t,h,keep,?_⟩
     rintro (_ | _ | m) hm
     · omega

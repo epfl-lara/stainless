@@ -9,7 +9,12 @@ private def argument (s : String) : IO GenC.Value := do
 
 def main (args : List String) : IO Unit := do
   let path :: rest := args | throw (IO.userError "expected a GenC snapshot")
-  let p ← IO.ofExcept (GenC.read (← IO.FS.readFile path))
+  let text ← IO.FS.readFile path
+  if let ["--check-tail", after, fn] := rest then
+    IO.ofExcept (GenC.TailRec.checkSnapshots fn text (← IO.FS.readFile after))
+    IO.println s!"Checked SIR → TIR tail recursion elimination for {fn}"
+    return
+  let p ← IO.ofExcept (GenC.read text)
   match rest with
   | [] => IO.println s!"{repr p.stage}"
   | "--run" :: fn :: values =>
@@ -20,6 +25,7 @@ def main (args : List String) : IO Unit := do
     | .ok (.bool b) => IO.println b
     | .ok .unit => IO.println "()"
     | .ok _ => throw (IO.userError "expected scalar result")
+  | "--check-tail" :: _ => throw (IO.userError "expected TIR snapshot and function name")
   | ["--run"] => throw (IO.userError "missing function name")
   | [out] => IO.FS.writeFile out (GenC.write p)
-  | _ => throw (IO.userError "usage: genc FILE [OUTPUT | --run FUNCTION ARGS...]")
+  | _ => throw (IO.userError "usage: genc FILE [OUTPUT | --run FUNCTION ARGS... | --check-tail TIR FUNCTION]")

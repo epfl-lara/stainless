@@ -1,19 +1,21 @@
 # GenC trees in Lean
 
-[Plan](PLAN.md) · [Tree schema and codec](GenC/Syntax.lean) · [Projection](GenC/Project.lean) · [Semantics](GenC/Semantics.lean) · [Proofs](GenC/Properties.lean)
+[Plan](PLAN.md) · [Tail recursion proof](TAILREC.md) · [Tree schema and codec](GenC/Syntax.lean) · [Projection](GenC/Project.lean) · [Semantics](GenC/Semantics.lean) · [Proofs](GenC/Properties.lean)
 
 This Lake package uses the S-expression parser, metadata decoder and signed
-arithmetic proofs from [XLang](../xlang). The checked-in examples need only
-Lean and the adjacent XLang package. From `proofs/genc` run
+arithmetic proofs from [XLang](../xlang). The library requires only Lean and the adjacent XLang package.
+The test suite also reads the GenC Scala sources to detect changes. From `proofs/genc` run
 
 ```sh
 Tests/check.sh
+lake exe genc Tests/StructInlining.genc --check-tail Tests/TailRecElim.genc accumulate
 lake exe genc Tests/Scala2IR.genc --run viaCall 5
 lake exe genc Tests/IR2C.genc --run viaCall 5
 lake exe genc Tests/IR2C.genc /tmp/rewritten.genc
 ```
 
-Both calls return 15. The first tree contains a recursive function and the
+The checker validates a tail elimination without running the function.
+Both calls to viaCall return 15. The first tree contains a recursive function and the
 last contains the loop produced by tail-call elimination. Without an output
 path or `--run`, the tool checks the snapshot and prints its phase. The CLI
 accepts signed decimal integers and booleans and uses 1024 levels of fuel.
@@ -101,8 +103,9 @@ globals, indirect calls, manual C bodies, general casts, pointer arithmetic,
 VLA initialization, mutable struct fields, class hierarchies, unions, goto,
 and widths other than signed int32. Unsupported bodies can be present in
 uncalled functions. Projection rejects global declarations and ambiguous
-function names. A proof that each Scala transformation preserves behavior
-and a formal connection to a C language semantics remain open.
+function names. The [tail recursion theorem](TAILREC.md) covers validated pairs of direct
+self-recursive functions. General pass correctness and a formal connection
+to a C language semantics remain open.
 
 ## Cross-language tests
 
