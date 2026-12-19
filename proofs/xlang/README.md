@@ -9,6 +9,8 @@ command line tool have no external package dependencies.
 lake build
 lake env lean Tests/Syntax.lean
 lake exe xlang Tests/Sum.xlang
+lake exe xlang Tests/Sum.xlang --eval sum 5
+lake env lean Tests/Core.lean
 lake exe xlang Tests/Sum.xlang /tmp/rewritten.xlang
 ```
 
