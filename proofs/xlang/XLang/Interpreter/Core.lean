@@ -107,4 +107,15 @@ def run (fs : List Fun) : Nat → Dispatch
     (find id fs).next fun f =>
       (bind f.params args).next fun env => eval (run fs n) env f.body
 
+/-- A lambda whose arguments and free variables are scalar. Apply with
+the defining environment, giving the new parameters precedence. -/
+structure Closure where
+  params : List String
+  body : Expr
+  captured : Env
+
+def Closure.apply (f : Closure) (fs : List Fun) (vs : List Value) : Nat → Result Value
+  | 0 => .outOfFuel
+  | n+1 => (bind f.params vs).next fun bs => eval (run fs n) (bs ++ f.captured) f.body
+
 end XLang.Core
