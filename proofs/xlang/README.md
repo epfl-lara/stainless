@@ -120,3 +120,10 @@ Run `Tests/genc.sh` with a C compiler supporting the undefined behavior
 sanitizer. It exports ArrayAlgorithms, passes the snapshot through Lean, runs
 GenC on the rewritten snapshot, compiles the emitted C and compares return
 values and array contents against the Lean interpreter on 35 runs.
+
+[Agreement/Arrays.lean](agreement/Agreement/Arrays.lean) defines a representation
+relation for first-order values. It proves correspondence of lengths, reads
+and writes with the final array semantics. `Runtime.update_correct` also proves
+that a successful in-place update is visible at the same address, leaves every
+other address unchanged and produces contents related to the functional
+`Stainless.Semantics.array_set` result.

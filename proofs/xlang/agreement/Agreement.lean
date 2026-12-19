@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Agreement.Arrays
 import XLang.Interpreter.Read
 import XLang.Proofs.Simplify
 import Stainless.Semantics
