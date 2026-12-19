@@ -71,3 +71,11 @@ fixed-width arithmetic. Structural comparison is limited to immutable keys.
 It reports missing operations separately from contract violations.
 The agreement theorem above concerns `--eval`. Extensions in `--run` are
 tested, with their formal correspondence still to be established.
+
+Mutable locals and array objects use distinct heap locations. The interpreter
+checks loop invariants and handles early returns, swaps and snapshots of flat
+arrays. It treats read and modification sets as specifications and relies on
+Stainless for their verification. Tests include 35 input/output and heap
+checks on the existing GenC array benchmark. The interoperability test uses
+batched evaluation for that benchmark to avoid repeated JVM class generation
+for its IO dependency.

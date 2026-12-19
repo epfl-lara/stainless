@@ -14,3 +14,14 @@ for codegen in false true; do
   "$stainless" --import-xlang="$dir/lean.xlang" --eval --functions=testSum --codegen="$codegen" > "$dir/result"
   grep -F 'BigInt("15")' "$dir/result"
 done
+
+"$stainless" --skip-verification --export-xlang="$dir/arrays.xlang" \
+  ../../frontends/benchmarks/genc/valid/ArrayAlgorithms.scala Tests/ArrayCalls.scala
+lake env lean --run Tests/Arrays.lean "$dir/arrays.xlang"
+for f in sortedHead reversedHead; do
+  answer=$(.lake/build/bin/xlang "$dir/arrays.xlang" --run "$f")
+  for codegen in false true; do
+    "$stainless" --import-xlang="$dir/arrays.xlang" --batched --eval --functions="$f" --codegen="$codegen" > "$dir/result"
+    grep -A1 'Body evaluates to' "$dir/result" | grep -E "  $answer$"
+  done
+done
