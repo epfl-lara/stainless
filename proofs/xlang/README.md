@@ -7,6 +7,7 @@ command line tool have no external package dependencies.
 
 ```sh
 lake build
+Tests/check.sh
 lake env lean Tests/Syntax.lean
 lake exe xlang Tests/Sum.xlang
 lake exe xlang Tests/Sum.xlang --eval sum 5
@@ -47,6 +48,7 @@ Build the optional agreement library in a Stainless checkout.
 ```sh
 cd agreement
 lake build
+Tests/check.sh
 ```
 
 [Agreement.execute_eq](agreement/Agreement.lean) relates successful linking

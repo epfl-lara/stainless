@@ -107,3 +107,11 @@ jobs:
       if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/lean/lean-toolchain') != '' }}
       working-directory: proofs/lean
       run: lake build
+    - name: Check XLang snapshots and agreement with Stainless
+      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/xlang/lean-toolchain') != '' }}
+      working-directory: proofs/xlang
+      run: |
+        Tools/schema.sh --check
+        Tests/check.sh
+        cd agreement
+        lake build

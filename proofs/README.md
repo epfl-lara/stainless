@@ -51,3 +51,10 @@ definitions and commit them with it; a test fails while they are out of date:
 ```sh
 sbt stainless-proofs/run
 ```
+
+## XLang snapshots
+
+The independent [XLang package](xlang/README.md) reads and writes snapshots of
+the initial Scala frontend trees. It includes a direct interpreter and proofs
+of serialization and selected transformations. Its optional agreement library
+relates a first-order fragment and array operations to the final semantics here.

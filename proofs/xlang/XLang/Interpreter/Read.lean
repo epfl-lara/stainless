@@ -16,13 +16,18 @@ def binder (x : SExpr) : Except String String := do
 structure Decl where
   id : String
   params : List String
+  paramTypes : List SExpr
+  resultType : SExpr
   body : SExpr
   flags : List SExpr
   deriving Repr
 
 def declaration (d : SExpr) : Except String Decl := do
-  let (_, [.atom id, _, .list ps, _, body, .list flags]) := d.view | throw "invalid function"
-  return ⟨id, ← ps.mapM binder, body, flags⟩
+  let (_, [.atom id, _, .list ps, ret, body, .list flags]) := d.view | throw "invalid function"
+  let types ← ps.mapM fun param => do
+    let ("val", [_, t, _]) := param.view | throw "expected a typed parameter"
+    return t
+  return ⟨id, ← ps.mapM binder, types, ret, body, flags⟩
 
 def Program.definitions (p : Program) (i : Nat) : List SExpr :=
   (p.tree.items.drop 6).flatMap fun u => (u.items[i]?.map items).getD []
@@ -48,6 +53,8 @@ def Program.resolve (p : Program) (fs : List Decl) (name : String) : Except Stri
 
 namespace Core
 
+def scalarType (t : SExpr) : Bool := t.view.1 == "Int" || t.view.1 == "Bool"
+
 def operator : String → Option Op
   | "+" => some .add
   | "-" => some .sub
@@ -69,11 +76,18 @@ def project : Nat → SExpr → Except String Expr
       let some n := s.toInt? | throw "invalid integer"
       return .lit (.int n)
     | ("bool", [.atom b]) => return .lit (.bool (b == "true"))
-    | ("var", .atom id :: _) => return .var id
+    | ("var", [.atom id, tp, _]) =>
+      unless scalarType tp do throw s!"unsupported variable type {tp.view.1}"
+      return .var id
     | ("let", [v, a, b]) => return .letE (← binder v) (← sub a) (← sub b)
     | ("ite", [c, a, b]) => return .ite (← sub c) (← sub a) (← sub b)
     | ("neg", [a]) => return .bin .sub (.lit (.int 0)) (← sub a)
     | ("not", [a]) => return .ite (← sub a) (.lit (.bool false)) (.lit (.bool true))
+    | ("and", [.list xs]) =>
+      return (← xs.mapM sub).foldr (fun x acc => .ite x acc (.lit (.bool false))) (.lit (.bool true))
+    | ("or", [.list xs]) =>
+      return (← xs.mapM sub).foldr (fun x acc => .ite x (.lit (.bool true)) acc) (.lit (.bool false))
+    | ("=>", [a,b]) => return .ite (← sub a) (← sub b) (.lit (.bool true))
     | ("assume", [c, b]) | ("require", [c, b]) | ("assert", [c, _, b]) =>
       return .require (← sub c) (← sub b)
     | ("!", [b, _]) | ("decreases", [_, b]) => sub b
@@ -110,6 +124,8 @@ def prepare (fs : List Decl) (entry : String) : Except String (List Fun) := do
       if wave.contains f.id then
         if f.flags.any (fun flag => flag.view.1 == "extern") then
           throw s!"missing interpretation for {f.id}"
+        unless scalarType f.resultType && f.paramTypes.all scalarType do
+          throw s!"unsupported signature for {f.id}, expected only BigInt or Boolean"
         let e ← project f.body.depth f.body
         result := ⟨f.id, f.params, e⟩ :: result
         done := done.insert f.id
