@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 lake build
+lake env lean -DwarningAsError=true Tests/ScalaSources.lean
+lake env lean -DwarningAsError=true --run Tests/TailRec.lean
 lake env lean -DwarningAsError=true --run Tests/Syntax.lean Tests/*.genc
 lake env lean -DwarningAsError=true --run Tests/Execution.lean Tests/*.genc
 lake env lean -DwarningAsError=true Tests/Arrays.lean

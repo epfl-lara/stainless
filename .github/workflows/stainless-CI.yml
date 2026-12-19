@@ -39,8 +39,8 @@ jobs:
     - id: proofs
       name: Check whether the pull request changes the proofs, the code, or both
       # A pull request that only changes proofs/ runs only the tests of the semantics: the test
-      # shards run without doing anything. One that changes neither proofs/ nor the inox submodule doesn't build
-      # the Lean proofs, which depend on nothing else. A failed check only means that all run.
+      # shards run without doing anything. Lean also checks GenC Scala sources and the
+      # trees emitted before and after tail recursion elimination. On failure run all checks.
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       continue-on-error: true
       shell: bash
@@ -53,9 +53,9 @@ jobs:
         if ! grep -qv '^proofs/' <<< "$files"; then
           echo "only=true" >> "$GITHUB_OUTPUT"
           echo "The pull request only changes proofs/: only the tests of the semantics run." | tee -a "$GITHUB_STEP_SUMMARY"
-        elif ! grep -qE '^(proofs/|inox$)' <<< "$files"; then
+        elif ! grep -qE '^(proofs/|inox$|core/src/main/scala/stainless/genc/)' <<< "$files"; then
           echo "none=true" >> "$GITHUB_OUTPUT"
-          echo "The pull request changes neither proofs/ nor Inox: the Lean proofs aren't built." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Skipping Lean checks for changes outside proofs/, Inox and GenC." | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - id: lookup
       name: Look for a passing PR run of the same tree

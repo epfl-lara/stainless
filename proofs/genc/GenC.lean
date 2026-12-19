@@ -1,3 +1,3 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import GenC.Properties
-import GenC.TailRec.Simulation
+import GenC.TailRec.Check

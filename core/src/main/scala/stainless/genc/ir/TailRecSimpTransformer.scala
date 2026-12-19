@@ -8,6 +8,8 @@ import Operators._
 import IRs._
 import scala.collection.mutable
 
+// The Lean validator compares the input before this simplifier to the final loop.
+// See proofs/genc/TAILREC.md for the admitted SIR forms and proof obligations.
 final class TailRecSimpTransformer extends Transformer(SIR, SIR) with NoEnv {
   import from._
 

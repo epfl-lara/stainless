@@ -26,8 +26,7 @@ on:
         default: ''
       skip-lean-proofs:
         description: >
-          Don't build the Lean proofs of the semantics, for a change to neither proofs/ nor Inox,
-          on which nothing else in them depends
+          Skip Lean checks for a change outside proofs/, Inox and GenC
         type: boolean
         default: false
     outputs:
@@ -119,3 +118,8 @@ jobs:
       if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/genc/lean-toolchain') != '' }}
       working-directory: proofs/genc
       run: Tests/check.sh
+    - name: Validate Scala tail recursion elimination against the Lean proof
+      if: ${{ !inputs.skip-lean-proofs && hashFiles('proofs/genc/Tests/tailrec.sh') != '' }}
+      run: |
+        sbt -batch stainless-dotty/stage
+        proofs/genc/Tests/tailrec.sh

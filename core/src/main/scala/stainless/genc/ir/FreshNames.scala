@@ -14,6 +14,7 @@ import inox.utils.UniqueCounter
  *  have a name of its own, as long as the program does not use it (see
  *  `unused`).
  */
+// Lean checks the resulting names (Fresh and Staging in proofs/genc/GenC/TailRec/Frame.lean).
 private[genc] final class FreshNames[S <: IR](val ir: S):
   import ir.{ClassDef, FunDef, Prog, Type, TypeDefType, ValDef}
 

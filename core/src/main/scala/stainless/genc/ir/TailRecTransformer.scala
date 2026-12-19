@@ -112,6 +112,8 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     *    end of the body leaves the function. Non-Unit functions need none: the Normaliser puts a
     *    `return` at the end of every path of their bodies.
     */
+  // Lean: proofs/genc/GenC/TailRec/Rewrite.lean (Rewrite.tir and target).
+  // The projection is checked against actual output in proofs/genc/Tests/tailrec.sh.
   private def rewriteToALoop(fd: FunDef): FunDef = fd.body match {
     case FunBodyAST(body) =>
       val newParams = fd.params.map(p => ValDef(freshNames(p.id), p.typ, isVar = true))
@@ -133,6 +135,8 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
     * next iteration of the loop that `rewriteToALoop` puts around `body`. Returns the new body and
     * whether one of the jumps is a `goto labelName`.
     */
+  // Lean: run_restart in proofs/genc/GenC/TailRec/Rewrite.lean proves the
+  // Continue case. The nested-loop Goto case is outside the certificate.
   private def replaceRecursiveCalls(fd: FunDef, body: Expr, valdefs: List[ValDef], labelName: => String): (Expr, Boolean) = {
     var usesLabel = false
     val replacer = new Transformer(from, from) {
@@ -164,6 +168,7 @@ final class TailRecTransformer(val ctx: inox.Context) extends Transformer(SIR, T
   }
 
   /* Replace the bindings in the function body with the mapped variables */
+  // Lean: Term.emit and Computes.eval_emit in proofs/genc/GenC/TailRec/Rewrite.lean.
   private def replaceBindings(mapping: Map[ValDef, ValDef], funBody: Expr): Expr = {
     val replacer = new Transformer(from, from) with NoEnv {
       // Only the bindings: the fields of a class are ValDefs too, and one may be equal to a parameter

@@ -128,6 +128,12 @@ def arguments (ev : Eval) : List Expr → Exec (List Value)
     let v ← ev e
     return v :: (← arguments ev es)
 
+def equalValue : Value → Value → Option Bool
+  | .int a, .int b => some (a == b)
+  | .bool a, .bool b => some (a == b)
+  | .ptr a, .ptr b => some (a == b)
+  | _, _ => none
+
 def invoke (code : Code) (ev : Eval) (id : Id) (args : List Value) : Exec Value := do
   let some fn := code.functions.find? (·.name == id) | throw (.unsupported "unknown function")
   unless args.length == fn.params.length do throw (.undefined "wrong arity")
@@ -195,11 +201,8 @@ def eval (code : Code) : Nat → Eval
     | .equal l r =>
       let x ← ev l
       let y ← ev r
-      match x, y with
-      | .int a, .int b => return .bool (a == b)
-      | .bool a, .bool b => return .bool (a == b)
-      | .ptr a, .ptr b => return .bool (a == b)
-      | _, _ => throw (.unsupported "equality")
+      let some b := equalValue x y | throw (.unsupported "equality")
+      return .bool b
     | .neg a => return .bool (!(← expectBool (← ev a)))
     | .and l r =>
       if ← expectBool (← ev l) then return .bool (← expectBool (← ev r))

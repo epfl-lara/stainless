@@ -4,11 +4,10 @@ import GenC.TailRec.Rules
 namespace GenC.TailRec
 
 /-- Scala TailRecTransformer.rewriteToALoop and replaceRecursiveCalls.
-    The three columns name the original parameter, mutable copy and staging cell. -/
+    Each parameter gets a mutable copy. Each call site then gets its own temporaries. -/
 structure Slot where
   param : Id
   reg : Id
-  tmp : Id
   ty : Ty
   deriving Repr
 
@@ -18,9 +17,11 @@ abbrev Values := Slot → Value
 structure Fresh (ps : List Slot) : Prop where
   params : (ps.map Slot.param).Nodup
   regs : (ps.map Slot.reg).Nodup
-  temps : (ps.map Slot.tmp).Nodup
   init : ∀ p ∈ ps, p.param ∉ ps.map Slot.reg
-  step : ∀ p ∈ ps, p.reg ∉ ps.map Slot.tmp
+
+structure Staging (ps : List Slot) (tmp : Names) : Prop where
+  temps : (ps.map tmp).Nodup
+  step : ∀ p ∈ ps, p.reg ∉ ps.map tmp
 
 def Typed (ps : List Slot) (vs : Values) : Prop := ∀ p ∈ ps, Fits p.ty (vs p)
 
@@ -167,17 +168,17 @@ theorem declare_all {c : Code} {n : Nat} {src dst : Names} {old : Values}
       (fun q h => ready q (List.mem_cons_of_mem _ h))
 
 
-def copies (ps : List Slot) :=
-  ps.map fun p => Expr.assign (.var p.reg) (.var p.tmp)
+def copies (ps : List Slot) (tmp : Names) :=
+  ps.map fun p => Expr.assign (.var p.reg) (.var (tmp p))
 
 /-- All right hand sides have already been saved. No subsequent write can change
     a staged value, even for permutations such as f(x,y) calling f(y,x). -/
-theorem copy_all (c : Code) (n : Nat) {old next : Values}
+theorem copy_all (c : Code) (n : Nat) {tmp : Names} {old next : Values}
     (g : Good base s) (fresh : (ps.map Slot.reg).Nodup)
-    (disj : ∀ p ∈ ps, p.reg ∉ ps.map Slot.tmp)
-    (regs : Frame base s ps Slot.reg old) (temps : Frame base s ps Slot.tmp next)
+    (disj : ∀ p ∈ ps, p.reg ∉ ps.map tmp)
+    (regs : Frame base s ps Slot.reg old) (temps : Frame base s ps tmp next)
     (typed : Typed ps next) :
-    ∃ t, Prefix (eval c (n+2)) (copies ps) s t ∧ Keeps base s t ∧ t.locals = s.locals ∧ t.memory.size = s.memory.size ∧
+    ∃ t, Prefix (eval c (n+2)) (copies ps tmp) s t ∧ Keeps base s t ∧ t.locals = s.locals ∧ t.memory.size = s.memory.size ∧
       Frame base t ps Slot.reg next ∧
       ∀ x v, x ∉ ps.map Slot.reg → Local base s x v → Local base t x v := by
   induction ps generalizing s with
@@ -190,7 +191,7 @@ theorem copy_all (c : Code) (n : Nat) {old next : Values}
     obtain ⟨i, lo, l, m, uniq⟩ := regs p (by simp)
     obtain ⟨hi, _⟩ := Array.getElem?_eq_some_iff.mp m
     let u := {s with memory := s.memory.set i (next p)}
-    have step : (eval c (n+2) (.assign (.var p.reg) (.var p.tmp))).run s = (.ok .unit,u) := by
+    have step : (eval c (n+2) (.assign (.var p.reg) (.var (tmp p)))).run s = (.ok .unit,u) := by
       have read := (temps p (by simp)).read (typed p (by simp)).init c n
       rw [eval]
       simp only [address, run_bind, run_get, l, run_pure, read]
@@ -209,7 +210,7 @@ theorem copy_all (c : Code) (n : Nat) {old next : Values}
       intro q h
       apply same _ _ _ (regs q (List.mem_cons_of_mem _ h))
       exact fun eq => fresh.1 (eq ▸ List.mem_map_of_mem h)
-    have saved : Frame base u ps Slot.tmp next := by
+    have saved : Frame base u ps tmp next := by
       intro q h
       apply same _ _ _ (temps q (List.mem_cons_of_mem _ h))
       exact fun eq => (disj p (by simp)).2 (eq ▸ List.mem_map_of_mem h)
