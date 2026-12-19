@@ -91,3 +91,19 @@ This is a subset of Scala execution. In particular the model does not implement
 trait linearization, custom equality, inherited field initialization, callbacks
 to native code, deep mutable snapshots, quantifier solving or choice. It assumes
 well-typed inputs and erases type arguments when evaluating bodies.
+
+## Transformation theorems
+
+* [Simplify](XLang/Proofs/Simplify.lean) proves literal folding and identity-let
+  elimination preserve every call in mutually recursive programs. The agreement
+  module lifts this to Stainless calls via `simplified_call`.
+* [Assignments](XLang/Proofs/Assignments.lean) proves a tail block of scalar
+  assignments and branches has the same result under in-place binding updates
+  and nested immutable lets. It assumes distinct local identifiers and excludes
+  aliased locations, escaping closures and loops.
+* [Dispatch](XLang/Proofs/Dispatch.lean) proves that a table of direct targets
+  constructed from ancestor chains selects the same implementation and capture
+  environment as dynamic lookup for a receiver in the table.
+
+These statements concern Lean transformations on the indicated fragments.
+They do not prove the full Scala extraction passes.

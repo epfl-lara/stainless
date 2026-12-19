@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import XLang.Interpreter.Read
+import XLang.Proofs.Simplify
 import Stainless.Semantics
 
 /-!
@@ -215,5 +216,11 @@ theorem execute_eq (p : Program) (name : String) (args : List Value)
     .ok (Semantics.call O (program fs) n entry [] [] (args.map value)) := by
   rw [execute, h, run_eq]
   rfl
+
+omit hc in
+theorem simplified_call (fs : List Fun) (id : String) (vs : List Value) :
+    Semantics.call O (program (fs.map simplifyFun)) n id [] [] (vs.map value) =
+    Semantics.call O (program fs) n id [] [] (vs.map value) := by
+  rw [run_eq, run_eq, run_simplified]
 
 end XLang.Core.Agreement

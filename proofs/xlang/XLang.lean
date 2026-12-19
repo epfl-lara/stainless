@@ -5,3 +5,6 @@ import XLang.Syntax.Program
 import XLang.Interpreter.Core
 import XLang.Interpreter.Read
 import XLang.Interpreter.Functional
+import XLang.Proofs.Simplify
+import XLang.Proofs.Assignments
+import XLang.Proofs.Dispatch

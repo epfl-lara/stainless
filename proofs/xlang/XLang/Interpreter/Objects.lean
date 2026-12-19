@@ -99,16 +99,22 @@ def methodOwner (f : Decl) : Option String :=
     | _ => none
 
 /-- Overrides share symbol references. Display names alone are ambiguous. -/
+def methodAt (ctx : Context) (method id : String) : Option (String × Env) := do
+  let target := ctx.symbols.lookup method
+  let c ← ctx.classes.find? (·.id == id)
+  let f ← ctx.functions.find? fun f =>
+    (f.id == method || (target.isSome && ctx.symbols.lookup f.id == target)) &&
+    (methodOwner f == some id || (f.id == method && methodOwner f == none))
+  return (f.id, c.captured)
+
+def resolveMethod (ctx : Context) (method : String) (chain : List String) :=
+  chain.findSome? (methodAt ctx method)
+
 def dispatch (ctx : Context) (v : Value) (method : String) : Exec (String × Env) := do
   let (receiver, _) ← object v
-  let target := ctx.symbols.lookup method
-  for id in ← ancestors ctx receiver do
-    let c ← ctx.classOf id
-    let found := ctx.functions.find? fun f =>
-      (f.id == method || (target.isSome && ctx.symbols.lookup f.id == target)) &&
-      (methodOwner f == some id || (f.id == method && methodOwner f == none))
-    if let some f := found then return (f.id, ("",v) :: c.captured)
-  throw (.unsupported s!"method {method} of {receiver}")
+  let some (target, captured) := resolveMethod ctx method (← ancestors ctx receiver)
+    | throw (.unsupported s!"method {method} of {receiver}")
+  return (target, ("",v) :: captured)
 
 /-- Run the finalizer on normal exit, early return and program exceptions.
 An interpreter failure is never converted to a catchable exception. -/
