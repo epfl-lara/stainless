@@ -32,3 +32,27 @@ fixture has its absolute unit path replaced with a relative one.
 The schema checks structure. Treat imports as trusted programs, as with the
 Scala reader. In particular no theorem here certifies that a snapshot came
 from the Scala frontend.
+
+## The executable core and agreement
+
+`Core.link` selects the requested name (or document-local identifier), traverses
+reachable calls, and projects their bodies to a first-order syntax. It supports
+BigInt and boolean values, let, negation, arithmetic, JVM division and remainder,
+order comparisons, conditionals, recursive calls and contracts. A failed contract
+gets stuck. An unknown definition, missing external implementation or unsupported
+expression fails linking. The CLI supplies 256 levels of call fuel.
+
+Build the optional agreement library in a Stainless checkout.
+
+```sh
+cd agreement
+lake build
+```
+
+[Agreement.execute_eq](agreement/Agreement.lean) relates successful linking
+to the generated `Stainless.Semantics.call` on the embedding of the linked
+program for every argument list, fuel and oracle. It includes stuck and exhausted
+runs. [Agreement.eval_eq](agreement/Agreement.lean) proves the corresponding
+expression lemma by mutual induction with arguments. This proves agreement
+after projection. Correctness of Scala extraction, projection from raw syntax,
+and later Stainless transformations are separate obligations.

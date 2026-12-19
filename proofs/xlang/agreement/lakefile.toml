@@ -1,0 +1,14 @@
+name = "XLangAgreement"
+defaultTargets = ["Agreement"]
+
+[[require]]
+name = "StainlessXLang"
+path = ".."
+
+[[require]]
+name = "StainlessSemantics"
+path = "../../lean"
+
+[[lean_lib]]
+name = "Agreement"
+moreLeanArgs = ["-DwarningAsError=true"]

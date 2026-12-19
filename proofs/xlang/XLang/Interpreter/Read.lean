@@ -119,12 +119,15 @@ def prepare (fs : List Decl) (entry : String) : Except String (List Fun) := do
   unless todo.isEmpty do throw s!"unknown functions {todo.toList}"
   return result.reverse
 
-def execute (p : Program) (name : String) (args : List Value) (fuel : Nat) :
-    Except String (Result Value) := do
+def link (p : Program) (name : String) : Except String (List Fun × String) := do
   let fs ← p.functions
   let entry ← p.resolve fs name
-  let functions ← prepare fs entry
-  return run functions fuel entry args
+  return (← prepare fs entry, entry)
+
+def execute (p : Program) (name : String) (args : List Value) (fuel : Nat) :
+    Except String (Result Value) := do
+  let (fs, entry) ← link p name
+  return run fs fuel entry args
 
 end Core
 end XLang
