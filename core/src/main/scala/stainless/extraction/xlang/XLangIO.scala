@@ -22,6 +22,17 @@ object XLangIO {
   def write(units: Seq[UnitData]): String = new Printer().program(units)
   def read(text: String): Seq[UnitData] = new XLangReader(text).program()
 
+  private[stainless] def appendQuoted(out: StringBuilder, s: String): Unit = {
+    out += '"'
+    s.foreach {
+      case '"' => out ++= "\"\""
+      case c if c == '\\' || c.isControl || c.isSurrogate =>
+        out ++= "\\u{" ++= c.toInt.toHexString += '}'
+      case c => out += c
+    }
+    out += '"'
+  }
+
   private class Printer {
     // Names are diagnostic. References are document-local and shared across units.
     private val ids = MutableOrderedMap.empty[Identifier, String]
@@ -36,16 +47,7 @@ object XLangIO {
       out ++= "  " * indent.min(24)
     }
 
-    private def string(s: String): Unit = {
-      out += '"'
-      s.foreach {
-        case '"' => out ++= "\"\""
-        case c if c == '\\' || c.isControl || c.isSurrogate =>
-          out ++= "\\u{" ++= c.toInt.toHexString += '}'
-        case c => out += c
-      }
-      out += '"'
-    }
+    private def string(s: String): Unit = appendQuoted(out, s)
 
     private def list(xs: IterableOnce[?], indent: Int): Unit = {
       out += '('

@@ -1,0 +1,14 @@
+name = "StainlessGenC"
+defaultTargets = ["GenC", "genc"]
+
+[[require]]
+name = "StainlessXLang"
+path = "../xlang"
+
+[[lean_lib]]
+name = "GenC"
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_exe]]
+name = "genc"
+root = "Main"

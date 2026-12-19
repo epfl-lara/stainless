@@ -73,6 +73,7 @@ trait MainHelpers extends inox.MainHelpers { self =>
       "  - termination: each solver call takes at most n / 100 seconds"),
     optJson -> Description(General, "Output verification and termination reports to a JSON file"),
     genc.optOutputFile -> Description(General, "File name for GenC output"),
+    genc.optExportTrees -> Description(General, "Write GenC IR and C tree snapshots to a directory"),
     genc.optIncludes -> Description(General, "Add includes in GenC output"),
     optWatch -> Description(General, "Re-run stainless upon file changes"),
     optWatchJson -> Description(General, "In watch mode, export JSON verification after every file change"),
