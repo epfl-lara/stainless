@@ -22,6 +22,8 @@ object Symbol {
   private val counter = new inox.utils.UniqueCounter[Unit]
 
   def apply(name: String) = new Symbol(name, counter.nextGlobal)
+
+  private[stainless] def fromPath(path: Seq[String]): Symbol = new Symbol(path, counter.nextGlobal)
 }
 
 class SymbolIdentifier private[stainless](id: Identifier, val symbol: Symbol)

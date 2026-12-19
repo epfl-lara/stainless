@@ -51,6 +51,15 @@ Princess (branch compiled for Scala 3). It includes the Z3 native API for Linux
 Stainless falls back to the Z3 executable; use the option `--solvers=smt-z3` to
 rely on the executable explicitly.
 
+To save the initial Stainless trees and verify them again without the Scala sources, run
+
+```sh
+stainless --export-xlang=hello.xlang HelloStainless.scala
+stainless --import-xlang=hello.xlang
+```
+
+See [the XLang snapshot format](docs/XLang.md) for the syntax, the extraction boundary and the assumptions of replay.
+
 ## Using Stainless as a compiler plugin (to verify and run programs)
 
 The `stainless` script only verifies programs. To also compile and **run** a Stainless program, use

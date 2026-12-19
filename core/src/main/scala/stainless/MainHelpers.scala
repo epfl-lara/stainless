@@ -79,6 +79,8 @@ trait MainHelpers extends inox.MainHelpers { self =>
     optCompact -> Description(General, "Print only invalid elements of summaries"),
     optExtendedSummary -> Description(General, "Print an extended summary of all Stainless phases"),
     frontend.optBatchedProgram -> Description(General, "Process the whole program together, skip dependency analysis"),
+    frontend.optExportXLang -> Description(General, "Write the initial XLang trees to FILE before preprocessing"),
+    frontend.optImportXLang -> Description(General, "Read initial XLang trees from FILE in place of Scala sources"),
     frontend.optKeep -> Description(General, "Keep library objects marked by @keepFor(g) for some g in g1,g2,... (implies --batched)"),
     frontend.optClasspath -> Description(General, "Add the given directories and JARs to the classpath; Stainless reads the definitions the program uses from their TASTy files"),
     utils.Caches.optCacheDir -> Description(General, "Specify the directory in which cache files should be stored"),
@@ -185,7 +187,18 @@ trait MainHelpers extends inox.MainHelpers { self =>
 
     val ctx = super.processOptions(files, options)
 
-    if (ctx.options.findOptionOrDefault(inox.optNoColors)) {
+    val plain = ctx.options.findOptionOrDefault(inox.optNoColors)
+    if (ctx.options.findOption(frontend.optImportXLang).isDefined) {
+      // The snapshot carries source locations for diagnostics, but the referenced
+      // paths are supplied by the input and need not exist on this machine.
+      val sections = ctx.reporter.debugSections
+      val reporter = if (plain) new stainless.PlainTextReporter(sections) {
+        override def getLine(pos: inox.utils.Position) = None
+      } else new stainless.DefaultReporter(sections) {
+        override def getLine(pos: inox.utils.Position) = None
+      }
+      Context.withReporter(reporter)(ctx)
+    } else if (plain) {
       val reporter = new stainless.PlainTextReporter(ctx.reporter.debugSections)
       Context.withReporter(reporter)(ctx)
     } else ctx
