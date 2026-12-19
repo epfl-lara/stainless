@@ -34,6 +34,9 @@ class NamedLeonPhase[F, T](val name: String,
     val res = context.timers.genc.get(name).run {
       underlying.run(p)
     }
+    context.options.findOption(optExportTrees).foreach { dir =>
+      GenCTrees.exportPhase(dir, name, res)
+    }
     if (debugTrees) {
       context.reporter.debug("\n")
       context.reporter.debug("-" * 100)

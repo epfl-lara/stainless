@@ -12,6 +12,13 @@ package object genc {
     val parser = inox.OptionParsers.stringParser
   }
 
+  object optExportTrees extends inox.OptionDef[String] {
+    val name = "genc-export-trees"
+    val default = ""
+    val usageRhs = "directory"
+    val parser = inox.OptionParsers.stringParser
+  }
+
   object optIncludes extends inox.OptionDef[Seq[String]] {
     val name = "genc-includes"
     val default = Seq()
