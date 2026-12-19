@@ -53,23 +53,27 @@ static STAINLESS_FUNC_PURE int32_t countZeros(array_int32 a, int32_t from, int32
     array_int32 a_0 = a;
     int32_t from_0 = from;
     int32_t acc_0 = acc;
-    label_0: ;
-        while (true) {
-            int32_t i = from_0;
-            while (i < a_0.length) {
-                if (a_0.data[i] == 0) {
-                    array_int32 a_0_0 = a_0;
-                    int32_t from_0_0 = i + 1;
-                    int32_t acc_0_0 = acc_0 + 1;
-                    a_0 = a_0_0;
-                    from_0 = from_0_0;
-                    acc_0 = acc_0_0;
-                    goto label_0;
-                }
-                i = i + 1;
+    while (true) {
+        int32_t i = from_0;
+        bool restart_0 = false;
+        while (i < a_0.length) {
+            if (a_0.data[i] == 0) {
+                array_int32 a_0_0 = a_0;
+                int32_t from_0_0 = i + 1;
+                int32_t acc_0_0 = acc_0 + 1;
+                a_0 = a_0_0;
+                from_0 = from_0_0;
+                acc_0 = acc_0_0;
+                restart_0 = true;
+                break;
             }
-            return acc_0;
-        };
+            i = i + 1;
+        }
+        if (restart_0) {
+            continue;
+        }
+        return acc_0;
+    }
 }
 
 void main(void) {

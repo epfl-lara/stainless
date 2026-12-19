@@ -79,6 +79,8 @@ private def expr : Nat → SExpr → Expr
     | .list [.atom "If", c, y] => .ite (sub c) (sub y) .unit
     | .list [.atom "IfElse", c, y, n] => .ite (sub c) (sub y) (sub n)
     | .list [.atom "While", c, b] => .loop (sub c) (sub b)
+    | .list [.atom "Labeled", .atom l, body] => .labeled (name l) (sub body)
+    | .list [.atom "Goto", .atom l] => .gotoLabel (name l)
     | .list [.atom "Break"] => .brk
     | .list [.atom "Continue"] => .cont
     | .list [.atom "Return", a] => .ret (sub a)

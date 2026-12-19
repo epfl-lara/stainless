@@ -20,6 +20,7 @@ inductive Signal where
   | assertion
   | returned (v : Value)
   | brk | cont
+  | gotoLabel (label : Id)
   deriving Repr, BEq
 
 abbrev Env := List (Id × Nat)
@@ -147,6 +148,7 @@ def invoke (code : Code) (ev : Eval) (id : Id) (args : List Value) : Exec Value 
     catch
       | .returned v => pure v
       | .brk | .cont => throw (.undefined "loop control outside loop")
+      | .gotoLabel _ => throw (.undefined "unbound label")
       | signal => throw signal
     checkType fn.result v
     return v
@@ -221,6 +223,13 @@ def eval (code : Code) : Nat → Eval
         | .cont => pure ()
         | s => throw s
       ev e
+    -- GenC only generates backwards jumps to enclosing labels. Each
+    -- intervening scope unwinds before execution restarts at the label.
+    | .labeled label body =>
+      try ev body catch
+        | .gotoLabel dest => if dest == label then ev e else throw (.gotoLabel dest)
+        | s => throw s
+    | .gotoLabel label => throw (.gotoLabel label)
     | .brk => throw .brk
     | .cont => throw .cont
     | .ret a => throw (.returned (← ev a))

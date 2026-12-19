@@ -15,18 +15,43 @@ private def rejected (a b : String) : IO Unit := do
 private def exampleWith (stage body : String) :=
   s!"(stainless-genc 1 {stage} (Prog () ((FunDef \"f\" (PrimitiveType (Int32Type)) () () (FunBodyAST {body}) false false)) ()))"
 
+/-- Run the same in-place computations as TailEffects.c on the actual
+    executable projection. Only the original buffer escapes each call. -/
+private def checkEffects (text : String) : IO Unit := do
+  let ir ← IO.ofExcept (GenC.read text)
+  let code ← IO.ofExcept (GenC.project ir)
+  for n in [:16] do
+    let args : List GenC.Value := [.int n, .buffer 0 1]
+    let mut state : GenC.Store := { memory := #[.int 1] }
+    let mut expected : Int := 1
+    for i in [:n] do expected := 2 * expected + (n - i : Nat)
+    for fn in ["update", "single", "nested"] do
+      if fn == "single" then
+        for i in [:n+1] do
+          if i % 2 == 0 then expected := expected + i
+      if fn == "nested" then expected := expected + n * (n+1) / 2
+      let (result, final) := GenC.execute code 1024 fn args state
+      let value := if fn == "update" then GenC.Value.unit else .int expected
+      unless result.toOption == some value && final.memory[0]? == some (.int expected) do
+        throw (IO.userError s!"{repr ir.stage} {fn}({n}) gave {repr result}, cell {repr final.memory[0]?}")
+      state := final
+
 def main : IO Unit := do
+  checkEffects effects
+  checkEffects target
   let [.mk _ _ _ _ (.guarded _)] ← IO.ofExcept (checkChanges source after)
     | throw (IO.userError "missing guarded loop")
   let ps ← IO.ofExcept (checkChanges effects target)
-  unless ps.length == 2 do throw (IO.userError "missing effectful functions")
+  unless ps.length == 3 do throw (IO.userError "missing effectful functions")
   rejected after source
   for (a,b) in [("(GreaterThan)", "(GreaterEquals)"), ("\"acc_0_0\"", "\"n_0_0\""),
       ("\"n_0\"", "\"n\""), ("(Minus)", "(Plus)"), ("(Int32Lit 1)", "(Int32Lit 2)")] do
     rejected source (after.replace a b)
   for (a,b) in [("(Goto \"label_0\")", "(Continue)"), ("(Goto \"label_0\")", "(Goto \"other\")"),
       ("(Labeled \"label_0\"", "(Labeled \"other\""), ("(Times)", "(Minus)"),
-      ("(Assign (ArrayAccess", "(BinOp (Equals) (ArrayAccess")] do
+      ("(Break)", "(Continue)"), ("(BoolLit false)", "(BoolLit true)"),
+      ("(BoolLit true))) (Break)", "(BoolLit false))) (Break)"),
+      ("(Continue)", "(Break)"), ("(Assign (ArrayAccess", "(BinOp (Equals) (ArrayAccess")] do
     rejected effects (target.replace a b)
 
   -- An initialized local forwards its value, even with a dead suffix.

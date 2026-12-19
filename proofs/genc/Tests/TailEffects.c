@@ -10,6 +10,11 @@ int main(void) {
         }
         update(n, a);
         assert(value == expected);
+        for (int i = 2; i <= n; i += 2) {
+            expected += i;
+        }
+        assert(single(n, a) == expected);
+        assert(value == expected);
         expected += n * (n + 1) / 2;
         assert(nested(n, a) == expected);
         assert(value == expected);

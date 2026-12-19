@@ -40,6 +40,8 @@ inductive Expr where
   | or (l r : Expr)
   | ite (cond yes no : Expr)
   | loop (cond body : Expr)
+  | labeled (label : Id) (body : Expr)
+  | gotoLabel (label : Id)
   | brk | cont
   | check (cond : Expr)
   | ret (e : Expr)

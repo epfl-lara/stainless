@@ -73,6 +73,12 @@ def eligible (last : Bool) : Code → Bool
   | .jump .cont _ | .jump .brk _ => true
   | _ => false
 
+/-- Break to a flag test across one intervening loop. Across two or
+    more loops the labelled jump goes directly to the outer header. -/
+def nested (label : String) : Jump → Jump
+  | .cont => .marked
+  | _ => .gotoLabel label
+
 /-- Direct self calls become staged updates. Only a restart inside another
     loop needs a non-local jump. The validator checks the label at its binder. -/
 def lower (label : String) (j : Jump) : Code → Code
@@ -82,7 +88,7 @@ def lower (label : String) (j : Jump) : Code → Code
   | .act e k => .act e (lower label j k)
   | .decl x e k => .decl x e (lower label j k)
   | .branch e a b k => .branch e (lower label j a) (lower label j b) (lower label j k)
-  | .loop e b k => .loop e (lower label (.gotoLabel label) b) (lower label j k)
+  | .loop e b k => .loop e (lower label (nested label j) b) (lower label j k)
   | .jump d k => .jump d (lower label j k)
   | c => c
 
@@ -176,7 +182,7 @@ theorem Run.lower {s : Frame V W} {c : Code} {n : Nat} {unit : Bool}
     exact ⟨q, .done he hf hq, rel⟩
   | again he ht _ hx _ ib ik =>
     have ob := (Bool.and_eq_true _ _ |>.mp ok).1
-    obtain ⟨q, hq, rel⟩ := ib (.gotoLabel label) false ob ready
+    obtain ⟨q, hq, rel⟩ := ib (nested label j) false ob ready
     rcases hx with rfl | rfl
     · cases rel with
       | normal hu =>
@@ -189,19 +195,28 @@ theorem Run.lower {s : Frame V W} {c : Code} {n : Nat} {unit : Bool}
         exact ⟨z, .again he ht hq (.inr rfl) hz, rel⟩
   | brk he ht _ _ ib ik =>
     simp only [eligible, Bool.and_eq_true] at ok
-    obtain ⟨q, hq, rel⟩ := ib (.gotoLabel label) false ok.1 ready
+    obtain ⟨q, hq, rel⟩ := ib (nested label j) false ok.1 ready
     cases rel with
     | jump hu =>
       obtain ⟨z, hz, rel⟩ := ik j last ok.2 hu
       exact ⟨z, .brk he ht hq hz, rel⟩
+  | marked he ht _ ib =>
+    simp only [eligible, Bool.and_eq_true] at ok
+    obtain ⟨q, hq, rel⟩ := ib (nested label j) false ok.1 ready
+    cases rel with
+    | jump hu => exact ⟨_, .marked he ht hq, .jump hu⟩
   | leaveLoop he ht _ hx ib =>
     simp only [eligible, Bool.and_eq_true] at ok
-    obtain ⟨q, hq, rel⟩ := ib (.gotoLabel label) false ok.1 ready
+    obtain ⟨q, hq, rel⟩ := ib (nested label j) false ok.1 ready
     cases rel with
     | ret => exact ⟨_, .leaveLoop he ht hq hx, .ret⟩
     | jump hu => exact ⟨_, .leaveLoop he ht hq hx, .jump hu⟩
     | explicit hj hc =>
-      rcases hj with rfl | rfl <;> exact ⟨_, .leaveLoop he ht hq trivial, .explicit (.inr rfl) hc⟩
+      rcases hj with rfl | rfl
+      · cases j with
+        | cont => exact ⟨_, .marked he ht hq, .explicit (.inl rfl) hc⟩
+        | _ => exact ⟨_, .leaveLoop he ht hq trivial, .explicit (.inr rfl) hc⟩
+      · exact ⟨_, .leaveLoop he ht hq trivial, .explicit (.inr rfl) hc⟩
     | normal | implicit => contradiction
   | save | copy => cases ok
 
