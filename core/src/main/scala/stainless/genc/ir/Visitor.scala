@@ -34,6 +34,9 @@ abstract class Visitor[S <: IR](val ir: S) {
   protected def visit(e: Expr): Unit = ()
   protected def visit(typ: Type): Unit = ()
 
+  // A local analysis of a function body can stop at references to other definitions.
+  protected def followFunVals: Boolean = true
+
   private val funCache = LinkedHashSet[FunDef]()
 
   private def rec(prog: Prog): Unit = {
@@ -96,7 +99,7 @@ abstract class Visitor[S <: IR](val ir: S) {
   private def rec(e: Expr): Unit = {
     (e: @unchecked) match {
       case Binding(vd) => rec(vd)
-      case FunVal(fd) => rec(fd)
+      case FunVal(fd) => if followFunVals then rec(fd)
       case FunRef(e) => rec(e)
       case Assert(e) => rec(e)
       case Block(exprs) => exprs foreach rec
