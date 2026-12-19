@@ -48,3 +48,16 @@ Establish the correspondence between the executable and mathematical semantics
 in Lean. Cross-language tests check compatibility with the Scala implementation,
 which is outside the Lean kernel. Regenerate checked-in syntax descriptions on
 the Scala side and check freshness when the registry changes.
+
+## Implementation and remaining scope
+
+| Phase | Evidence in this branch | Remaining scope |
+| --- | --- | --- |
+| 1 | [Checked documents and exact round trips](XLang/Syntax/Program.lean) for the 295-tag registry | The Lean syntax is a schema-checked tree with typed projections. Agreement with Scala serialization is tested. |
+| 2 | [First-order evaluator](XLang/Interpreter/Core.lean), live Scala export and replay | Broader execution is available separately through `--run`. |
+| 3 | [Agreement](agreement/Agreement/Core.lean) for calls, contracts and scalar closures, plus [recursive sum](agreement/Agreement/Sum.lean) | The projection to the common language is explicit. The Scala implementation is outside the proof. |
+| 4 | [Direct interpreter](XLang/Interpreter/Functional.lean) and [value relation](agreement/Agreement/Arrays.lean) | Prove agreement of the remaining operations, including higher-order functions and collection equality. |
+| 5 | [Heap](XLang/Interpreter/Heap.lean) with a proof for array updates and an executable loop model | General aliasing, nested mutable snapshots and loop elimination need more proofs. |
+| 6 | [Objects](XLang/Interpreter/Objects.lean) and exception tests | Single inheritance and constructor fields only. General Scala linearization and class initialization remain open. |
+| 7 | [Simplification](XLang/Proofs/Simplify.lean), [scalar assignment lowering](XLang/Proofs/Assignments.lean) and [dispatch](XLang/Proofs/Dispatch.lean) | Extend the Lean fragments and relate them to the complete extraction passes. |
+| 8 | [Signed arithmetic](XLang/Proofs/GenC.lean) and [35 compiled GenC comparisons](Tests/genc.sh) | Full C memory semantics and end-to-end compiler correctness remain open. |
