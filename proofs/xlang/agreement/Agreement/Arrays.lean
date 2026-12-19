@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import XLang.Interpreter.Heap
-import Stainless.Semantics
+import Agreement.Core
 
 namespace XLang.Runtime
 open Stainless
@@ -15,6 +15,7 @@ inductive Pointwise (R : α → β → Prop) : List α → List β → Prop wher
   | nil : Pointwise R [] []
   | cons {x y xs ys} : R x y → Pointwise R xs ys → Pointwise R (x :: xs) (y :: ys)
 
+mutual
 inductive Represents : Value → Semantics.Value → Prop where
   | int (i) : Represents (.int i) (.IntV i)
   | bool (b) : Represents (.bool b) (.BoolV b)
@@ -26,6 +27,21 @@ inductive Represents : Value → Semantics.Value → Prop where
   | data {xs ys} (id tps) : Pointwise Represents xs ys → Represents (.data id xs) (.ADTV id tps ys)
   | array {xs ys} : Pointwise Represents xs ys → Represents (.array xs) (.ArrayV ys)
   | set {xs ys} (ty) : Pointwise Represents xs ys → Represents (.set xs) (.SetV ty ys)
+
+  | bag {xs ys} (ty) : Pointwise BagPair xs ys → Represents (.bag xs) (.BagV ty ys)
+  | map {xs ys d e} (kt vt) : Pointwise MapPair xs ys →
+      Represents d e → Represents (.map xs d) (.MapV kt vt ys e)
+  | closure {raw body} (params : List Semantics.Param) (env : Core.Env) :
+      Core.project raw.depth raw = .ok body →
+      Represents (.closure (Semantics.param_ids params) raw (env.map fun (x,v) => (x, primitive v)))
+        (.ClosureV params (Core.Agreement.expr body) (Core.Agreement.environment env))
+
+inductive BagPair : (Value × Int) → Semantics.BagEntry → Prop where
+  | entry {x y} (n) : Represents x y → BagPair (x,n) (.BagEntry y n)
+
+inductive MapPair : (Value × Value) → Semantics.MapEntry → Prop where
+  | entry {k k' v v'} : Represents k k' → Represents v v' → MapPair (k,v) (.MapEntry k' v')
+end
 
 variable {R : Value → Semantics.Value → Prop} {xs : List Value} {ys : List Semantics.Value}
 

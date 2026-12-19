@@ -19,3 +19,9 @@ def sumRun (x : Int) (fuel : Nat) :=
 #guard eval (run [] 0) [] (.ensuring (.lit (.int 3)) "r" (.lit (.bool false))) == .stuck
 #guard eval (run [] 0) [] (.ite (.lit (.bool true)) (.lit (.int 3)) (.call "never" [])) ==
   .ok (.int 3)
+
+def addCaptured : Closure := ⟨["x"], .bin .add (.var "x") (.var "y"),
+  [("x", .int 100), ("y", .int 4)]⟩
+#guard addCaptured.apply [] [.int 3] 1 == .ok (.int 7)
+#guard addCaptured.apply [] [] 1 == .stuck
+#guard addCaptured.apply [] [.int 3] 0 == .outOfFuel

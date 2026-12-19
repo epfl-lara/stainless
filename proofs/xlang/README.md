@@ -51,10 +51,10 @@ lake build
 Tests/check.sh
 ```
 
-[Agreement.execute_eq](agreement/Agreement.lean) relates successful linking
+[Agreement.execute_eq](agreement/Agreement/Core.lean) relates successful linking
 to the generated `Stainless.Semantics.call` on the embedding of the linked
 program for every argument list, fuel and oracle. It includes stuck and exhausted
-runs. [Agreement.eval_eq](agreement/Agreement.lean) proves the corresponding
+runs. [Agreement.eval_eq](agreement/Agreement/Core.lean) proves the corresponding
 expression lemma by mutual induction with arguments. This proves agreement
 after projection. Correctness of Scala extraction, projection from raw syntax,
 and later Stainless transformations are separate obligations.
@@ -129,3 +129,10 @@ and writes with the final array semantics. `Runtime.update_correct` also proves
 that a successful in-place update is visible at the same address, leaves every
 other address unchanged and produces contents related to the functional
 `Stainless.Semantics.array_set` result.
+
+The representation relation includes tuples, data constructors, array contents,
+sets, bags, maps and scalar closures. The relation on finite collections relates
+entries in order. [Agreement.closure_eq](agreement/Agreement/Core.lean) proves
+application of a projected scalar closure agrees with Stainless, including
+argument shadowing, wrong arities and fuel exhaustion. The relation alone
+does not establish agreement for every operation on these collections.
