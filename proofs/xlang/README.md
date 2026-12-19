@@ -107,3 +107,16 @@ well-typed inputs and erases type arguments when evaluating bodies.
 
 These statements concern Lean transformations on the indicated fragments.
 They do not prove the full Scala extraction passes.
+
+## GenC
+
+[GenC.arithmetic_eq](XLang/Proofs/GenC.lean) relates the runtime's signed
+32-bit operators to a partial model of the corresponding C operators. The C
+model assumes 32-bit operations without widening and excludes overflow, zero
+divisors and the unrepresentable quotient of the minimum integer by minus one.
+This is a theorem about operation semantics, independent of the C printer.
+
+Run `Tests/genc.sh` with a C compiler supporting the undefined behavior
+sanitizer. It exports ArrayAlgorithms, passes the snapshot through Lean, runs
+GenC on the rewritten snapshot, compiles the emitted C and compares return
+values and array contents against the Lean interpreter on 35 runs.

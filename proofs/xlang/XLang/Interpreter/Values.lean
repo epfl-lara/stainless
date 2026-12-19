@@ -73,16 +73,19 @@ def primitive (v : Core.Value) : Value :=
   | .int n => .int n
   | .bool b => .bool b
 
-def arithmetic (op : Core.Op) (a b : Value) : Exec Value := do
-  let x ← number a
-  let y ← number b
-  match Core.binary op (.int x) (.int y) with
+def arithmeticResult (a : Value) (r : Core.Result Core.Value) : Exec Value := do
+  match r with
   | .ok (.int z) =>
     match a with
     | .bv s w _ => return bitvector s w z
     | _ => return .int z
   | .ok v => return primitive v
   | _ => throw (.stuck "division by zero")
+
+def arithmetic (op : Core.Op) (a b : Value) : Exec Value := do
+  let x ← number a
+  let y ← number b
+  arithmeticResult a (Core.binary op (.int x) (.int y))
 
 /-- Structural equality is restricted to first-order immutable keys.
 In particular, comparing captured environments is never function equality. -/

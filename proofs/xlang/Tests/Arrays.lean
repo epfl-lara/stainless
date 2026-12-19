@@ -9,6 +9,16 @@ private def test (p : Program) (name : String) (xs args : List Int)
   unless outcome.toOption == some expected && heap[0]? == some (.array (after.map int32)) do
     throw (IO.userError s!"{name} failed on {xs}, got {repr outcome} and {repr heap[0]?}")
 
+  let some (Value.array vs) := (heap[0]? : Option Value) | throw (IO.userError "missing array")
+  let result := match outcome with
+    | .ok (.bv _ _ n) => [n]
+    | _ => []
+  let contents := vs.filterMap fun v => match v with
+    | .bv _ _ n => some n
+    | _ => none
+  let row := Int.ofNat xs.length :: xs ++ args ++ result ++ contents
+  IO.println (String.intercalate " " (name :: row.map toString))
+
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected an ArrayAlgorithms snapshot")
   let .ok p := read (← IO.FS.readFile path) | throw (IO.userError "invalid snapshot")
