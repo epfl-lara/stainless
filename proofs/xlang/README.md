@@ -79,3 +79,15 @@ Stainless for their verification. Tests include 35 input/output and heap
 checks on the existing GenC array benchmark. The interoperability test uses
 batched evaluation for that benchmark to avoid repeated JVM class generation
 for its IO dependency.
+
+The extended class model handles constructor fields, mutable fields, local
+definitions and dispatch in a single-inheritance chain. Overrides are matched
+by symbol reference. Patterns can inspect class arguments. Exceptions propagate
+through calls and loops. Catch clauses receive program exceptions alone and
+finalizers run on return, throw and normal completion. Tests exercise the
+Stainless Exceptions1 benchmark.
+
+This is a subset of Scala execution. In particular the model does not implement
+trait linearization, custom equality, inherited field initialization, callbacks
+to native code, deep mutable snapshots, quantifier solving or choice. It assumes
+well-typed inputs and erases type arguments when evaluating bodies.

@@ -32,3 +32,11 @@ def gives (s : String) (v : Value) := (executeExpr s).toOption == some v
 #guard (match executeExpr "(block ((return (int 4))) (int 5))" with
   | .error (.returned (.int 4)) => true
   | _ => false)
+
+#guard gives "(try (throw (int 3)) ((match-case (wildcard-pattern ()) () (int 5))) ())" (.int 5)
+#guard (match executeExpr "(try (throw (int 3)) () ((throw (int 4))))" with
+  | .error (.thrown (.int 4)) => true
+  | _ => false)
+#guard (match executeExpr "(try (jvm-div (int 3) (int 0)) ((match-case (wildcard-pattern ()) () (int 5))) ())" with
+  | .error (.stuck _) => true
+  | _ => false)
