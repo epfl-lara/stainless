@@ -1,6 +1,10 @@
 name = "StainlessXLang"
-defaultTargets = ["XLang"]
+defaultTargets = ["XLang", "xlang"]
 
 [[lean_lib]]
 name = "XLang"
 moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_exe]]
+name = "xlang"
+root = "Main"

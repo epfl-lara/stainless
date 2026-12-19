@@ -1,0 +1,35 @@
+(stainless-program 1 xlang
+  (files
+    (f!0 "Tests/Sum.scala"))
+  (symbols
+    (s!0 ("Sum"))
+    (s!1 ("Sum" "sum"))
+    (s!2 ("Sum" "testSum"))
+    (s!3 ("Sum" "n")))
+  (identifiers
+    (i!0 "Sum" 0)
+    (i!1 "Sum" 1 s!0)
+    (i!2 "sum" 0 s!1)
+    (i!3 "testSum" 0 s!2)
+    (i!4 "n" 0 s!3)
+    (i!5 "r" 0))
+  (unit "Tests/Sum.scala"
+    (unit-def i!0 ((import ("stainless" "lang") true)) () ((module i!1 () () (i!2 i!3) ()
+          () :pos (f!0 3 1 25 11 2 202))) true)
+    ()
+    (
+      (define-fun i!2 () ((val i!4 (Int :pos (f!0 4 11 48)) () :pos (f!0 4 11 48))) (Int :pos (f!0 4 23 60 4 29 66))
+        (ensuring (require (>= (var i!4 (Int :pos (f!0 4 11 48)) () :pos (f!0 5 13 83 5 14 84))
+              (int 0 :pos (f!0 5 18 88 5 19 89)) :pos (f!0 5 13 83 5 19 89)) (ite (<= (var
+                  i!4 (Int :pos (f!0 4 11 48)) () :pos (f!0 6 9 99 6 10 100)) (int 0 :pos (f!0 6 14 104 6 15 105)) :pos (f!0 6 9 99 6 15 105))
+              (int 0 :pos (f!0 6 17 107 6 26 116)) (+ (var i!4 (Int :pos (f!0 4 11 48)) () :pos (f!0 7 10 126 7 11 127))
+                (call i!2 () ((- (var i!4 (Int :pos (f!0 4 11 48)) () :pos (f!0 7 18 134 7 19 135))
+                      (int 1 :pos (f!0 7 22 138 7 23 139)) :pos (f!0 7 18 134 7 23 139))) :pos (f!0 7 14 130 7 24 140)) :pos (f!0 7 10 126 7 24 140)) :pos (f!0 6 5 95 7 24 140)) :pos (f!0 5 5 75 5 20 90))
+          (lambda ((val i!5 (Int :pos (f!0 8 15 155)) () :pos (f!0 8 14 154 8 15 155))) (>=
+              (var i!5 (Int :pos (f!0 8 15 155)) () :pos (f!0 8 19 159 8 20 160)) (var i!4
+                (Int :pos (f!0 4 11 48)) () :pos (f!0 8 24 164 8 25 165)) :pos (f!0 8 19 159 8 25 165)) :pos (f!0 8 14 154 8 25 165)) :pos (f!0 4 32 69 8 26 166))
+        ((final)) :pos (f!0 4 7 44))
+      (define-fun i!3 () () (Int :pos (f!0 10 18 185 10 24 191))
+        (call i!2 () ((int 5 :pos (f!0 10 31 198 10 32 199))) :pos (f!0 10 27 194 10 33 200))
+        ((final)) :pos (f!0 10 7 174)))
+    ()))
