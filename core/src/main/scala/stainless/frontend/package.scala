@@ -42,7 +42,16 @@ import inox.collections.*
    * is required to [[stop]] or [[join]] the returned compiler to free resources.
    */
   def build(ctx: inox.Context, compilerArgs: Seq[String], factory: FrontendFactory): Frontend = {
-    factory(ctx, compilerArgs, getCallBack(using ctx))
+    val callback = getCallBack(using ctx)
+    ctx.options.findOption(optImportXLang) match {
+      case Some(path) =>
+        if (compilerArgs.nonEmpty) {
+          ctx.reporter.error("--import-xlang takes the place of all Scala sources and compiler arguments")
+          throw extraction.ExtractionFailed()
+        }
+        new XLangFrontend(ctx, path, callback)
+      case None => factory(ctx, compilerArgs, callback)
+    }
   }
 
   /** All components handled by the frontend.  */
@@ -76,13 +85,17 @@ import inox.collections.*
   /** Get one callback for all active components. */
   def getCallBack(using ctx: inox.Context): CallBack = {
     val activeComponents = getActiveComponents(ctx)
-    if (batchSymbols(activeComponents))
+    val callback = if (batchSymbols(activeComponents))
       new BatchedCallBack(activeComponents)
     else {
       if (ctx.reporter.isDebugEnabled(using DebugSectionCallGraph)) {
         ctx.reporter.fatalError("--debug=callgraph may only be used with --batched")
       }
       new SplitCallBack(activeComponents)
+    }
+    ctx.options.findOption(optExportXLang) match {
+      case Some(path) => new XLangExport(ctx, path, callback)
+      case None => callback
     }
   }
 

@@ -223,6 +223,25 @@ These options are available to all Stainless components:
 
   Export the verification and/or termination analyses to the given file.
 
+* ``--export-xlang=<file>``
+
+  Save the initial Stainless syntax trees as SMT-LIB-style S-expressions.
+  The file contains all extracted units, including dependencies from TASTy,
+  before preprocessing and filtering. Verification continues as usual.
+  Add ``--skip-verification`` to skip VC generation and checking.
+
+* ``--import-xlang=<file>``
+
+  Use a saved XLang program in place of Scala source files. The standalone
+  verifier skips the Scala compiler and starts at preprocessing. For example::
+
+    stainless --export-xlang=program.xlang A.scala B.scala
+    stainless --import-xlang=program.xlang --functions=foo
+
+  Only load snapshots from trusted sources. Verification concerns the trees
+  in the file, including their annotations and assumptions. Checks performed
+  by the Scala frontend during extraction do not run again.
+
 * ``--classpath=<classpath>``
 
   Add the given directories and JARs to the classpath of the program, separated
