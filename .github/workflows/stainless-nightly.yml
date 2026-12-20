@@ -54,10 +54,12 @@ jobs:
   # stainless-ci.sh). QOI is flaky for now, so it is left out: add `qoi` to verify it again.
   bolts:
     runs-on: [self-hosted, linux]
+    # Without this limit, a hung run keeps a self-hosted runner busy until GitHub cancels it after 6 hours.
+    timeout-minutes: 120
     env:
       BOLTS_SETS: fast,ziplex
       # Java options, read by the sbt launcher and the Stainless launcher scripts
-      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M 
+      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx12G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M -XX:+ExitOnOutOfMemoryError
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
       # Relative to the workspace: actions/cache only restores a cache saved with the same path
       VC_CACHE_DIR: .vc-cache
