@@ -14,7 +14,7 @@ def roundTrip (input : String) : Bool :=
 #guard ["(", ")", "(a) b", "", ";", "(a \"x)", "a(b)"].all (parse · |>.toOption.isNone)
 #print axioms XLang.SExpr.parse_render
 
-#guard schema.size == 295
+#guard schema.size == 297
 #guard metadata "\"λ\\u{d800}\"\"😀\"" == some [955, 55296, 34, 55357, 56832]
 #guard (metadata "\"\\u{fffff}\"").isNone
 

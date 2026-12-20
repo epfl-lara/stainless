@@ -230,6 +230,8 @@ def schema : Std.HashMap String NodeSpec := Std.HashMap.ofList [
   ("path-type", ⟨["Type"], [.node "Expr", .node "ClassType"], true⟩),
   ("pi-type", ⟨["Type"], [.many (.node "ValDef"), .node "Type"], true⟩),
   ("private", ⟨["Flag"], [], false⟩),
+  ("quotient-class", ⟨["Flag"], [.id], false⟩),
+  ("quotient-member", ⟨["Flag"], [.id], false⟩),
   ("reads", ⟨["Expr"], [.node "Expr", .node "Expr"], true⟩),
   ("recursive-type", ⟨["Type"], [.id, .many (.node "Type"), .node "Expr"], true⟩),
   ("ref-equals", ⟨["Expr"], [.node "Expr", .node "Expr"], true⟩),

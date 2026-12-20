@@ -249,6 +249,8 @@ private[xlang] object XLangNodes {
     constant("drop-conjunct", DropConjunct),
     constant("split-vc", SplitVC),
     node[SizeOf]("size-of"),
+    node[QuotientClass]("quotient-class"),
+    node[QuotientMember]("quotient-member"),
     node[TerminationStatus]("termination-status"),
     constant("partial-eval", PartialEval),
     constant("law", Law),
