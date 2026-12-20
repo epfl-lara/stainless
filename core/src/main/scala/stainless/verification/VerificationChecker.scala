@@ -184,8 +184,18 @@ trait VerificationChecker { self =>
       // Note that `successful(e)` is eager and gets immediately evaluated whereas Future(e) is a scheduled task.
       // If parallelism is not explicitly enabled, we fallback to eager evaluation
       // (even on a thread pool of a single thread, it seems that the VCs won't necessarily be sequentially processed).
-      if (nParallel.exists(_ > 1)) Future(boxingFatalErrors(processVC(vc)))
-      else Future.successful(boxingFatalErrors(processVC(vc)))
+      def onFatal(): Unit = try {
+        interruptManager.synchronized {
+          if (!stop && !interruptManager.isInterrupted) {
+            stop = true
+            interruptManager.interrupt()
+          }
+        }
+      } catch {
+        case _: (Exception | VirtualMachineError | LinkageError) => ()
+      }
+      if (nParallel.exists(_ > 1)) Future(boxingFatalErrors(processVC(vc), onFatal()))
+      else Future.successful(boxingFatalErrors(processVC(vc), onFatal()))
     }.map(_.flatten)
 
     results.map(initMap ++ _)
@@ -196,12 +206,13 @@ trait VerificationChecker { self =>
    *
    *  A `Future` is never completed when the code that computes it throws such an error: the
    *  error only terminates the thread that ran this code. Whoever waits for the results of the
-   *  VCs would then wait forever.
+   *  VCs would then wait forever. `onFatal` runs best-effort first so sibling workers stop too.
    */
-  private def boxingFatalErrors[T](body: => T): T = {
+  private def boxingFatalErrors[T](body: => T, onFatal: => Unit = ()): T = {
     try body
     catch {
       case e: (VirtualMachineError | LinkageError) =>
+        onFatal
         throw new ExecutionException("Fatal error while checking a verification condition", e)
     }
   }

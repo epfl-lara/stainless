@@ -69,7 +69,7 @@ env:
   JAVA_OPTS: >-
     -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G
     -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
-    -XX:+UseCompactObjectHeaders ${{ inputs.java-opts }}
+    -XX:+UseCompactObjectHeaders -XX:+ExitOnOutOfMemoryError ${{ inputs.java-opts }}
 
 jobs:
   # Builds Stainless with the classes of its tests once, and hands the build to
