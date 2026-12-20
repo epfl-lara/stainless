@@ -42,10 +42,10 @@ theorem eval_sum (n : Nat) :
     simp only [sum] at ih ⊢
     simp [eval, evalArgs, lookup, Result.next, truth, binary, total, ih, pre, post]
 
-theorem stainless_sum (O : Semantics.Oracle) (n : Nat) :
-    Semantics.call O (Agreement.program [sum]) (↑(n+1)) "i!2" [] []
+theorem stainless_sum (O : Semantics.Oracle) (g : Bool) (n : Nat) :
+    Semantics.call O (Agreement.program [sum]) g (↑(n+1)) "i!2" [] []
       [.IntV n] = .Ok (.IntV (total n)) := by
-  have h := Agreement.run_eq O (n+1) [sum] "i!2" [.int n]
+  have h := Agreement.run_eq O (n+1) (g := g) [sum] "i!2" [.int n]
   rw [eval_sum] at h
   exact h
 

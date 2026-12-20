@@ -49,7 +49,10 @@ def exprs : List Expr → List Semantics.Expr
   | e :: es => expr e :: exprs es
 end
 
-def funDef (f : Fun) : Semantics.FunDef := .FunDef f.id [] f.params (expr f.body)
+/-- The fragment is untyped, and evaluation doesn't read the types of a function: they are all
+`Unit`. -/
+def funDef (f : Fun) : Semantics.FunDef :=
+  .FunDef f.id [] f.params (f.params.map fun _ => .UnitType) .UnitType (expr f.body)
 def program (fs : List Fun) : Semantics.Program :=
   .Program (fs.map funDef) [] [] [] .NoFunctionEquality .TotalFunctions
 def bindings (env : Env) := env.map fun (x, v) => Semantics.Binding.Binding x (value v)
@@ -87,13 +90,13 @@ theorem bind_eq (xs : List String) (vs : List Value) :
       rw [List.map_cons, Semantics.bind_all, ih, bind]
       cases bind xs vs <;> rfl
 
-variable (O : Semantics.Oracle) (P : Semantics.Program) (n : Nat)
+variable (O : Semantics.Oracle) (P : Semantics.Program) (n : Nat) {g : Bool}
 
 set_option maxHeartbeats 3000000 in
 theorem op_eq (env : Env) (op : Op) (a b : Semantics.Expr) (va vb : Result Value)
-    (ha : Semantics.eval O P n (environment env) a = result value va)
-    (hb : Semantics.eval O P n (environment env) b = result value vb) :
-    Semantics.eval O P n (environment env) (opExpr op a b) =
+    (ha : Semantics.eval O P g n (environment env) a = result value va)
+    (hb : Semantics.eval O P g n (environment env) b = result value vb) :
+    Semantics.eval O P g n (environment env) (opExpr op a b) =
       result value (va.next fun x => vb.next fun y => binary op x y) := by
   cases op <;> simp only [opExpr] <;> rw [Semantics.eval, ha, hb]
   all_goals
@@ -114,14 +117,14 @@ theorem env_bind_eq (env : Env) (x : String) (v : Value) :
     Semantics.env_bind (environment env) x (value v) = environment ((x,v) :: env) := rfl
 
 variable (dispatch : Dispatch)
-  (hc : ∀ id vs, Semantics.call O P n id [] [] (vs.map value) = result value (dispatch id vs))
+  (hc : ∀ id vs, Semantics.call O P g n id [] [] (vs.map value) = result value (dispatch id vs))
 include hc
 
 -- args_eq uses the dispatch hypothesis through the mutual call to eval_eq.
 set_option linter.unusedSectionVars false in
 mutual
 theorem eval_eq (e : Expr) (env : Env) :
-    Semantics.eval O P n (environment env) (expr e) = result value (eval dispatch env e) := by
+    Semantics.eval O P g n (environment env) (expr e) = result value (eval dispatch env e) := by
   cases e with
   | lit v => cases v <;> rw [expr, Semantics.eval, eval] <;> rfl
   | var x =>
@@ -176,7 +179,7 @@ theorem eval_eq (e : Expr) (env : Env) :
     | _ => rfl
 
 theorem args_eq (es : List Expr) (env : Env) :
-    Semantics.eval_list O P n (environment env) (exprs es) =
+    Semantics.eval_list O P g n (environment env) (exprs es) =
       result (List.map value) (evalArgs dispatch env es) := by
   cases es with
   | nil => rw [exprs, Semantics.eval_list, evalArgs]; rfl
@@ -187,7 +190,7 @@ end
 
 omit hc in
 theorem run_eq (fs : List Fun) (id : String) (vs : List Value) :
-    Semantics.call O (program fs) n id [] [] (vs.map value) =
+    Semantics.call O (program fs) g n id [] [] (vs.map value) =
       result value (run fs n id vs) := by
   induction n generalizing id vs with
   | zero => rw [Semantics.call, run]; rfl
@@ -213,14 +216,14 @@ No assumptions about the accuracy of the Scala extraction pipeline enter here. -
 theorem execute_eq (p : Program) (name : String) (args : List Value)
     (fs : List Fun) (entry : String) (h : link p name = .ok (fs, entry)) :
     (execute p name args n).map (result value) =
-    .ok (Semantics.call O (program fs) n entry [] [] (args.map value)) := by
+    .ok (Semantics.call O (program fs) g n entry [] [] (args.map value)) := by
   rw [execute, h, run_eq]
   rfl
 
 omit hc in
 theorem simplified_call (fs : List Fun) (id : String) (vs : List Value) :
-    Semantics.call O (program (fs.map simplifyFun)) n id [] [] (vs.map value) =
-    Semantics.call O (program fs) n id [] [] (vs.map value) := by
+    Semantics.call O (program (fs.map simplifyFun)) g n id [] [] (vs.map value) =
+    Semantics.call O (program fs) g n id [] [] (vs.map value) := by
   rw [run_eq, run_eq, run_simplified]
 
 omit hc in
@@ -236,7 +239,7 @@ theorem append_eq (a b : Env) :
 omit hc in
 theorem closure_eq (fs : List Fun) (params : List Semantics.Param)
     (body : Expr) (captured : Env) (vs : List Value) :
-    Semantics.apply O (program fs) n
+    Semantics.apply O (program fs) g n
       (.ClosureV params (expr body) (environment captured)) (vs.map value) =
     result value ((Closure.mk (Semantics.param_ids params) body captured).apply fs vs n) := by
   cases n with
