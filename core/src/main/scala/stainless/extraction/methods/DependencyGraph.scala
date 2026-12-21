@@ -83,9 +83,6 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
     res
   }
 
-  private lazy val unfoldId: Option[Identifier] =
-    symbols.functions.keys.collectFirst { case id @ ast.SymbolIdentifier("stainless.lang.unfold") => id }
-
   private def laws(cd: ClassDef): Set[Identifier] = {
     (cd +: cd.ancestors.map(_.cd)).reverse.foldLeft(OrderedMap[Symbol, Identifier]()) {
       case (laws, cd) =>
@@ -127,6 +124,11 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
         laws(cd) foreach { law => g += SimpleEdge(law, cd.id) }
       }
 
+      // A class depends on the laws of the law traits that it extends, which [[LawTraits]] states in the class
+      for (ct <- cd.parents; pcd <- symbols.lookupClass(ct.id) if pcd.flags.exists(_.name == LawTraits.lawTraitAnnotation)) {
+        pcd.methods foreach { law => g += SimpleEdge(cd.id, law) }
+      }
+
       for (fid <- cd.methods if symbols.getFunction(fid).isAccessor) {
         g += SimpleEdge(cd.id, fid)
       }
@@ -137,8 +139,6 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
              if fd.id.name == "equals" && fd.tparams.isEmpty && fd.params.map(_.getType) == Seq(AnyType())) {
           g += SimpleEdge(cd.id, fid)
         }
-        // ... and on `unfold`, which the lemmas that [[UserEquality]] generates about this `equals` call
-        for (unfoldId <- unfoldId) g += SimpleEdge(cd.id, unfoldId)
       }
     }
 

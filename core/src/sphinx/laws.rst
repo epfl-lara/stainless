@@ -604,3 +604,38 @@ There are a few things going on here:
 
 .. [WB89] P. Wadler and S. Blott. 1989. How to make ad-hoc polymorphism less ad hoc.
 
+.. _lawtraits:
+
+Law traits
+----------
+
+Extending a trait usually makes a class harder to verify: its methods are
+dispatched, and its type is encoded rather than being a plain algebraic
+data type. A trait that has nothing but laws does not need this, as its
+laws only speak about their parameters. Annotated with ``@lawTrait``, such
+a trait costs the classes that extend it only the proofs of its laws:
+
+.. code-block:: scala
+
+  @lawTrait
+  trait Idempotent[A] {
+    @law
+    def lawIdempotent(a: A, f: A => A): Boolean = f(f(a)) == f(a)
+  }
+
+Stainless states each law in each class that extends the trait, with the
+type arguments of the ``extends`` clause in place of the type parameters
+of the trait, and then erases the trait: the class is verified as if it
+did not extend it. As for other laws, the class overrides a law to give
+its proof, and ``super.law(...)`` in the class is the statement of the law.
+
+A ``@lawTrait``:
+
+- only has ``@law`` methods, which have no specification of their own: no
+  fields, no other methods and no type members;
+- does not extend another class or trait;
+- can only be extended: it cannot be the type of a value, a bound of a
+  type parameter, or tested with ``isInstanceOf``.
+
+``stainless.lang.EqualsLaws``, which the classes that override ``equals``
+extend, is such a trait (see :doc:`verifiablescala`).

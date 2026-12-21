@@ -53,8 +53,8 @@ By default, ``--verification`` is chosen.
 
 * ``--equals-laws=[true|false] (default: true)``
 
-  Check that the ``equals`` methods that classes override are equivalence relations (reflexive, symmetric and
-  transitive), with three lemmas generated for each such class.
+  Require each class that overrides ``equals`` to extend ``stainless.lang.EqualsLaws``, whose laws state that
+  this ``equals`` is an equivalence relation (reflexive, symmetric and transitive).
 
 * ``--testgen``
 

@@ -7,20 +7,25 @@ import scala.reflect.ClassTag
 
 object CustomEquality02 {
 
-  class ListSet[A](val list: List[A]) {
+  class ListSet[A](val list: List[A]) extends EqualsLaws[ListSet[A]] {
     def toList(): List[A] = list
     override def equals(that: Any): Boolean = that match {
       case s: ListSet[A] @unchecked => this.list.content == s.list.content
       case _ => false
     }
 
-    // The proofs of the lemmas that Stainless generates for `equals`: the type test `ListSet[A]` checks the type
-    // of every element of the list
+    // The proofs of the laws of `EqualsLaws`: the type test `ListSet[A]` checks the type of every element of the list
     @ghost
-    def lemmaEqualsReflexive(a: ListSet[A]): Unit = lemmaIsListOf(a.list)
+    override def lawEqualsReflexive(a: ListSet[A]): Boolean = {
+      lemmaIsListOf(a.list)
+      true
+    }
 
     @ghost
-    def lemmaEqualsSymmetric(a1: ListSet[A], a2: ListSet[A]): Unit = lemmaIsListOf(a1.list)
+    override def lawEqualsSymmetric(a1: ListSet[A], a2: ListSet[A]): Boolean = {
+      lemmaIsListOf(a1.list)
+      true
+    }
   }
 
   def isListOf[A](x: Any): Boolean = x match {

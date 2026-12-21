@@ -1,6 +1,7 @@
 import stainless.lang._
 
-// With `--equals-laws=false`, `equals` does not have to be an equivalence relation: `==` is only a call to it
+// With `--equals-laws=false`, a class that overrides `equals` does not have to extend `EqualsLaws`: `equals` does
+// not have to be an equivalence relation, and `==` is only a call to it
 object NotAnEquivalence {
   class AtMost(val x: BigInt) {
     override def equals(that: Any): Boolean = that match {

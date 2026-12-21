@@ -90,6 +90,13 @@ class partialEval extends Annotation
 @ignore
 class law extends Annotation
 
+/** Marks a trait that only has laws (`@law` methods): no fields and no other methods.
+  * A class that extends it has to satisfy its laws, and is otherwise verified as if it did not extend it:
+  * Stainless states the laws in the class and erases the trait, which can therefore only be extended.
+  */
+@ignore
+class lawTrait extends Annotation
+
 /** Used to mark non-sealed classes that must be considered mutable.
   * Can also be used to mark a type parameter T to announce that it can be
   * instantiated with mutable types

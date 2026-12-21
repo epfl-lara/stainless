@@ -355,7 +355,8 @@ trait TreeSanitizer { self =>
     def isOrHasNonSealedAncestors(ct: ClassType): Boolean = {
       val ancestors = (ct.tcd +: ct.tcd.ancestors)
       // TODO(gsps): Speed up the check on anyHeapRef (at least move last?)
-      ancestors.exists(tcd => !tcd.cd.flags.exists(_.name == "anyHeapRef") && tcd.cd.isAbstract && !tcd.cd.isSealed)
+      // A law trait is erased (see [[methods.LawTraits]]): it can only be extended, never compared
+      ancestors.exists(tcd => !tcd.cd.flags.exists(f => f.name == "anyHeapRef" || f.name == "lawTrait") && tcd.cd.isAbstract && !tcd.cd.isSealed)
     }
 
     val ghostTraverser = new GhostTraverserImpl(self.trees)(using sanitizer.symbols)

@@ -304,7 +304,7 @@ in ghost code:
 
 .. code-block:: scala
 
-  class Rational(val n: BigInt, val d: BigInt) {
+  class Rational(val n: BigInt, val d: BigInt) extends EqualsLaws[Rational] {
     require(d > 0)
 
     override def equals(that: Any): Boolean = that match {
@@ -330,46 +330,54 @@ structurally, by ``==``, by patterns and by the solver. The subclasses of
 a class that overrides ``equals`` are therefore classes that are not case
 classes.
 
-Stainless checks that ``equals`` is an equivalence relation on the values
-of the class. For each class that overrides ``equals``, it generates and
-verifies three lemmas, reported at the position of ``equals``:
+A class that overrides ``equals`` must state that it is an equivalence
+relation on its values, by extending ``stainless.lang.EqualsLaws`` at its
+own type. This trait holds three :doc:`laws <laws>`, which Stainless
+checks for the ``equals`` of the class:
 
 .. code-block:: scala
 
-  def lemmaEqualsReflexive(a: Rational): Unit = {
-    unfold(a.equals(a))
-  }.ensuring(_ => a == a)
+  @lawTrait
+  trait EqualsLaws[A] {
+    @law @ghost
+    def lawEqualsReflexive(a: A): Boolean = a == a
 
-  def lemmaEqualsSymmetric(a1: Rational, a2: Rational): Unit = {
-    unfold(a1.equals(a2))
-    unfold(a2.equals(a1))
-  }.ensuring(_ => a1 == a2 ==> a2 == a1)
+    @law @ghost
+    def lawEqualsSymmetric(a1: A, a2: A): Boolean = (a1 == a2) ==> (a2 == a1)
 
-  def lemmaEqualsTransitive(a1: Rational, a2: Rational, a3: Rational): Unit = {
-    unfold(a1.equals(a2))
-    unfold(a2.equals(a3))
-    unfold(a1.equals(a3))
-  }.ensuring(_ => (a1 == a2 && a2 == a3) ==> a1 == a3)
+    @law @ghost
+    def lawEqualsTransitive(a1: A, a2: A, a3: A): Boolean = (a1 == a2 && a2 == a3) ==> (a1 == a3)
+  }
 
-When the solver does not prove one of them alone, write the proof as a
-method of the class with the name and the parameters of the lemma: the
-generated lemma calls it after the ``unfold``\ s, and still checks its own
-statement.
+When the solver does not prove one of them alone, the class overrides the
+law to give its proof, as for any law:
 
 .. code-block:: scala
 
-  class ListSet[A](val list: List[A]) {
+  class ListSet[A](val list: List[A]) extends EqualsLaws[ListSet[A]] {
     override def equals(that: Any): Boolean = that match {
       case s: ListSet[A] @unchecked => list.content == s.list.content
       case _ => false
     }
 
     @ghost
-    def lemmaEqualsReflexive(a: ListSet[A]): Unit = lemmaIsListOf(a.list)
+    override def lawEqualsReflexive(a: ListSet[A]): Boolean = {
+      lemmaIsListOf(a.list)
+      true
+    }
   }
 
-The option ``--equals-laws=false`` turns these checks off. They are on by
-default, like ``--strict-arithmetic``.
+The laws are also lemmas: ``a.lawEqualsTransitive(a, b, c)``, in ghost
+code, gives that ``a == c`` follows from ``a == b`` and ``b == c``.
+
+``EqualsLaws`` only holds laws (see :ref:`law traits <lawtraits>`),
+so extending it does not change how the class is verified. The subclasses
+of a class that extends it share its ``equals`` laws, which are stated
+for all the values of the class.
+
+With the option ``--equals-laws=false``, a class that overrides ``equals``
+does not have to extend ``EqualsLaws``. The option is on by default, like
+``--strict-arithmetic``.
 
 An ``equals(that: Any)`` method is implicitly ``@pure``: Stainless rejects
 it if it has side effects. If it is ``@extern``, it is assumed to have none.

@@ -1,0 +1,3 @@
+[ Error  ] LawTraitMembers.scala:10:9: A @lawTrait can only have @law methods (helper of WithMethod)
+               def helper(a: A): Boolean = true
+                   ^
