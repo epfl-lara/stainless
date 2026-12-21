@@ -9719,15 +9719,23 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | (Value.ADTV d _ ys) =>
         (match (sort_equality P c) with
         | (Option.some f) =>
-          (match (call O P false fuel f tps List.nil (List.cons a (List.cons b List.nil))) with
-          | Result.Ok r =>
-            (match r with
-            | (Value.BoolV same) =>
-              (Result.Ok same)
+          (match xs with
+          | (List.cons x List.nil) =>
+            (match ys with
+            | (List.cons y List.nil) =>
+              (match (call O P false fuel f tps List.nil (List.cons x (List.cons y List.nil))) with
+              | Result.Ok r =>
+                (match r with
+                | (Value.BoolV same) =>
+                  (Result.Ok same)
+                | _ =>
+                  Result.Stuck)
+              | Result.Stuck => Result.Stuck
+              | Result.OutOfFuel => Result.OutOfFuel)
             | _ =>
               Result.Stuck)
-          | Result.Stuck => Result.Stuck
-          | Result.OutOfFuel => Result.OutOfFuel)
+          | _ =>
+            Result.Stuck)
         | Option.none =>
           (if _h : c = d then
             (O.values_eq P fuel xs ys)

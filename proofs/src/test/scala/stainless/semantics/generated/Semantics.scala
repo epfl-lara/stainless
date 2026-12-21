@@ -1890,14 +1890,20 @@ object Semantics {
       case ADTV(c, tps, xs) =>
         ((b) match {
           case ADTV(d, _, ys) => ((sort_equality(v_P, c)) match {
-              case Some(f) => call(v_P, false, fuel, f, tps, Nil(), Cons(a, Cons(b, Nil()))) match {
-                  case Ok(r) => ((r) match {
-                    case BoolV(same) => Ok(same)
-                    case _ => Stuck()
-                  })
-                  case Stuck() => Stuck()
-                  case OutOfFuel() => OutOfFuel()
-                }
+              case Some(f) => ((xs) match {
+                  case Cons(x, Nil()) => ((ys) match {
+                      case Cons(y, Nil()) => call(v_P, false, fuel, f, tps, Nil(), Cons(x, Cons(y, Nil()))) match {
+                          case Ok(r) => ((r) match {
+                            case BoolV(same) => Ok(same)
+                            case _ => Stuck()
+                          })
+                          case Stuck() => Stuck()
+                          case OutOfFuel() => OutOfFuel()
+                        }
+                      case _ => Stuck()
+                    })
+                  case _ => Stuck()
+                })
               case None() => (if ((c == d)) {
                   values_eq(v_P, fuel, xs, ys)
                 } else {

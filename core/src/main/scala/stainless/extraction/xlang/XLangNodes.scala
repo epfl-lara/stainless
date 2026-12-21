@@ -199,7 +199,7 @@ private[xlang] object XLangNodes {
     node[FPType]("FloatingPoint"),
     constant("rounding-mode", RoundingMode),
     node[HasADTInvariant]("has-adt-invariant"),
-    node[HasADTEquality]("has-adt-equality"),
+    node[IsQuotient]("is-quotient"),
     node[Annotation]("annotation"),
   )
 
