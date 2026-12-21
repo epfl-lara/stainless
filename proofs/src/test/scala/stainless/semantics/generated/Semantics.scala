@@ -3367,11 +3367,11 @@ object Semantics {
         case Cons(MapEntry(k, _), rest) => map_get(v_P, fuel, xs, k, d) match {
             case Ok(a) => map_get(v_P, fuel, ys, k, e) match {
               case Ok(b) => value_eq(v_P, fuel, a, b) match {
-                case Ok(same) => (if (same) {
-                  same_entries(v_P, fuel, rest, xs, d, ys, e)
-                } else {
-                  Ok(false)
-                })
+                case Ok(same) => same_entries(v_P, fuel, rest, xs, d, ys, e) match {
+                  case Ok(others) => Ok((same && others))
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
                 case Stuck() => Stuck()
                 case OutOfFuel() => OutOfFuel()
               }
@@ -4000,9 +4000,7 @@ object Semantics {
         case RoundingModeType() => true
         case TypeParameter(x) => mem_id(x, vs)
         case TupleType(ts) => eq_types(ss, es, vs, ts)
-        case SetType(u) => eq_type(ss, es, vs, u)
         case BagType(u) => eq_type(ss, es, vs, u)
-        case MapType(u, w) => (eq_type(ss, es, vs, u) && eq_type(ss, es, vs, w))
         case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, vs, tps)))
         case _ => false
       })

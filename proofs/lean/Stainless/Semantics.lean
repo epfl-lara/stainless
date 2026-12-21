@@ -4526,12 +4526,8 @@ def eq_type (ss : List ADTSort) (es : List Id) (vs : List Id) (t : Ty) : Bool :=
     (mem_id x vs)
   | (Ty.TupleType ts) =>
     (eq_types ss es vs ts)
-  | (Ty.SetType u) =>
-    (eq_type ss es vs u)
   | (Ty.BagType u) =>
     (eq_type ss es vs u)
-  | (Ty.MapType u w) =>
-    ((eq_type ss es vs u) && (eq_type ss es vs w))
   | (Ty.ADTType s tps) =>
     ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (eq_types ss es vs tps)))
   | _ =>
@@ -10130,10 +10126,11 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Ok b =>
           (match (O.value_eq P fuel a b) with
           | Result.Ok same =>
-            (if _h : same = true then
-              (O.same_entries P fuel rest xs d ys e)
-            else
-              (Result.Ok false))
+            (match (O.same_entries P fuel rest xs d ys e) with
+            | Result.Ok others =>
+              (Result.Ok (same && others))
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel)
         | Result.Stuck => Result.Stuck

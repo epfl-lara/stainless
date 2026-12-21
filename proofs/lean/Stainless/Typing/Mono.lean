@@ -225,9 +225,8 @@ theorem le_same_entries (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value}
         rw [(le_map_get (d := e) hO (hy k w hk0)).ok hb]
         dsimp only
         le_step (hv a b (map_get_val hO ha) (map_get_val hO hb))
-        split
-        · exact le_same_entries hO hx hy hv fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h')
-        · exact Le.refl _
+        le_step (le_same_entries hO hx hy hv fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h'))
+        exact Le.refl _
       · rename_i hb
         rw [(le_map_get (d := e) hO (hy k w hk0)).stuck hb]; exact Le.refl _
       · exact Or.inl rfl
