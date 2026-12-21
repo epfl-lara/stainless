@@ -341,12 +341,6 @@ inductive Question : Type where
   | all_have_type (P : Program) (env : Env) (vs : List Value) (t : Ty) : Question
   | bag_has_type (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
   | map_has_type (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
-  | has_shape (P : Program) (env : Env) (v : Value) (t : Ty) : Question
-  | function_has_shape (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) : Question
-  | have_shapes (P : Program) (env : Env) (vs : List Value) (ts : List Ty) : Question
-  | all_have_shape (P : Program) (env : Env) (vs : List Value) (t : Ty) : Question
-  | bag_has_shape (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
-  | map_has_shape (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
   | assumption_holds (P : Program) (env : Env) (prop : Expr) : Question
   | assumption_fails (P : Program) (env : Env) (prop : Expr) : Question
   | prop_holds (P : Program) (env : Env) (t : Expr) : Question
@@ -383,12 +377,6 @@ structure Oracle : Type where
   all_have_type : Program → Env → (List Value) → Ty → Bool
   bag_has_type : Program → Env → (List BagEntry) → Ty → Bool
   map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
-  has_shape : Program → Env → Value → Ty → Bool
-  function_has_shape : Program → Env → Value → (List Ty) → Ty → Bool
-  have_shapes : Program → Env → (List Value) → (List Ty) → Bool
-  all_have_shape : Program → Env → (List Value) → Ty → Bool
-  bag_has_shape : Program → Env → (List BagEntry) → Ty → Bool
-  map_has_shape : Program → Env → (List MapEntry) → Ty → Ty → Bool
   assumption_holds : Program → Env → Expr → Bool
   assumption_fails : Program → Env → Expr → Bool
   prop_holds : Program → Env → Expr → Bool
@@ -5496,12 +5484,12 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       false)
   | (Ty.ADTType s tps) =>
     (match v with
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c vtps xs) =>
       (match P with
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          (values_check O P gt (erase_all fs) xs)
+          ((decide (vtps = (erase_all tps))) && (values_check O P gt (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>
@@ -9124,12 +9112,6 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.all_have_type P env vs t => O.all_have_type P env vs t
   | Question.bag_has_type P env xs t => O.bag_has_type P env xs t
   | Question.map_has_type P env xs t u => O.map_has_type P env xs t u
-  | Question.has_shape P env v t => O.has_shape P env v t
-  | Question.function_has_shape P env f from_ to => O.function_has_shape P env f from_ to
-  | Question.have_shapes P env vs ts => O.have_shapes P env vs ts
-  | Question.all_have_shape P env vs t => O.all_have_shape P env vs t
-  | Question.bag_has_shape P env xs t => O.bag_has_shape P env xs t
-  | Question.map_has_shape P env xs t u => O.map_has_shape P env xs t u
   | Question.assumption_holds P env prop => O.assumption_holds P env prop
   | Question.assumption_fails P env prop => O.assumption_fails P env prop
   | Question.prop_holds P env t => O.prop_holds P env t
@@ -9273,119 +9255,6 @@ decreasing_by
   simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
   omega
 
-/-- The definition of `has_shape`, which reads a type parameter bound in the environment
-through, as the definition of the question about the type it stands for. -/
-def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) : Bool :=
-  match t with
-  | Ty.IntegerType =>
-    (prim_has_type v t)
-  | Ty.BooleanType =>
-    (prim_has_type v t)
-  | Ty.UnitType =>
-    (prim_has_type v t)
-  | Ty.CharType =>
-    (prim_has_type v t)
-  | Ty.RealType =>
-    (prim_has_type v t)
-  | Ty.StringType =>
-    (prim_has_type v t)
-  | (Ty.BVType s w) =>
-    (prim_has_type v t)
-  | (Ty.FPType e s) =>
-    (prim_has_type v t)
-  | Ty.RoundingModeType =>
-    (prim_has_type v t)
-  | (Ty.TypeParameter x) =>
-    (match hm : (lookup_type (env_types env) x) with
-    | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-      (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
-    | Option.none =>
-      (match v with
-      | (Value.IntV _) =>
-        true
-      | _ =>
-        false))
-  | (Ty.TupleType ts) =>
-    (match v with
-    | (Value.TupleV vs) =>
-      (qa (Question.have_shapes P env vs ts))
-    | _ =>
-      false)
-  | (Ty.SetType u) =>
-    (match v with
-    | (Value.SetV _ xs) =>
-      ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
-    | _ =>
-      false)
-  | (Ty.BagType u) =>
-    (match v with
-    | (Value.BagV _ xs) =>
-      ((qa (Question.bag_has_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
-    | _ =>
-      false)
-  | (Ty.MapType u w) =>
-    (match v with
-    | (Value.MapV _ _ xs d) =>
-      ((qa (Question.has_shape P env d w)) && ((qa (Question.map_has_shape P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
-    | _ =>
-      false)
-  | (Ty.FunctionType from_ to) =>
-    (match v with
-    | (Value.ClosureV params _ cenv) =>
-      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
-    | _ =>
-      false)
-  | (Ty.ADTType s args) =>
-    (match v with
-    | (Value.ADTV c tps vs) =>
-      (match P with
-      | (Program.Program _ cs ss _ _ _) =>
-        (match (lookup_ctor cs c) with
-        | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
-          (match (lookup_sort ss s) with
-          | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-            (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (qa (Question.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields))))
-          | _ =>
-            false)
-        | _ =>
-          false))
-    | _ =>
-      false)
-  | (Ty.RefinementType x u prop) =>
-    (qa (Question.has_shape P env v u))
-  | Ty.PropType =>
-    (match v with
-    | (Value.BoolV _) =>
-      true
-    | (Value.PropV _ _) =>
-      true
-    | _ =>
-      false)
-  | (Ty.PiType ps to) =>
-    (match v with
-    | (Value.ClosureV params _ cenv) =>
-      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
-    | _ =>
-      false)
-  | (Ty.SigmaType ps to) =>
-    (match v with
-    | (Value.TupleV vs) =>
-      (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
-    | _ =>
-      false)
-  | (Ty.ArrayType base) =>
-    (match v with
-    | (Value.ArrayV vs) =>
-      ((qa (Question.all_have_shape P env vs base)) && (decide ((values_length vs) < (pow2 (31 : Int)))))
-    | _ =>
-      false)
-termination_by sizeOf env + sizeOf t
-decreasing_by
-  have h1 := lookup_type_sizeOf hm
-  have h2 := env_types_sizeOf env
-  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
-  omega
-
 /-- The answer that the definition of a question gives where the questions it asks have the
 answers `qa`, and evaluation is that of the oracle, which asks no question. -/
 def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=
@@ -9503,9 +9372,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.invariant_holds P f args tenv v =>
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call_with O qa P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P r)) = true))
   | Question.function_has_type P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to))))) = true))
   | Question.pi_has_type P env f ps to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
   | Question.function_terminates P env f from_ =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
@@ -9578,144 +9447,6 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((qa (Question.has_type P env k t)) && (qa (Question.has_type P env v u))) && (qa (Question.map_has_type P env rest t u))))
-  | Question.has_shape P env v t =>
-    match t with
-    | Ty.IntegerType =>
-      (prim_has_type v t)
-    | Ty.BooleanType =>
-      (prim_has_type v t)
-    | Ty.UnitType =>
-      (prim_has_type v t)
-    | Ty.CharType =>
-      (prim_has_type v t)
-    | Ty.RealType =>
-      (prim_has_type v t)
-    | Ty.StringType =>
-      (prim_has_type v t)
-    | (Ty.BVType s w) =>
-      (prim_has_type v t)
-    | (Ty.FPType e s) =>
-      (prim_has_type v t)
-    | Ty.RoundingModeType =>
-      (prim_has_type v t)
-    | (Ty.TypeParameter x) =>
-      (match hm : (lookup_type (env_types env) x) with
-      | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
-      | Option.none =>
-        (match v with
-        | (Value.IntV _) =>
-          true
-        | _ =>
-          false))
-    | (Ty.TupleType ts) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P env vs ts))
-      | _ =>
-        false)
-    | (Ty.SetType u) =>
-      (match v with
-      | (Value.SetV _ xs) =>
-        ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
-      | _ =>
-        false)
-    | (Ty.BagType u) =>
-      (match v with
-      | (Value.BagV _ xs) =>
-        ((qa (Question.bag_has_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
-      | _ =>
-        false)
-    | (Ty.MapType u w) =>
-      (match v with
-      | (Value.MapV _ _ xs d) =>
-        ((qa (Question.has_shape P env d w)) && ((qa (Question.map_has_shape P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
-      | _ =>
-        false)
-    | (Ty.FunctionType from_ to) =>
-      (match v with
-      | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
-      | _ =>
-        false)
-    | (Ty.ADTType s args) =>
-      (match v with
-      | (Value.ADTV c tps vs) =>
-        (match P with
-        | (Program.Program _ cs ss _ _ _) =>
-          (match (lookup_ctor cs c) with
-          | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
-            (match (lookup_sort ss s) with
-            | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (qa (Question.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields))))
-            | _ =>
-              false)
-          | _ =>
-            false))
-      | _ =>
-        false)
-    | (Ty.RefinementType x u prop) =>
-      (qa (Question.has_shape P env v u))
-    | Ty.PropType =>
-      (match v with
-      | (Value.BoolV _) =>
-        true
-      | (Value.PropV _ _) =>
-        true
-      | _ =>
-        false)
-    | (Ty.PiType ps to) =>
-      (match v with
-      | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
-      | _ =>
-        false)
-    | (Ty.SigmaType ps to) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
-      | _ =>
-        false)
-    | (Ty.ArrayType base) =>
-      (match v with
-      | (Value.ArrayV vs) =>
-        ((qa (Question.all_have_shape P env vs base)) && (decide ((values_length vs) < (pow2 (31 : Int)))))
-      | _ =>
-        false)
-  | Question.function_has_shape P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || ((!(qa (Question.have_shapes P env vs from_))) || (qa (Question.has_shape P env r to)))) = true))
-  | Question.have_shapes P env vs ts =>
-    (match vs with
-    | List.nil =>
-      (match ts with
-      | List.nil =>
-        true
-      | _ =>
-        false)
-    | (List.cons v rest) =>
-      (match ts with
-      | List.nil =>
-        false
-      | (List.cons t more) =>
-        ((qa (Question.has_shape P env v t)) && (qa (Question.have_shapes P env rest more)))))
-  | Question.all_have_shape P env vs t =>
-    (match vs with
-    | List.nil =>
-      true
-    | (List.cons v rest) =>
-      ((qa (Question.has_shape P env v t)) && (qa (Question.all_have_shape P env rest t))))
-  | Question.bag_has_shape P env xs t =>
-    (match xs with
-    | List.nil =>
-      true
-    | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (qa (Question.has_shape P env x t))) && (qa (Question.bag_has_shape P env rest t))))
-  | Question.map_has_shape P env xs t u =>
-    (match xs with
-    | List.nil =>
-      true
-    | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((qa (Question.has_shape P env k t)) && (qa (Question.has_shape P env v u))) && (qa (Question.map_has_shape P env rest t u))))
   | Question.assumption_holds P env prop =>
     (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P true fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P v))) = true))
   | Question.assumption_fails P env prop =>
@@ -9831,10 +9562,6 @@ theorem Oracle.rhs_has_type_eq (O : Oracle) (qa : Question → Bool) (P : Progra
     O.rhs_has_type qa P env v t = O.rhsWith qa (Question.has_type P env v t) := by
   rw [Oracle.rhs_has_type.eq_def]; rfl
 
-theorem Oracle.rhs_has_shape_eq (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) :
-    O.rhs_has_shape qa P env v t = O.rhsWith qa (Question.has_shape P env v t) := by
-  rw [Oracle.rhs_has_shape.eq_def]; rfl
-
 /-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions
 that `D` doesn't answer, where the others have the answers that `D` gives them. -/
 def Oracle.detStep (O : Oracle) (D : Question → Bool → Prop) (q : Question) (β : Bool) : Prop :=
@@ -9868,12 +9595,6 @@ def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
     all_have_type := fun P env vs t => qa (Question.all_have_type P env vs t),
     bag_has_type := fun P env xs t => qa (Question.bag_has_type P env xs t),
     map_has_type := fun P env xs t u => qa (Question.map_has_type P env xs t u),
-    has_shape := fun P env v t => qa (Question.has_shape P env v t),
-    function_has_shape := fun P env f from_ to => qa (Question.function_has_shape P env f from_ to),
-    have_shapes := fun P env vs ts => qa (Question.have_shapes P env vs ts),
-    all_have_shape := fun P env vs t => qa (Question.all_have_shape P env vs t),
-    bag_has_shape := fun P env xs t => qa (Question.bag_has_shape P env xs t),
-    map_has_shape := fun P env xs t u => qa (Question.map_has_shape P env xs t u),
     assumption_holds := fun P env prop => qa (Question.assumption_holds P env prop),
     assumption_fails := fun P env prop => qa (Question.assumption_fails P env prop),
     prop_holds := fun P env t => qa (Question.prop_holds P env t),
@@ -10321,10 +10042,10 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to)))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
     )
   function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
     (match P with
@@ -10405,150 +10126,6 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((O.has_type P env k t) && (O.has_type P env v u)) && (O.map_has_type P env rest t u)))
-    )
-  has_shape : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), W (Question.has_shape P env v t) → O.has_shape P env v t = (
-    match t with
-    | Ty.IntegerType =>
-      (prim_has_type v t)
-    | Ty.BooleanType =>
-      (prim_has_type v t)
-    | Ty.UnitType =>
-      (prim_has_type v t)
-    | Ty.CharType =>
-      (prim_has_type v t)
-    | Ty.RealType =>
-      (prim_has_type v t)
-    | Ty.StringType =>
-      (prim_has_type v t)
-    | (Ty.BVType s w) =>
-      (prim_has_type v t)
-    | (Ty.FPType e s) =>
-      (prim_has_type v t)
-    | Ty.RoundingModeType =>
-      (prim_has_type v t)
-    | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
-      | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (O.has_shape P (Env.Env uenv List.nil) v u)
-      | Option.none =>
-        (match v with
-        | (Value.IntV _) =>
-          true
-        | _ =>
-          false))
-    | (Ty.TupleType ts) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (O.have_shapes P env vs ts)
-      | _ =>
-        false)
-    | (Ty.SetType u) =>
-      (match v with
-      | (Value.SetV _ xs) =>
-        ((O.all_have_shape P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
-      | _ =>
-        false)
-    | (Ty.BagType u) =>
-      (match v with
-      | (Value.BagV _ xs) =>
-        ((O.bag_has_shape P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
-      | _ =>
-        false)
-    | (Ty.MapType u w) =>
-      (match v with
-      | (Value.MapV _ _ xs d) =>
-        ((O.has_shape P env d w) && ((O.map_has_shape P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
-      | _ =>
-        false)
-    | (Ty.FunctionType from_ to) =>
-      (match v with
-      | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to)))
-      | _ =>
-        false)
-    | (Ty.ADTType s args) =>
-      (match v with
-      | (Value.ADTV c tps vs) =>
-        (match P with
-        | (Program.Program _ cs ss _ _ _) =>
-          (match (lookup_ctor cs c) with
-          | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
-            (match (lookup_sort ss s) with
-            | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (O.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields)))
-            | _ =>
-              false)
-          | _ =>
-            false))
-      | _ =>
-        false)
-    | (Ty.RefinementType x u prop) =>
-      (O.has_shape P env v u)
-    | Ty.PropType =>
-      (match v with
-      | (Value.BoolV _) =>
-        true
-      | (Value.PropV _ _) =>
-        true
-      | _ =>
-        false)
-    | (Ty.PiType ps to) =>
-      (match v with
-      | (Value.ClosureV params _ cenv) =>
-        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to)))))
-      | _ =>
-        false)
-    | (Ty.SigmaType ps to) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (O.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil)))
-      | _ =>
-        false)
-    | (Ty.ArrayType base) =>
-      (match v with
-      | (Value.ArrayV vs) =>
-        ((O.all_have_shape P env vs base) && (decide ((values_length vs) < (pow2 (31 : Int)))))
-      | _ =>
-        false)
-    )
-  function_has_shape : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_shape P env f from_ to) → O.function_has_shape P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || ((!(O.have_shapes P env vs from_)) || (O.has_shape P env r to))) = true))
-    )
-  have_shapes : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_shapes P env vs ts) → O.have_shapes P env vs ts = (
-    (match vs with
-    | List.nil =>
-      (match ts with
-      | List.nil =>
-        true
-      | _ =>
-        false)
-    | (List.cons v rest) =>
-      (match ts with
-      | List.nil =>
-        false
-      | (List.cons t more) =>
-        ((O.has_shape P env v t) && (O.have_shapes P env rest more))))
-    )
-  all_have_shape : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_shape P env vs t) → O.all_have_shape P env vs t = (
-    (match vs with
-    | List.nil =>
-      true
-    | (List.cons v rest) =>
-      ((O.has_shape P env v t) && (O.all_have_shape P env rest t)))
-    )
-  bag_has_shape : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_shape P env xs t) → O.bag_has_shape P env xs t = (
-    (match xs with
-    | List.nil =>
-      true
-    | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (O.has_shape P env x t)) && (O.bag_has_shape P env rest t)))
-    )
-  map_has_shape : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_shape P env xs t u) → O.map_has_shape P env xs t u = (
-    (match xs with
-    | List.nil =>
-      true
-    | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
     )
   assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
     (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_holds O P v))) = true))

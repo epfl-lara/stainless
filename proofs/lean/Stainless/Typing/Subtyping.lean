@@ -204,11 +204,6 @@ theorem subtype_pi (hO : O.Sound) {env : Env} {ps1 ps2 : List Param} {to1 to2 : 
       MayHaveTypes O P (.Env [] (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps1)))
     (hto' : Subtype O P (.Env [] (env_vars env)) (erase (O.resolve (env_types env) to1))
       (erase (O.resolve (env_types env) to2)))
-    (hshape : ∀ vs,
-      MayHaveShapes O P (.Env [] (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps2)) →
-      MayHaveShapes O P (.Env [] (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps1)))
-    (htoS : ∀ r, HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to1)) →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to2)))
     (hps : ∀ vs, ParamsMayHaveTypes O P env vs ps2 → ParamsMayHaveTypes O P env vs ps1)
     (hto : ∀ vs bs1 bs2 r, ParamsMayHaveTypes O P env vs ps2 →
       bind_all (param_ids ps1) vs = .Ok bs1 → bind_all (param_ids ps2) vs = .Ok bs2 →
@@ -225,8 +220,8 @@ theorem subtype_pi (hO : O.Sound) {env : Env} {ps1 ps2 : List Param} {to1 to2 : 
     he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r bs2 hbs2 hr
     obtain ⟨bs1, hbs1⟩ := bind_all_of_length hl' hbs2
-    obtain ⟨h0, h1, h2⟩ := hpart vs fuel r bs1 hbs1 hr
-    exact ⟨fun hm => htoS r (h0 (hshape vs hm)), fun hm => hto' r (h1 (herase vs hm)),
+    obtain ⟨h1, h2⟩ := hpart vs fuel r bs1 hbs1 hr
+    exact ⟨fun hm => hto' r (h1 (herase vs hm)),
       fun hm => hto vs bs1 bs2 r hm hbs1 hbs2 (h2 (hps vs hm))⟩
   · exact fun hT vs hm => hterm hT vs (hps vs hm)
 
@@ -235,8 +230,6 @@ value of the result type, both at the erased types and at the given ones. -/
 def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) :
     Prop :=
   ∀ vs fuel r, apply O.highA P true fuel f vs = .Ok r →
-    (MayHaveShapes O P (.Env [] (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)) →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
     (MayHaveTypes O P (.Env [] (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)) →
       HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
     (MayHaveTypes O P env vs from_ → HasType O P env r to)
@@ -258,14 +251,11 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
         apply_with_congr' (fun _ => (agree_upperH_high : AgreeGuard (upperH O) _))]; exact hr
     simp only [hr', decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true,
       Bool.or_eq_true, Bool.not_eq_true'] at this
-    refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
+    refine ⟨fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
-      · exact absurd (upperH_have_shapes.mpr hm) (upperH_ne h1)
-      · exact upperH_has_shape.mp h1
-    · rcases this.2.1 with h1 | h1
       · exact absurd (upperH_have_types.mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
-    · rcases this.2.2 with h1 | h1
+    · rcases this.2 with h1 | h1
       · exact absurd (upperH_have_types.mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
   · intro h
@@ -275,12 +265,8 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     by_cases h2 : apply_with O qa P true fuel f vs = .Ok r <;> simp [h2]
     have h2' : apply O.highA P true fuel f vs = .Ok r := by
       rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) h2
-    obtain ⟨hs, ha, hb⟩ := h vs fuel r h2'
-    refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.DetA (.have_shapes P (.Env [] (env_vars env)) vs
-          (erase_all (O.resolve_all (env_types env) from_))) false
-      · exact Or.inl (hqa _ _ hd)
-      · exact Or.inr (hqa _ _ (hs hd))
+    obtain ⟨ha, hb⟩ := h vs fuel r h2'
+    refine ⟨?_, ?_⟩
     · by_cases hd : O.DetA (.have_types P (.Env [] (env_vars env)) vs
           (erase_all (O.resolve_all (env_types env) from_))) false
       · exact Or.inl (hqa _ _ hd)
@@ -355,11 +341,6 @@ theorem subtype_function (hO : O.Sound) {env : Env} {from1 from2 : List Ty} {to1
       MayHaveTypes O P (.Env [] (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from1)))
     (hto' : Subtype O P (.Env [] (env_vars env)) (erase (O.resolve (env_types env) to1))
       (erase (O.resolve (env_types env) to2)))
-    (hshape : ∀ vs,
-      MayHaveShapes O P (.Env [] (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from2)) →
-      MayHaveShapes O P (.Env [] (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from1)))
-    (htoS : ∀ r, HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to1)) →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to2)))
     (hfrom : ∀ vs, MayHaveTypes O P env vs from2 → MayHaveTypes O P env vs from1)
     (hto : Subtype O P env to1 to2) :
     Subtype O P env (.FunctionType from1 to1) (.FunctionType from2 to2) := fun f hf => by
@@ -370,8 +351,8 @@ theorem subtype_function (hO : O.Sound) {env : Env} {from1 from2 : List Ty} {to1
   refine hasType_function.mpr ⟨params, body, cenv, rfl,
     by rwa [← Stainless.Equivalent.admitted_erase hT], he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r hr
-    obtain ⟨h0, h1, h2⟩ := hpart vs fuel r hr
-    exact ⟨fun hm => htoS r (h0 (hshape vs hm)), fun hm => hto' r (h1 (herase vs hm)),
+    obtain ⟨h1, h2⟩ := hpart vs fuel r hr
+    exact ⟨fun hm => hto' r (h1 (herase vs hm)),
       fun hm => hto r (h2 (hfrom vs hm))⟩
   · exact fun hT vs hm => hterm hT vs (hfrom vs hm)
 
@@ -440,7 +421,7 @@ theorem Typed.lamRefined (hO : O.Sound) (hV : Stainless.Equivalent.RespectsValue
       ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
     (herased : ∀ env, Sat O P Γ env → Φ env → ∀ v r, HasType O P env v A →
       EvalsH O P (env_bind env x v) body r → HasType O P env r (erase B))
-    (hE : Erasable B) (hsA : ShapeTyped O P A) (hsB : TypedShape O P (erase B))
+    (hE : Erasable B)
     (hb : Typed O P S C (BindLam Φ x) ((x, .RefinementType y A p) :: Γ) body B)
     (hadm : LamAdmissible O P [.Param x (.RefinementType y A p)] body
       (.PiType [.Param x (.RefinementType y A p)] B)) :
@@ -449,8 +430,7 @@ theorem Typed.lamRefined (hO : O.Sound) (hV : Stainless.Equivalent.RespectsValue
   have he : ∀ tenv, erase (O.resolve tenv (.RefinementType y A p)) = A := fun tenv => by
     rw [(Erasable.refine (x := y) (p := p) (.same hA)).resolve hO]
     simp [Stainless.Semantics.erase, hA.erase]
-  refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_)
-    (fun env hs hφ v r hv hr => ?_) hb hadm
+  refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_) hb hadm
   · exact paramsMayHaveTypes_refinement hO hAd hA (hp env hs hφ v) hv
   · rw [he] at hv
     rw [hE.resolve hO]
@@ -458,47 +438,13 @@ theorem Typed.lamRefined (hO : O.Sound) (hV : Stainless.Equivalent.RespectsValue
     simp only [List.cons.injEq, and_true] at hw
     subst hw
     exact hE.ground.hasType_env hO hV (herased env hs hφ _ r hwA hr)
-  · rw [he] at hv
-    rw [hE.resolve hO]
-    obtain ⟨w, hw, hwA⟩ := mayHaveShapes_ground hO hA hAd (hA.mayHaveShapes_env hO hV hv (env' := env))
-    simp only [List.cons.injEq, and_true] at hw
-    subst hw
-    exact hE.ground.hasShape_env hO hV (hsB env r (herased env hs hφ _ r (hsA env _ hwA) hr))
 
 section
 variable {O : Oracle} {P : Program}
 
-/-- The values of a type of `Ground` have its shape: a function of the type returns values of the
-shape of its result type on arguments of the shape of its parameter type. -/
-theorem Ground.typedShape (hO : O.Sound) (hV : Stainless.Equivalent.RespectsValues O) {A : Ty} (h : Ground A) :
-    TypedShape O P A := by
-  cases h with
-  | prim h => exact h.typedShape
-  | @fn A B hA hB =>
-    intro env f hf
-    obtain ⟨params, body, cenv, rfl, ha, he, hpart, -⟩ := hasType_function.mp hf
-    have hfs : O.DetA (.function_has_shape P env (.ClosureV params body cenv) [A] B) true := by
-      refine Oracle.DetA.step fun qa hqa => ?_
-      simp only [Oracle.rhsWith, decide_eq_true_eq]
-      intro vs fuel r
-      by_cases hr : apply_with O qa P true fuel (.ClosureV params body cenv) vs = .Ok r <;>
-        simp [hr]
-      have hr : apply O.highA P true fuel (.ClosureV params body cenv) vs = .Ok r := by
-        rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) hr
-      by_cases hd : O.DetA (.have_shapes P env vs [A]) false
-      · simp [hqa _ _ hd]
-      · have := (hpart vs fuel r hr).1 (by
-          rw [resolve_cons hO, resolve_nil hO, hA.resolve hO]
-          simp only [erase_all, hA.erase]; exact hA.mayHaveShapes_env hO hV hd)
-        rw [hB.resolve hO, hB.erase] at this
-        simp [hqa _ _ (hB.hasShape_env hO hV this (env' := env))]
-    refine Oracle.DetA.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, ha, he, decide_true, Bool.true_and, hqa _ _ hfs]
-
 /-- A curried function is typed: the first projection of two integers. -/
-example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hO : O.Sound)
+example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id}
     (hxy : x ≠ y)
-    (hV : Stainless.Equivalent.RespectsValues O)
     (h1 : LamAdmissible O P [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)))
     (h2 : LamAdmissible O P [.Param y .IntegerType] (.Variable x)
@@ -506,9 +452,8 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
     Typed O P S C Φ []
       (.Lambda [.Param x .IntegerType] (.Lambda [.Param y .IntegerType] (.Variable x)))
       (.PiType [.Param x .IntegerType] (.PiType [.Param y .IntegerType] .IntegerType)) :=
-  .lam (.prim .int) (.pi (.prim .int) (.same (.prim .int))) Prim.int.shapeTyped
-    ((Ground.fn (.prim .int) (.prim .int)).typedShape hO hV)
-    (.lam (.prim .int) (.same (.prim .int)) Prim.int.shapeTyped Prim.int.typedShape
+  .lam (.prim .int) (.pi (.prim .int) (.same (.prim .int)))
+    (.lam (.prim .int) (.same (.prim .int))
       (.var (.tail hxy ((Ground.prim .int).notFree y) .head)) h2) h1
 
 end

@@ -102,8 +102,8 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | decreases {Φ Γ e T} : Typed O P S C Φ Γ e T → Typed O P S C Φ Γ (.Decreases e) T
   | select {Φ Γ e ts} {i : Nat} {T} : Typed O P S C Φ Γ e (.TupleType ts) → ts[i]? = some T →
       Typed O P S C Φ Γ (.TupleSelect e ((i : Int) + 1)) T
-  | lam {Φ Γ x A B body} : Ground A → Erasable B → ShapeTyped O P A →
-      TypedShape O P (erase B) → Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
+  | lam {Φ Γ x A B body} : Ground A → Erasable B →
+      Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       LamAdmissible O P [.Param x A] body (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
   | lamGen {Φ Γ x A B body} : NotFree x A →
@@ -113,10 +113,6 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
         MayHaveTypes O P (.Env [] (env_vars env)) [v] [erase (O.resolve (env_types env) A)] →
         EvalsH O P (env_bind env x v) body r →
         HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) B))) →
-      (∀ env, Sat O P Γ env → Φ env → ∀ v r,
-        MayHaveShapes O P (.Env [] (env_vars env)) [v] [erase (O.resolve (env_types env) A)] →
-        EvalsH O P (env_bind env x v) body r →
-        HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) B))) →
       Typed O P S C (BindLam Φ x) ((x, A) :: Γ) body B →
       LamAdmissible O P [.Param x A] body (.PiType [.Param x A] B) →
       Typed O P S C Φ Γ (.Lambda [.Param x A] body) (.PiType [.Param x A] B)
@@ -128,7 +124,6 @@ inductive Typed (O : Oracle) (P : Program) (S : Sig) (C : Env → Id → List Va
   | appFn {Φ Γ f a A B} : Typed O P S C Φ Γ f (.FunctionType [A] B) → Typed O P S C Φ Γ a A →
       Typed O P S C Φ Γ (.Application f [a]) B
   | lams {Φ Γ ps B body} : GroundParams ps → Erasable B →
-      (∀ A ∈ param_types ps, ShapeTyped O P A) → TypedShape O P (erase B) →
       Typed O P S C (BindLams Φ ps) (paramsCtx ps ++ Γ) body B →
       LamAdmissible O P ps body (.PiType ps B) →
       Typed O P S C Φ Γ (.Lambda ps body) (.PiType ps B)
@@ -305,17 +300,17 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
     exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
   | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
-  | lam hA hB hsA hsB _ hadm ih =>
-    exact semTyped_lam hO hV hAd hA hB hsA hsB
+  | lam hA hB _ hadm ih =>
+    exact semTyped_lam hO hV hAd hA hB
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
-  | lamGen hxA hdec herased hshape _ hadm ih =>
+  | lamGen hxA hdec herased _ hadm ih =>
     exact semTyped_lamGen hO hV hxA (fun env hs h => hdec env hs h.1)
-      (fun env hs h => herased env hs h.1) (fun env hs h => hshape env hs h.1)
+      (fun env hs h => herased env hs h.1)
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
   | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
-  | lams hg hB hsA hsB _ hadm ih =>
-    exact semTyped_lams (hAd := hAd) hO hV hg hB hsA hsB
+  | lams hg hB _ hadm ih =>
+    exact semTyped_lams (hAd := hAd) hO hV hg hB
       (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih hadm
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
   | adt hc hs hl _ hf hinv ih =>
@@ -417,13 +412,11 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
     Typed O P S C Φ [] (.Application (.Lambda [.Param x .IntegerType] (.Variable x))
       [.IntegerLiteral i]) .IntegerType :=
   .app ((Ground.prim .int).notFree x)
-    (.lam (.prim .int) (.same (.prim .int)) Prim.int.shapeTyped Prim.int.typedShape
+    (.lam (.prim .int) (.same (.prim .int))
       (.var .head) hx) .int
 
-/-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`, where the
-values of the shape of the functions of integers are functions of integers. -/
+/-- A higher-order function is typed, and applied to a lambda: `(λf. f 1) (λx. x)`. -/
 example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {f x : Id}
-    (hF : ShapeTyped O P (.FunctionType [.IntegerType] .IntegerType))
     (hf : LamAdmissible O P [.Param f (.FunctionType [.IntegerType] .IntegerType)]
       (.Application (.Variable f) [.IntegerLiteral 1])
       (.PiType [.Param f (.FunctionType [.IntegerType] .IntegerType)] .IntegerType))
@@ -434,10 +427,10 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
         (.Application (.Variable f) [.IntegerLiteral 1]))
       [.Lambda [.Param x .IntegerType] (.Variable x)]) .IntegerType :=
   .app ((Ground.prim .int).notFree f)
-    (.lam (.fn (.prim .int) (.prim .int)) (.same (.prim .int)) hF
-      Prim.int.typedShape (.appFn (.var .head) .int) hf)
+    (.lam (.fn (.prim .int) (.prim .int)) (.same (.prim .int))
+      (.appFn (.var .head) .int) hf)
     (.erased (.pi (.prim .int) (.same (.prim .int))) (.lam (.prim .int) (.same (.prim .int))
-      Prim.int.shapeTyped Prim.int.typedShape (.var .head) hx))
+      (.var .head) hx))
 
 /-- A lambda of two parameters, applied: `(λ(x: Int, y: Boolean). y)(1, true)`. -/
 example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {x y : Id} (hyx : y ≠ x)
@@ -450,10 +443,6 @@ example {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {
     .cons (.prim .int) (.cons (.prim .bool) .nil)
   refine .apps hg (fun z _ => (Ground.prim .bool).notFree z)
     (.lams hg (.same (.prim .bool))
-      (by simp only [param_types, List.mem_cons, List.not_mem_nil, or_false]
-          rintro _ (rfl | rfl)
-          · exact Prim.int.shapeTyped
-          · exact Prim.bool.shapeTyped) Prim.bool.typedShape
       (.var (.tail hyx ((Ground.prim .bool).notFree x) .head)) hl) rfl ?_
   simp only [param_types, List.zip_cons_cons, List.zip_nil_right, List.mem_cons,
     List.not_mem_nil, or_false, Prod.mk.injEq]

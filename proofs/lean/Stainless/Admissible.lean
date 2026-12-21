@@ -52,12 +52,10 @@ theorem Oracle.Grounded.wf {q : Question} (h : O.Grounded q) : O.WF q := by
 
 /-- The properties that the proofs assume of the admissible closures of `P`: they are of
 well-typed code, by the typing `WT` (admissible programs type check, with the types erased of
-their refinements), and the questions of their types and shapes are grounded, for the types
-without refinements. -/
+their refinements), and the questions of their types are grounded, for the types without
+refinements. -/
 structure Oracle.Admissible (O : Oracle) (WT : Program → Value → Prop) (P : Program) : Prop where
   typed : ∀ t v, admissible O P t v = true → WT P v
   has_type : ∀ env v t, erase t = t → admissible O P t v = true → O.Grounded (.has_type P env v t)
-  has_shape : ∀ env v t, erase t = t → admissible O P t v = true →
-    O.Grounded (.has_shape P env v t)
 
 end Stainless.Semantics

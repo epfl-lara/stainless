@@ -62,13 +62,6 @@ def HaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
 def MayHaveTypes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
   ¬ O.DetA (.have_types P env vs ts) false
 
-/-- The value `v` has the shape of `T`: its type without any refinements or invariants. -/
-def HasShape (env : Env) (v : Value) (T : Ty) : Prop := O.DetA (.has_shape P env v T) true
-
-/-- The values `vs` aren't determined not to have the shapes of `ts`. -/
-def MayHaveShapes (env : Env) (vs : List Value) (ts : List Ty) : Prop :=
-  ¬ O.DetA (.have_shapes P env vs ts) false
-
 /-- `e` evaluates to `v` with some fuel. -/
 def Evals (env : Env) (e : Expr) (v : Value) : Prop := ∃ fuel, eval O.lowA P true fuel env e = .Ok v
 
@@ -117,9 +110,6 @@ def Total : Program → Prop
 value of the result type, both at the erased types and at the dependent ones. -/
 def PiPartial (env : Env) (f : Value) (ps : List Param) (to : Ty) : Prop :=
   ∀ vs fuel r bs, bind_all (param_ids ps) vs = .Ok bs → apply O.highA P true fuel f vs = .Ok r →
-    (MayHaveShapes O P (.Env [] (env_vars env)) vs
-        (erase_params (O.resolve_params (env_types env) ps)) →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
     (MayHaveTypes O P (.Env [] (env_vars env)) vs
         (erase_params (O.resolve_params (env_types env) ps)) →
       HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to))) ∧
@@ -206,7 +196,6 @@ theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool} :
 values and `false` on the other undetermined questions. -/
 def listTyping : Question → Bool
   | .have_types .. => true
-  | .have_shapes .. => true
   | .params_have_types .. => true
   | _ => false
 
@@ -228,14 +217,6 @@ theorem upper_params {env : Env} {vs : List Value} {ps : List Param} :
     upper O (.params_have_types P env vs ps) = true ↔ ParamsMayHaveTypes O P env vs ps :=
   Oracle.fillA_true_of rfl
 
-theorem upper_have_shapes {env : Env} {vs : List Value} {ts : List Ty} :
-    upper O (.have_shapes P env vs ts) = true ↔ MayHaveShapes O P env vs ts :=
-  Oracle.fillA_true_of rfl
-
-theorem upper_has_shape {env : Env} {v : Value} {T : Ty} :
-    upper O (.has_shape P env v T) = true ↔ HasShape O P env v T :=
-  Oracle.fillA_true rfl
-
 theorem upper_ne {r : Question} (h : O.fillA listTyping r = false) : ¬ upper O r = true := by
   rw [upper, h]; simp
 
@@ -247,7 +228,6 @@ theorem upper_has_type {env : Env} {v : Value} {T : Ty} :
 of the most values that a closure returns. -/
 def listTypingH : Question → Bool
   | .have_types .. => true
-  | .have_shapes .. => true
   | .params_have_types .. => true
   | .assumption_holds .. => true
   | .assumption_fails .. => true
@@ -270,14 +250,6 @@ theorem upperH_have_types {env : Env} {vs : List Value} {ts : List Ty} :
 theorem upperH_params {env : Env} {vs : List Value} {ps : List Param} :
     upperH O (.params_have_types P env vs ps) = true ↔ ParamsMayHaveTypes O P env vs ps :=
   Oracle.fillA_true_of rfl
-
-theorem upperH_have_shapes {env : Env} {vs : List Value} {ts : List Ty} :
-    upperH O (.have_shapes P env vs ts) = true ↔ MayHaveShapes O P env vs ts :=
-  Oracle.fillA_true_of rfl
-
-theorem upperH_has_shape {env : Env} {v : Value} {T : Ty} :
-    upperH O (.has_shape P env v T) = true ↔ HasShape O P env v T :=
-  Oracle.fillA_true rfl
 
 theorem upperH_ne {r : Question} (h : O.fillA listTypingH r = false) : ¬ upperH O r = true := by
   rw [upperH, h]; simp
@@ -431,14 +403,11 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
         apply_with_congr' (fun _ => (agree_upperH_high : AgreeGuard (upperH O) _))]; exact hr
     simp only [hbs, hr', decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
-    refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩
+    refine ⟨fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
-      · exact absurd (upperH_have_shapes.mpr hm) (upperH_ne h1)
-      · exact upperH_has_shape.mp h1
-    · rcases this.2.1 with h1 | h1
       · exact absurd (upperH_have_types.mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
-    · rcases this.2.2 with h1 | h1
+    · rcases this.2 with h1 | h1
       · exact absurd (upperH_params.mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
   · intro h
@@ -449,12 +418,8 @@ theorem piPartial_iff {env : Env} {f : Value} {ps : List Param} {to : Ty} :
       by_cases h2 : apply_with O qa P true fuel f vs = .Ok r <;> simp [h1, h2]
     have h2' : apply O.highA P true fuel f vs = .Ok r := by
       rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) h2
-    obtain ⟨hs, ha, hb⟩ := h vs fuel r bs h1 h2'
-    refine ⟨?_, ?_, ?_⟩
-    · by_cases hd : O.DetA (.have_shapes P (.Env [] (env_vars env)) vs
-        (erase_params (O.resolve_params (env_types env) ps))) false
-      · exact Or.inl (hqa _ _ hd)
-      · exact Or.inr (hqa _ _ (hs hd))
+    obtain ⟨ha, hb⟩ := h vs fuel r bs h1 h2'
+    refine ⟨?_, ?_⟩
     · by_cases hd : O.DetA (.have_types P (.Env [] (env_vars env)) vs
         (erase_params (O.resolve_params (env_types env) ps))) false
       · exact Or.inl (hqa _ _ hd)
@@ -715,12 +680,6 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
-    (hshape : ∀ vs bs r,
-      MayHaveShapes O P (.Env [] (env_vars env)) vs
-        (erase_params (O.resolve_params (env_types env) ps)) →
-      bind_all (param_ids ps) vs = .Ok bs →
-      EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
     (hadm : admitted O P (O.resolve (env_types env) (.PiType ps to))
@@ -731,7 +690,7 @@ theorem hasType_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
     fun _ => piTerminates_closure hO hids fun vs bs hvs hbs =>
       (hb vs bs hvs hbs).imp fun _ h => h.1⟩
   have hev := evals_of_apply (hids ▸ hbs) hr
-  refine ⟨fun h => hshape vs bs r h hbs hev, fun h => herased vs bs r h hbs hev, fun h => ?_⟩
+  refine ⟨fun h => herased vs bs r h hbs hev, fun h => ?_⟩
   obtain ⟨r', hr', ht⟩ := hb vs bs h hbs
   exact (EvalsH.eq_of_evals hO hev hr').symm ▸ ht
 
@@ -751,18 +710,12 @@ theorem reduces_lambda (hO : O.Sound) {env : Env} {params ps : List Param} {body
       bind_all (param_ids ps) vs = .Ok bs →
       EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
       HasType O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
-    (hshape : ∀ vs bs r,
-      MayHaveShapes O P (.Env [] (env_vars env)) vs
-        (erase_params (O.resolve_params (env_types env) ps)) →
-      bind_all (param_ids ps) vs = .Ok bs →
-      EvalsH O P (.Env (env_types env) (append_env bs (env_vars env))) body r →
-      HasShape O P (.Env [] (env_vars env)) r (erase (O.resolve (env_types env) to)))
     (hb : ∀ vs bs, ParamsMayHaveTypes O P env vs ps → bind_all (param_ids ps) vs = .Ok bs →
       Reduces O P (.Env (env_types env) (append_env bs (env_vars env))) body to)
     (hadm : admitted O P (O.resolve (env_types env) (.PiType ps to))
       (.ClosureV params body (capture env (.Lambda params body))) = true) :
     Reduces O P env (.Lambda params body) (.PiType ps to) :=
-  ⟨_, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hshape hb hadm⟩
+  ⟨_, ⟨0, by rw [eval]⟩, hasType_lambda hO hids herase herased hb hadm⟩
 
 /-- An application that returns has applied the callee's value to the arguments' values. -/
 theorem evals_app_inv (hO : O.Sound) {env : Env} {callee : Expr} {args : List Expr} {f r : Value}
@@ -794,7 +747,7 @@ theorem reduces_app (hO : O.Sound) (hT : Total P) {env : Env} {callee : Expr} {a
   have hk' : apply O.highA P true k f vs = .Ok r := by
     rw [apply_lowA] at hk; rw [apply_highA]
     exact apply_with_ok_mono (Oracle.ConsistentA.below_high (Oracle.consistent_fillA _)) hk
-  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk').2.2 hvs.may⟩
+  refine ⟨bs, r, hbs, ⟨max (max n m) k, ?_⟩, (hall vs k r bs hbs hk').2 hvs.may⟩
   rw [eval, eval_mono hO (by omega) hn]
   dsimp only
   rw [eval_list_mono hO (by omega) hm]
