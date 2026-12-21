@@ -230,8 +230,11 @@ theorem apply_rr {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs w
       rcases bind_cases (param_ids ps) vs with ⟨bs, hb1, hl⟩ | ⟨hb1, hl⟩ <;>
         rcases bind_cases (param_ids qs) ws with ⟨bs', hb2, hl'⟩ | ⟨hb2, hl'⟩
       · rw [hb1, hb2]
+        obtain ⟨w₁, w₂, hw, ha₁, ha₂⟩ := hc
+        simp only
+        rw [ha₁.lambda_body hb1, ha₂.lambda_body hb2]
         exact hpred (by omega) b c _ _ _ _ _ hb
-          (hc.binds (param_ids ps) (evs_iff.1 hv) hb1 (hids ▸ hb2))
+          (hw.binds (param_ids ps) (evs_iff.1 hv) hb1 (hids ▸ hb2))
       · rw [hids] at hl; omega
       · rw [hids] at hl; omega
       · rw [hb1, hb2]; exact trivial
@@ -662,15 +665,17 @@ theorem eval_step : ∀ (e f : Expr) (S : Scope) (tys₁ tys₂ : List TypeBindi
       rr_step ih_sub with g hg
       rr_step (eqv_list _ _ ih_list (by assumption)) with ws hws
       exact apply_rr hpred hg hws
-    case lambda_ hps hb => exact ev_closure hps hb hr
-    case forall_ => exact ev_prop h0 hr
-    case propAnd_ => exact ev_prop h0 hr
-    case propOr_ => exact ev_prop h0 hr
-    case propImplies_ => exact ev_prop h0 hr
-    case propNot_ => exact ev_prop h0 hr
-    case propEquals_ => exact ev_prop h0 hr
-    case propIf_ => exact ev_prop h0 hr
-    case extEquals_ => exact ev_prop h0 hr
+    case lambda_ hps hb => exact ev_closure hps hb (hr.capture _ _ [] [])
+    case forall_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propAnd_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propOr_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propImplies_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propNot_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propEquals_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case propIf_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case extEquals_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case extElementOfSet_ => exact ev_prop h0 (hr.capture _ _ [] [])
+    case extSubsetOf_ => exact ev_prop h0 (hr.capture _ _ [] [])
     case uninterpretedCall_ =>
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
       split
