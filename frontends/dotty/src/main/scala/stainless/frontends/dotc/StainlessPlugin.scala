@@ -24,6 +24,9 @@ object StainlessPlugin {
   val PluginDescription                = "Inject Stainless verification pipeline"
   val EnableVerificationOptionName     = "verify:"
   val EnableGhostEliminationOptionName = "ghost-elim:"
+  val TimeoutOptionName                = "timeout:"
+  val FunctionsOptionName              = "functions:"
+  val ConfigurationFileName            = "config-file:"
 
   /** The language features that programs using the Stainless library need: the library is compiled
    *  with qualified types, which marks all its definitions as experimental. */
@@ -53,7 +56,13 @@ object StainlessPlugin {
   }
 }
 
-case class PluginOptions(enableVerification: Boolean, enableGhostElimination: Boolean)
+case class PluginOptions(
+  enableVerification: Boolean,
+  enableGhostElimination: Boolean,
+  timeout: Option[Double],
+  functions: Seq[String],
+  configFile: Option[stainless.OptionOrDefault[java.io.File]],
+)
 
 class StainlessPlugin extends StandardPlugin {
   import StainlessPlugin._
@@ -65,7 +74,7 @@ class StainlessPlugin extends StandardPlugin {
     val pluginOpts = parseOptions(options)
     List(
       if (pluginOpts.enableVerification)
-        Some(new ExtractionAndVerification)
+        Some(new ExtractionAndVerification(pluginOpts.timeout, pluginOpts.functions, pluginOpts.configFile))
       else None,
       if (pluginOpts.enableGhostElimination)
         Some(new GhostAccessRewriter(if (pluginOpts.enableVerification) "stainless" else Pickler.name))
@@ -86,9 +95,12 @@ class StainlessPlugin extends StandardPlugin {
 //  }
 
   private def parseOptions(options: List[String]): PluginOptions = {
-    // Both are enabled by default
     var enableVerification = true
     var enableGhostElimination = true
+    var timeout: Option[Double] = None
+    var functions: Seq[String] = Seq.empty
+    var configFile: Option[stainless.OptionOrDefault[java.io.File]] = None
+
     for (option <- options) {
       if (option.startsWith(EnableVerificationOptionName)) {
         val value = option.substring(EnableVerificationOptionName.length)
@@ -102,8 +114,33 @@ class StainlessPlugin extends StandardPlugin {
           enableGhostElimination = value
         }
       }
+      else if (option.startsWith(TimeoutOptionName)) {
+        val value = option.substring(TimeoutOptionName.length)
+        value.toDoubleOption.foreach { seconds =>
+          if (seconds >= 0.0 && !seconds.isInfinity && !seconds.isNaN)
+            timeout = Some(seconds)}
+      }
+      else if (option.startsWith(FunctionsOptionName)) {
+        val value = option.substring(FunctionsOptionName.length)
+        parseFunctions(value).foreach { names =>
+          functions = names
+        }
+      }
+      else if (option.startsWith(ConfigurationFileName)) {
+        val value = option.substring(ConfigurationFileName.length)
+        // val parsed = stainless.optConfigFile.parser(value).getOrElse {
+        //   throw new IllegalArgumentException(s"Invalid value for plugin option 'config-file': $value")
+        // }
+        configFile = stainless.optConfigFile.parser(value) //Some(parsed)
+      }
     }
-    PluginOptions(enableVerification = enableVerification, enableGhostElimination = enableGhostElimination)
+    PluginOptions(
+      enableVerification = enableVerification,
+      enableGhostElimination = enableGhostElimination,
+      timeout = timeout,
+      functions = functions,
+      configFile = configFile
+      )
   }
 
   private def parseBoolean(str: String): Option[Boolean] =
@@ -113,7 +150,16 @@ class StainlessPlugin extends StandardPlugin {
       case _ => None
     }
 
-  private class ExtractionAndVerification extends PluginPhase {
+  private def parseFunctions(str: String): Option[Seq[String]] =
+    // options argument of initialize would split ',' separated string as other -P:stainless: options
+    val value = str.split(";", -1).toSeq.map(_.trim).filter(_.nonEmpty).mkString(",")
+    stainless.optFunctions.parser(value)
+
+  private class ExtractionAndVerification(
+    timeout: Option[Double],
+    functions: Seq[String],
+    configFile: Option[stainless.OptionOrDefault[java.io.File]],
+  ) extends PluginPhase {
     override val phaseName = "stainless"
     override val runsAfter = OrderedSet(Pickler.name)
     override val runsBefore = OrderedSet(FirstTransform.name)
@@ -139,12 +185,19 @@ class StainlessPlugin extends StandardPlugin {
         }
       }
       val inoxCtx = {
-        val base = mainHelper.getConfigContext(inox.Options.empty)(using new stainless.PlainTextReporter(OrderedSet.empty))
+        // --config-file:FILE
+        val configFileOptions = configFile.toSeq.map(stainless.optConfigFile(_))
+        val base = mainHelper.getConfigContext(inox.Options(configFileOptions))(using new stainless.PlainTextReporter(Set.empty))
         val adapter = new ReporterAdapter(base.reporter.debugSections)
+        // --timeout:t
+        val timeoutOptions = timeout.toSeq.map(inox.optTimeout(_))
+        // --function:f1;f2;...
+        val functionOptions = functions.headOption.toSeq.map(_ => stainless.optFunctions(functions))
+        
         inox.Context(
           reporter         = adapter,
           interruptManager = new inox.utils.InterruptManager(adapter),
-          options          = base.options,
+          options          = base.options ++ timeoutOptions ++ functionOptions,
           timers           = base.timers,
         )
       }
