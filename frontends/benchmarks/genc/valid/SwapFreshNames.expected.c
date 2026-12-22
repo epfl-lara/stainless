@@ -29,7 +29,7 @@ typedef void* State;
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -56,9 +56,9 @@ static int32_t countSwaps(array_int32 a) {
     int32_t i = 0;
     int32_t j = a.length - 1;
     while (i < j) {
-        int32_t tmp_1 = a.data[i];
-        a.data[i] = a.data[j];
-        a.data[j] = tmp_1;
+        int32_t tmp_1 = (*a.data)[i];
+        (*a.data)[i] = (*a.data)[j];
+        (*a.data)[j] = tmp_1;
         tmp = tmp + 1;
         i = i + 1;
         j = j - 1;
@@ -69,11 +69,11 @@ static int32_t countSwaps(array_int32 a) {
 void main(void) {
     State state = newState();
     int32_t stainless_buffer_0[4] = { 1, 2, 3, 4 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_0, .length = 4 };
+    array_int32 a = (array_int32) { .data = &stainless_buffer_0, .length = 4 };
     println(countSwaps(a));
-    println(a.data[0]);
+    println((*a.data)[0]);
     println(swapEnds(a));
-    println(a.data[0]);
+    println((*a.data)[0]);
     int32_t c1 = 5;
     int32_t c2 = 6;
     int32_t c3 = 7;
@@ -120,9 +120,9 @@ static int32_t swapCells(int32_t* c1, int32_t* c2, int32_t* c3) {
 }
 
 static int32_t swapEnds(array_int32 a) {
-    int32_t tmp = a.data[0];
-    int32_t tmp_1 = a.data[0];
-    a.data[0] = a.data[a.length - 1];
-    a.data[a.length - 1] = tmp_1;
+    int32_t tmp = (*a.data)[0];
+    int32_t tmp_1 = (*a.data)[0];
+    (*a.data)[0] = (*a.data)[a.length - 1];
+    (*a.data)[a.length - 1] = tmp_1;
     return tmp;
 }

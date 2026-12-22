@@ -77,7 +77,7 @@ typedef struct {
 } Command;
 
 typedef struct {
-  Command* data;
+  Command (*data)[];
   int32_t length;
 } array_Command;
 
@@ -146,7 +146,7 @@ static STAINLESS_FUNC_PURE bool equals_Direction(enum_Direction lhs, enum_Direct
 void main(void) {
     Robot r = (Robot) { .x = 0, .y = 0, .dir = tag_North, .moves = 0 };
     Command stainless_buffer_0[8] = { (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 3 } } }, (Command) { .tag = tag_TurnRight, .value = (union_Command) { .TurnRight_v = (TurnRight) { .extra = 0 } } }, (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 2 } } }, (Command) { .tag = tag_TurnRight, .value = (union_Command) { .TurnRight_v = (TurnRight) { .extra = 0 } } }, (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 1 } } }, (Command) { .tag = tag_Teleport, .value = (union_Command) { .Teleport_v = (Teleport) { .x = 10, .y = -5 } } }, (Command) { .tag = tag_TurnLeft, .value = (union_Command) { .TurnLeft_v = (TurnLeft) { .extra = 0 } } }, (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 4 } } } };
-    array_Command cmds = (array_Command) { .data = stainless_buffer_0, .length = 8 };
+    array_Command cmds = (array_Command) { .data = &stainless_buffer_0, .length = 8 };
     run(&r, cmds);
     println(r.x);
     println(r.y);
@@ -155,9 +155,9 @@ void main(void) {
     println(boolToInt(equals_Direction(r.dir, tag_East)));
     println(boolToInt(equals_Direction(r.dir, tag_North)));
     println(boolToInt(equals_Direction(turnLeft(turnRight(r.dir)), r.dir)));
-    println(boolToInt(equals_Command(cmds.data[0], (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 3 } } })));
-    println(boolToInt(equals_Command(cmds.data[0], (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 4 } } })));
-    println(boolToInt(equals_Command(cmds.data[1], cmds.data[3])));
+    println(boolToInt(equals_Command((*cmds.data)[0], (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 3 } } })));
+    println(boolToInt(equals_Command((*cmds.data)[0], (Command) { .tag = tag_Move, .value = (union_Command) { .Move_v = (Move) { .steps = 4 } } })));
+    println(boolToInt(equals_Command((*cmds.data)[1], (*cmds.data)[3])));
 }
 
 
@@ -184,7 +184,7 @@ static void println_1(void) {
 static void run(Robot* r, array_Command cmds) {
     int32_t i = 0;
     while (i < cmds.length) {
-        step(r, cmds.data[i]);
+        step(r, (*cmds.data)[i]);
         i = i + 1;
     }
 }

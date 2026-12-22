@@ -25,7 +25,7 @@
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -49,7 +49,7 @@ static void update_int32(array_int32* thiss, int32_t i, int32_t v);
 /* ----------------------- function definitions ----- */
 
 static STAINLESS_FUNC_PURE int32_t apply_int32(array_int32* thiss, int32_t i) {
-    return thiss->data[i];
+    return (*thiss->data)[i];
 }
 
 static STAINLESS_FUNC_PURE int32_t isize_int32(array_int32* thiss) {
@@ -73,7 +73,7 @@ static void printLArrays(int32_t n) {
     for (stainless_i_0 = 0; stainless_i_0 < stainless_length_0; ++stainless_i_0) {
         stainless_buffer_0[stainless_i_0] = 7;
     };
-    array_int32 norm_0 = (array_int32) { .data = stainless_buffer_0, .length = stainless_length_0 };
+    array_int32 norm_0 = (array_int32) { .data = &stainless_buffer_0, .length = stainless_length_0 };
     array_int32 norm_1 = norm_0;
     array_int32 a = norm_1;
     println(isize_int32(&a));
@@ -106,5 +106,5 @@ static void setLast(array_int32* a, int32_t v) {
 }
 
 static void update_int32(array_int32* thiss, int32_t i, int32_t v) {
-    thiss->data[i] = v;
+    (*thiss->data)[i] = v;
 }

@@ -32,7 +32,7 @@ typedef enum {
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -83,7 +83,7 @@ static STAINLESS_FUNC_PURE int32_t xOrZero(Shape s);
 /* ----------------------- function definitions ----- */
 
 static STAINLESS_FUNC_PURE int32_t first(array_int32 ps) {
-    return ps.data[0];
+    return (*ps.data)[0];
 }
 
 static STAINLESS_FUNC_PURE int32_t getX(Point p) {
@@ -97,7 +97,7 @@ void main(void) {
     Tuple_int32_int32 q = swapped(3, 4);
     println(q._1);
     int32_t stainless_buffer_0[3] = { 5, 6, 7 };
-    array_int32 ps = (array_int32) { .data = stainless_buffer_0, .length = 3 };
+    array_int32 ps = (array_int32) { .data = &stainless_buffer_0, .length = 3 };
     println(first(ps));
     Shape s = (Shape) { .tag = tag_Dot, .value = (union_Shape) { .Dot_v = (Dot) { .p = (Point) { .x = 8, .y = 9 } } } };
     println(xOrZero(s));

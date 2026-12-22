@@ -15,10 +15,12 @@ private def check (code : Code) (stage : Stage) (row : String) : IO Unit := do
   let after := (outputs.drop (if returnsInt then 1 else 0)).map Value.int
   unless after.length == len do throw (IO.userError "wrong buffer length")
   let a := Value.buffer 0 len
-  let arg := if stage == .ir2C then
-      Value.record [(identifier "data", a), (identifier "length", .int n)]
-    else a
-  let (r, s) := execute code 512 fn (arg :: extra.map Value.int) { memory := initial.toArray }
+  let memory := initial.toArray
+  -- In C, the data field points to the whole array.
+  let (arg, memory) := if stage == .ir2C then
+      (Value.record [(identifier "data", .ptr memory.size), (identifier "length", .int n)], memory.push a)
+    else (a, memory)
+  let (r, s) := execute code 512 fn (arg :: extra.map Value.int) { memory }
   let actual := s.memory.toList.take len
   unless r.toOption == some expected && actual == after do
     throw (IO.userError s!"{repr stage} {row} gave {repr r}, {repr actual}")

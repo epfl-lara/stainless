@@ -30,7 +30,7 @@ typedef struct {
 } Counter;
 
 typedef struct {
-  Counter* data;
+  Counter (*data)[];
   int32_t length;
 } array_Counter;
 
@@ -71,11 +71,11 @@ void main(void) {
     bump(&c);
     reset(&c);
     Counter stainless_buffer_0[1] = { (Counter) { .n = 3, .last = 0 } };
-    array_Counter cs = (array_Counter) { .data = stainless_buffer_0, .length = 1 };
+    array_Counter cs = (array_Counter) { .data = &stainless_buffer_0, .length = 1 };
     resetLast(cs);
     println(c.n);
     println(c.last);
-    println(cs.data[0].n);
+    println((*cs.data)[0].n);
     println(countdown(5));
 }
 

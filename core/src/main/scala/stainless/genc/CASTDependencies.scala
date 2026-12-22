@@ -28,6 +28,9 @@ class CASTTraverser(using ctx: inox.Context) {
     case FixedArrayType(base, _) =>
       Seq(base)
 
+    case IncompleteArrayType(base) =>
+      Seq(base)
+
     case Struct(id, fields, _, _) =>
       id +: fields.map(_._1)
 

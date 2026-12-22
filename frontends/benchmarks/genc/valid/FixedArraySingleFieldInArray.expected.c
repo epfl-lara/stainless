@@ -29,7 +29,7 @@ typedef struct {
 } Buffer;
 
 typedef struct {
-  Buffer* data;
+  Buffer (*data)[];
   int32_t length;
 } array_Buffer;
 
@@ -45,7 +45,7 @@ typedef struct {
 
 STAINLESS_FUNC_PURE int32_t main(void) {
     Buffer stainless_buffer_0[6] = { (Buffer) { .array = { 0 } }, (Buffer) { .array = { 0 } }, (Buffer) { .array = { 0 } }, (Buffer) { .array = { 0 } }, (Buffer) { .array = { 0 } }, (Buffer) { .array = { 0 } } };
-    array_Buffer norm_0 = (array_Buffer) { .data = stainless_buffer_0, .length = 6 };
+    array_Buffer norm_0 = (array_Buffer) { .data = &stainless_buffer_0, .length = 6 };
     array_Buffer norm_1 = norm_0;
     Dictionary dictionary = (Dictionary) { .buffers = norm_1, .nextIndex = 0 };
     return 0;

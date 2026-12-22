@@ -71,7 +71,7 @@ typedef struct {
 } Robot;
 
 typedef struct {
-  Robot* data;
+  Robot (*data)[];
   int32_t length;
 } array_Robot;
 
@@ -148,7 +148,7 @@ static STAINLESS_FUNC_PURE int32_t dirCode(enum_Direction d) {
 }
 
 static STAINLESS_FUNC_PURE int32_t elementDir(array_Robot rs, int32_t i) {
-    enum_Direction tmp = rs.data[i].dir;
+    enum_Direction tmp = (*rs.data)[i].dir;
     if (tmp == tag_North) {
         return 7;
     } else {
@@ -225,7 +225,7 @@ void main(void) {
     Tuple_int32_Direction t = (Tuple_int32_Direction) { ._1 = 9, ._2 = d };
     println(tupleDir(t));
     Robot stainless_buffer_0[2] = { (Robot) { .y = 0, .dir = tag_North, .cmd = (Command) { .tag = tag_Stop, .value = (union_Command) { .Stop_v = (Stop) { .extra = 0 } } } }, (Robot) { .y = 0, .dir = tag_South, .cmd = (Command) { .tag = tag_Stop, .value = (union_Command) { .Stop_v = (Stop) { .extra = 0 } } } } };
-    array_Robot rs = (array_Robot) { .data = stainless_buffer_0, .length = 2 };
+    array_Robot rs = (array_Robot) { .data = &stainless_buffer_0, .length = 2 };
     println(elementDir(rs, 1));
 }
 

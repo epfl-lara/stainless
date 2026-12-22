@@ -40,7 +40,7 @@ typedef struct {
 } W;
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 

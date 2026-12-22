@@ -96,7 +96,7 @@ typedef enum {
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int8_t* data;
+  int8_t (*data)[];
   int32_t length;
 } array_int8;
 
@@ -487,15 +487,15 @@ static void apply(Kernel* thiss, Image* src, Image* dest) {
     int32_t i = 0;
     while (i < size) {
         int32_t norm_1 = i;
-        int8_t norm_0 = apply_1(thiss, (array_int8) { .data = src->r, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_0 = apply_1(thiss, (array_int8) { .data = &src->r, .length = 262144 }, src->w, src->h, i);
         int8_t norm_2 = norm_0;
         dest->r[norm_1] = norm_2;
         int32_t norm_4 = i;
-        int8_t norm_3 = apply_1(thiss, (array_int8) { .data = src->g, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_3 = apply_1(thiss, (array_int8) { .data = &src->g, .length = 262144 }, src->w, src->h, i);
         int8_t norm_5 = norm_3;
         dest->g[norm_4] = norm_5;
         int32_t norm_7 = i;
-        int8_t norm_6 = apply_1(thiss, (array_int8) { .data = src->b, .length = 262144 }, src->w, src->h, i);
+        int8_t norm_6 = apply_1(thiss, (array_int8) { .data = &src->b, .length = 262144 }, src->w, src->h, i);
         int8_t norm_8 = norm_6;
         dest->b[norm_7] = norm_8;
         i = i + 1;
@@ -515,7 +515,7 @@ static STAINLESS_FUNC_PURE int8_t apply_1(Kernel* thiss, array_int8 channel, int
             int32_t kcol = p + mid;
             int32_t krow = q + mid;
             int32_t kidx = krow * thiss->size + kcol;
-            res = res + at(thiss, channel, &width, &height, &index, i + p, j + q) * ((int32_t)thiss->kernel.data[kidx]);
+            res = res + at(thiss, channel, &width, &height, &index, i + p, j + q) * ((int32_t)(*thiss->kernel.data)[kidx]);
             q = q + 1;
             check(inRange(q, -mid, mid + 1));
         }
@@ -529,7 +529,7 @@ static STAINLESS_FUNC_PURE int8_t apply_1(Kernel* thiss, array_int8 channel, int
 static STAINLESS_FUNC_PURE int32_t at(Kernel* thiss, array_int8 channel, int32_t* width, int32_t* height, int32_t* index, int32_t col, int32_t row) {
     int32_t c = fix(thiss, channel, width, height, index, col, *width);
     int32_t r = fix(thiss, channel, width, height, index, row, *height);
-    int8_t component = channel.data[r * (*width) + c];
+    int8_t component = (*channel.data)[r * (*width) + c];
     if (((int32_t)component) < 0) {
         return ((int32_t)component) + 256;
     } else {
@@ -957,7 +957,7 @@ static void println_2(char* s) {
 
 static enum_Status process(FileInputStream fis, FileOutputStream fos, State state) {
     int8_t stainless_buffer_0[25] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
-    array_int8 norm_18 = (array_int8) { .data = stainless_buffer_0, .length = 25 };
+    array_int8 norm_18 = (array_int8) { .data = &stainless_buffer_0, .length = 25 };
     array_int8 norm_19 = norm_18;
     Kernel kernel = (Kernel) { .size = 5, .scale = 25, .kernel = norm_19 };
     MaybeResult_FileHeader fileHeaderRes = maybeReadFileHeader(fis, state);

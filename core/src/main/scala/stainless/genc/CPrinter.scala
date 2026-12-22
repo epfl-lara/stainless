@@ -241,6 +241,7 @@ class CPrinter(
     case MemSet(pointer, value, size) => c"memset($pointer, $value, $size)"
     case SizeOf(tpe) => c"sizeof($tpe)"
 
+    case Pointer(IncompleteArrayType(base)) => c"$base (*)[]"
     case Pointer(base) => c"$base*"
 
     case Struct(id, _, _, _) => c"$id"
@@ -305,6 +306,8 @@ class CPrinter(
 
     case FieldAccess(objekt, fieldId) => c"$objekt.$fieldId"
 
+    // The subscript binds more tightly than the dereference.
+    case ArrayAccess(Deref(ptr), index) => c"(*$ptr)[$index]"
     case ArrayAccess(array, index) => c"$array[$index]"
 
     case Ref(e) => c"&$e"
@@ -395,6 +398,8 @@ class CPrinter(
       if (isConst) c"$ret (* const $id)($params)" else c"$ret (*$id)($params)"
     case TypeId(FixedArrayType(base, length), id, isConst) =>
       if (isConst) c"const $base $id[$length]" else c"$base $id[$length]"
+    case TypeId(Pointer(IncompleteArrayType(base)), id, isConst) =>
+      if (isConst) c"$base (* const $id)[]" else c"$base (*$id)[]"
     // For pointers (including strings, which are `char*`), the binding is constant, not the pointee
     case TypeId(typ @ (Pointer(_) | Primitive(StringType)), id, true) => c"$typ const $id"
     case TypeId(typ, id, true) => c"const $typ $id"
