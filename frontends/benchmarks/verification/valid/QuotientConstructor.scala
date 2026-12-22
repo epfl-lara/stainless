@@ -17,8 +17,8 @@ object QuotientConstructor {
     require(k >= 0)
 
     /** The proof of the law of the constructor. */
-    def congruence_Shift(that: Shift): Unit = {
-      assert(k + s.value == that.k + that.s.value)
+    def congruence_Shift(s2: Sum): Unit = {
+      assert(k + s.value == k + s2.value)
     }
   }
 

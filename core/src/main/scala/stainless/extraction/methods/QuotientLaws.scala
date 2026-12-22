@@ -28,9 +28,10 @@ import stainless.ast.SymbolIdentifier
  *    - `eqv` is reflexive, symmetric and transitive;
  *    - every function inside the boundary that can be called from outside of it (that is not private) respects
  *      `eqv`: called with arguments of `C` that are equivalent, and with the same other arguments, it returns
- *      equivalent results if its result is a `C`, and equal ones otherwise;
- *    - so does the constructor of each class of the hierarchy with a field of `C`: two values of the class whose
- *      fields of `C` are equivalent and whose other fields are equal are equivalent.
+ *      equivalent results if its result is a `C`, and equal ones otherwise. Its precondition respects `eqv` as
+ *      well: where it holds of some arguments, it holds of the equivalent ones;
+ *    - so does the constructor of each class of the hierarchy with a field of `C`: replacing these fields of a
+ *      value by equivalent ones gives an equivalent value, which satisfies the invariant of the class.
  *
  *  The members that no law is about, such as the `copy` method of a case class, cannot be called from outside of
  *  the boundary.
@@ -159,8 +160,8 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       methodOf(fd).map(symbols.getClass(_).typed.toType).toSeq ++ fd.params.map(_.tpe)
 
     /** The law of the constructor of `cd`, a class of the hierarchy of the quotient `root`, if it takes values of
-     *  the quotient and can be called from outside of the boundary: a method of `cd` that compares two of its
-     *  values, which satisfy its invariant. */
+     *  the quotient and can be called from outside of the boundary: a method of `cd` that replaces the fields of
+     *  its receiver that are values of the quotient by equivalent ones. */
     private def constructorLaw(root: ClassDef, eqv: Identifier, hierarchy: Set[Identifier], cd: ClassDef): Option[FunDef] =
       val pos = cd.getPos
       val skip = cd.flags.contains(IsAbstract) || cd.fields.exists(vd => nested(hierarchy, vd.tpe))
@@ -168,15 +169,32 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       else
         val ct = cd.typed.toType
         val ths = This(ct).setPos(pos)
-        val that = ValDef.fresh("that", ct).setPos(pos)
         def eqvCall(a: Expr, b: Expr): Expr = MethodInvocation(a, eqv, Seq(), Seq(b)).setPos(pos)
-        val sameFields = cd.fields.map { vd =>
-          val Seq(f1, f2) = Seq(ths, that.toVariable).map(ClassSelector(_, vd.id).setPos(pos))
-          if isC(hierarchy, vd.tpe) then eqvCall(f1, f2) else Equals(f1, f2).setPos(pos)
+
+        // Each field, and the value that replaces it if it is a `C`
+        val fields = cd.fields.map { vd =>
+          (vd, if isC(hierarchy, vd.tpe) then Some(ValDef.fresh(vd.id.name + "2", vd.tpe).setPos(vd)) else None)
         }
+        def field(vd: ValDef): Expr = ClassSelector(ths, vd.id).setPos(pos)
+        val args = fields.map((vd, vd2) => vd2.fold(field(vd))(_.toVariable))
+        val equivalences = fields.collect { case (vd, Some(vd2)) => eqvCall(field(vd), vd2.toVariable) }
+
+        // The invariant of the new value is part of the postcondition, where a proof of the law can help to show
+        // it, if it only reads the fields. The construction checks it in any case.
+        val argOf: Map[Identifier, Expr] = (cd.fields.map(_.id) zip args).toOrderedMap
+        val invariants = functions.values.toSeq
+          .filter(fd => methodOf(fd) == Some(cd.id) && fd.flags.contains(IsInvariant))
+          .sortBy(fd => (fd.getPos, fd.id.name))
+          .map(fd => exprOps.preMap({
+            case ClassSelector(This(_), id) => argOf.get(id)
+            case _ => None
+          })(fd.fullBody))
+          .filterNot(exprOps.exists { case This(_) => true; case _ => false })
+        val post = andJoin(invariants :+ eqvCall(ths, ClassConstructor(ct, args).setPos(pos)))
+
         val flags = Seq(IsMethodOf(cd.id), QuotientMember(root.id), Derived(Some(eqv)))
-        Some(ghostUnit(lawId(cd, "congruence_" + cd.id.name), Seq(), Seq(that),
-          Some(andJoin(sameFields)), eqvCall(ths, that.toVariable), flags, pos))
+        Some(ghostUnit(lawId(cd, "congruence_" + cd.id.name), Seq(), fields.flatMap(_._2),
+          Some(andJoin(equivalences)), post, flags, pos))
 
     /** The congruence law of `fd`, a member of the quotient `root`, if it can be called from outside of the
      *  boundary. The members of `proofs` prove other laws. */
@@ -222,24 +240,27 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
         val equivalences =
           (ths zip that).map { case (a, b) => eqvCall(a, b.toVariable) }.toSeq ++
           params.collect { case (_, p1, Some(p2)) => eqvCall(p1.toVariable, p2.toVariable) }
-        val pres = exprOps.preconditionOf(fd.fullBody).toSeq.flatMap { pre =>
-          Seq(instSpec(pre, ths, args1), instSpec(pre, that.map(_.toVariable), args2))
-        }
+        // The precondition is only assumed of the first arguments, and must follow for the second ones. It is part
+        // of the postcondition, where a proof of the law can help to show it.
+        val pre = exprOps.preconditionOf(fd.fullBody)
+        val pre1 = pre.map(instSpec(_, ths, args1))
+        val pre2 = pre.map(instSpec(_, that.map(_.toVariable), args2))
 
         def call(receiver: Option[Expr], args: Seq[Expr]): Expr = receiver match
           case Some(r) => MethodInvocation(r, fd.id, tps, args).setPos(pos)
           case None => FunctionInvocation(fd.id, tps, args).setPos(pos)
         val r1 = call(ths, args1)
         val r2 = call(that.map(_.toVariable), args2)
-        val post =
+        val sameResult =
           if isC(hierarchy, fd.returnType) then eqvCall(r1, r2)
           else Equals(r1, r2).setPos(pos)
+        val post = andJoin(pre2.toSeq :+ sameResult)
 
         val lawOwner = ownerCd.getOrElse(root)
         val flags = owner.map(IsMethodOf(_)).toSeq ++ Seq(QuotientMember(root.id), Derived(Some(fd.id)))
         val law = ghostUnit(lawId(lawOwner, "congruence_" + fd.id.name), tparams,
           that.toSeq ++ params.flatMap { case (_, p1, p2) => p1 +: p2.toSeq },
-          Some(andJoin(equivalences ++ pres)), post, flags, pos)
+          Some(andJoin(equivalences ++ pre1)), post, flags, pos)
         Some(law)
 
     /** The member that the user wrote to prove `law`: a method of the same class, or a function of the companion

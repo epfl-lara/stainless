@@ -13,7 +13,8 @@ import scala.reflect.ClassTag
   *  - `eqv` is reflexive, symmetric and transitive;
   *  - `eqvHash` gives equal hashes to equivalent values;
   *  - every public method gives equal results on equivalent receivers (its congruence law), and so does the
-  *    constructor of a subclass that takes values of the class.
+  *    constructor of a subclass that takes values of the class. The precondition of the method and the
+  *    invariant of the subclass must hold of equivalent values as well.
   *
   * When Stainless cannot prove a law on its own, the user proves it:
   *  - the laws of `eqv` are the methods `eqvReflexive`, `eqvSymmetric` and `eqvTransitive` below,
@@ -21,7 +22,8 @@ import scala.reflect.ClassTag
   *    the default with `super`;
   *  - the congruence law of a method `m` is proved by a method `congruence_m`, with the parameters of
   *    the law (`that`, then those of `m`, a copy following each parameter of the class), whose body is
-  *    the proof. The law of the constructor of a subclass `S` is proved by a method `congruence_S(that: S)` of `S`.
+  *    the proof. The law of the constructor of a subclass `S` is proved by a method `congruence_S` of `S`,
+  *    with a parameter for each field of `S` that is a value of the class: the equivalent value that replaces it.
   * A proof may have a precondition, which must follow from the law's.
   *
   * Outside the class, its methods and its companion object, a value of the class is opaque: Stainless
