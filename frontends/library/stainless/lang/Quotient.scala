@@ -12,7 +12,8 @@ import scala.reflect.ClassTag
   * Stainless doesn't see this trait as a parent of the class. It flags the class and checks that:
   *  - `eqv` is reflexive, symmetric and transitive;
   *  - `eqvHash` gives equal hashes to equivalent values;
-  *  - every public method gives equal results on equivalent receivers (its congruence law).
+  *  - every public method gives equal results on equivalent receivers (its congruence law), and so does the
+  *    constructor of a subclass that takes values of the class.
   *
   * When Stainless cannot prove a law on its own, the user proves it:
   *  - the laws of `eqv` are the methods `eqvReflexive`, `eqvSymmetric` and `eqvTransitive` below,
@@ -20,12 +21,12 @@ import scala.reflect.ClassTag
   *    the default with `super`;
   *  - the congruence law of a method `m` is proved by a method `congruence_m`, with the parameters of
   *    the law (`that`, then those of `m`, a copy following each parameter of the class), whose body is
-  *    the proof.
+  *    the proof. The law of the constructor of a subclass `S` is proved by a method `congruence_S(that: S)` of `S`.
   * A proof may have a precondition, which must follow from the law's.
   *
   * Outside the class, its methods and its companion object, a value of the class is opaque: Stainless
   * compares it with `eqv`, also as an element of a `Set` or a `Bag` and as a key of a `Map`, and it
-  * rejects reading its fields, matching on its constructors and testing its type. Inside them, its
+  * rejects reading its fields, copying it, matching on its constructors and testing its type. Inside them, its
   * values are representations: comparing them with `==`, or using them in a `Set`, a `Bag` or as
   * keys of a `Map`, is rejected there, as it would compare them structurally while `==` calls `eqv`.
   *

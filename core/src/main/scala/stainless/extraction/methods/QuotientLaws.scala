@@ -28,7 +28,12 @@ import stainless.ast.SymbolIdentifier
  *    - `eqv` is reflexive, symmetric and transitive;
  *    - every function inside the boundary that can be called from outside of it (that is not private) respects
  *      `eqv`: called with arguments of `C` that are equivalent, and with the same other arguments, it returns
- *      equivalent results if its result is a `C`, and equal ones otherwise.
+ *      equivalent results if its result is a `C`, and equal ones otherwise;
+ *    - so does the constructor of each class of the hierarchy with a field of `C`: two values of the class whose
+ *      fields of `C` are equivalent and whose other fields are equal are equivalent.
+ *
+ *  The members that no law is about, such as the `copy` method of a case class, cannot be called from outside of
+ *  the boundary.
  *
  *  The laws are ordinary ghost methods of the classes, with a postcondition that Stainless verifies. They are
  *  derived from `eqv` and from the functions they are about, so that they are verified with them. When Stainless
@@ -36,7 +41,8 @@ import stainless.ast.SymbolIdentifier
  *  object) with the name and the parameters of the law gets the specification of the law, and its body is the
  *  proof. For the laws of `eqv`, it overrides one of the defaults of `stainless.lang.Quotient` (`eqvReflexive`,
  *  `eqvSymmetric(b)`, `eqvTransitive(b, c)`), which must return `true`, and whose call with `super` the frontend
- *  extracts as the property. For a congruence law, it is named `congruence_m` for the member `m`. Its own
+ *  extracts as the property. For a congruence law, it is named `congruence_m` for the member `m`, or for the
+ *  class `m` whose constructor the law is about. Its own
  *  precondition must follow from the one of the law. [[DependencyGraph]] makes these proofs dependencies of the
  *  class, so that every program that uses the class has them instead of the laws they prove. Functions
  *  whose parameters or result hold values of `C` nested in other types (such as a `Set[C]`) cannot be called
@@ -141,19 +147,47 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
           flags, pos),
       )
 
+    /** Whether no law is about `fd`, a member of a quotient: it is only called inside of the boundary. */
+    private def hasNoLaw(fd: FunDef): Boolean = fd.flags.exists {
+      case Private | Synthetic | IsInvariant | Law | IsAccessor(_) => true
+      case Derived(_) => true
+      case _ => false
+    }
+
+    /** The parameters of `fd`, with its receiver if it is a method. */
+    private def inputs(fd: FunDef): Seq[Type] =
+      methodOf(fd).map(symbols.getClass(_).typed.toType).toSeq ++ fd.params.map(_.tpe)
+
+    /** The law of the constructor of `cd`, a class of the hierarchy of the quotient `root`, if it takes values of
+     *  the quotient and can be called from outside of the boundary: a method of `cd` that compares two of its
+     *  values, which satisfy its invariant. */
+    private def constructorLaw(root: ClassDef, eqv: Identifier, hierarchy: Set[Identifier], cd: ClassDef): Option[FunDef] =
+      val pos = cd.getPos
+      val skip = cd.flags.contains(IsAbstract) || cd.fields.exists(vd => nested(hierarchy, vd.tpe))
+      if skip || !cd.fields.exists(vd => isC(hierarchy, vd.tpe)) then None
+      else
+        val ct = cd.typed.toType
+        val ths = This(ct).setPos(pos)
+        val that = ValDef.fresh("that", ct).setPos(pos)
+        def eqvCall(a: Expr, b: Expr): Expr = MethodInvocation(a, eqv, Seq(), Seq(b)).setPos(pos)
+        val sameFields = cd.fields.map { vd =>
+          val Seq(f1, f2) = Seq(ths, that.toVariable).map(ClassSelector(_, vd.id).setPos(pos))
+          if isC(hierarchy, vd.tpe) then eqvCall(f1, f2) else Equals(f1, f2).setPos(pos)
+        }
+        val flags = Seq(IsMethodOf(cd.id), QuotientMember(root.id), Derived(Some(eqv)))
+        Some(ghostUnit(lawId(cd, "congruence_" + cd.id.name), Seq(), Seq(that),
+          Some(andJoin(sameFields)), eqvCall(ths, that.toVariable), flags, pos))
+
     /** The congruence law of `fd`, a member of the quotient `root`, if it can be called from outside of the
-     *  boundary. */
-    private def congruenceLaw(root: ClassDef, eqv: Identifier, hierarchy: Set[Identifier], fd: FunDef): Option[FunDef] =
+     *  boundary. The members of `proofs` prove other laws. */
+    private def congruenceLaw(root: ClassDef, eqv: Identifier, hierarchy: Set[Identifier], proofs: Set[Identifier],
+                              fd: FunDef): Option[FunDef] =
       val pos = fd.getPos
       val owner = methodOf(fd).filter(hierarchy)
       val ownerCd = owner.map(symbols.getClass(_))
       val receiverTpe = ownerCd.map(_.typed.toType)
-      val sig = receiverTpe.toSeq ++ fd.params.map(_.tpe) :+ fd.returnType
-      val skip = fd.id == eqv || QuotientLaws.isLawName(fd.id.name) || fd.flags.exists {
-        case Private | Synthetic | IsInvariant | Law | IsAccessor(_) => true
-        case Derived(_) => true
-        case _ => false
-      } || sig.exists(nested(hierarchy, _))
+      val sig = inputs(fd) :+ fd.returnType
+      val skip = fd.id == eqv || proofs(fd.id) || hasNoLaw(fd) || sig.exists(nested(hierarchy, _))
       val hasC = sig.init.exists(isC(hierarchy, _))
       if skip || !hasC then None
       else
@@ -214,6 +248,28 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       val owner = methodOf(law)
       members.find(fd => fd.id.name == law.id.name && methodOf(fd) == owner)
 
+    /** Rejects the calls of the members `noLaw`, which no law is about, from outside of the boundary around
+     *  `members`. The accessors are left out, as they become field selections, which are rejected later. */
+    private def checkCalls(noLaw: Seq[FunDef], members: Seq[FunDef]): Unit =
+      val rejected = noLaw.filterNot(_.flags.exists { case IsAccessor(_) => true; case _ => false }).map(_.id).toOrderedSet
+      val inside = members.map(_.id).toOrderedSet
+      def isInside(fd: FunDef, seen: Set[Identifier] = OrderedSet.empty): Boolean =
+        inside(fd.id) || fd.flags.exists {
+          case Derived(Some(from)) if !seen(from) => lookupFunction(from).exists(isInside(_, seen + from))
+          case _ => false
+        }
+      def check(e: Expr): Unit = exprOps.preTraversal {
+        case call @ (MethodInvocation(_, _, _, _) | FunctionInvocation(_, _, _)) =>
+          val id = call match { case mi: MethodInvocation => mi.id case fi: FunctionInvocation => fi.id }
+          // the default arguments of a `copy` only come with a call of it
+          if rejected(id) && !id.name.startsWith("copy$default$") then
+            error(call.getPos, s"The member `${id.name}` of a quotient cannot be called outside of its definition, as " +
+              "its result may depend on the fields of the quotient")
+        case _ =>
+      }(e)
+      if rejected.nonEmpty then
+        functions.values.toSeq.filterNot(isInside(_)).sortBy(fd => (fd.getPos, fd.id.name)).foreach(fd => check(fd.fullBody))
+
     /** The proof `user` of `law`, with the precondition of `law`, which must imply the one of `user`, and the
      *  postcondition of `law` added to the one of `user`. */
     private def mergeLaw(law: FunDef, user: FunDef): Option[FunDef] =
@@ -221,6 +277,10 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
       if user.tparams.size != law.tparams.size || user.params.size != law.params.size then
         error(pos, s"The law ${user.id.asString} must have the type parameters and parameters " +
           law.tparams.map(_.asString).mkString("[", ", ", "]") + law.params.map(_.asString).mkString("(", ", ", ")"))
+        None
+      else if user.returnType != UnitType() && user.returnType != BooleanType() then
+        // Any other result could tell equivalent values apart, as no law is about the proof itself
+        error(pos, s"The law ${user.id.asString} must return a Unit or a Boolean")
         None
       else
         val tpMap: Map[TypeParameter, Type] = (law.tparams.map(_.tp) zip user.tparams.map(_.tp)).toOrderedMap
@@ -264,11 +324,23 @@ class QuotientLaws(override val s: Trees)(override val t: s.type)(using override
           }
         }
         val rootPath = pathOf(root.id)
-        (equivalenceLaws(root, eqv) ++ members.flatMap(congruenceLaw(root, eqv, hierarchy, _))).foreach { law =>
-          userLaw(law, members, rootPath) match
+
+        // A member that is named as a law but proves none is a member like the others, with a law of its own
+        val candidates = members.filter(fd => QuotientLaws.isLawName(fd.id.name))
+        val constructorLaws = hierarchy.toSeq.map(symbols.getClass(_)).sortBy(cd => (cd.getPos, cd.id.name))
+          .flatMap(constructorLaw(root, eqv, hierarchy, _))
+        val firstLaws = equivalenceLaws(root, eqv) ++ constructorLaws ++
+          members.filterNot(candidates.contains).flatMap(congruenceLaw(root, eqv, hierarchy, OrderedSet.empty, _))
+        val proofs = firstLaws.flatMap(userLaw(_, candidates, rootPath)).map(_.id).toOrderedSet
+        val rootLaws = firstLaws ++ candidates.flatMap(congruenceLaw(root, eqv, hierarchy, proofs, _))
+
+        rootLaws.foreach { law =>
+          userLaw(law, candidates, rootPath) match
             case Some(user) => mergeLaw(law, tagged(user.id)).foreach(merged => tagged(user.id) = merged)
             case None => laws += law
         }
+
+        checkCalls(members.filter(fd => hasNoLaw(fd) && inputs(fd).exists(isC(hierarchy, _))), members)
       }
       if errors.nonEmpty then
         errors.toSeq.sortBy(_._1).foreach { case (pos, msg) => context.reporter.error(pos, msg) }
