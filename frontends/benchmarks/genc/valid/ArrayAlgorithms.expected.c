@@ -25,7 +25,7 @@
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -53,13 +53,13 @@ static STAINLESS_FUNC_PURE int32_t binarySearch(array_int32 a, int32_t key) {
     int32_t hi = a.length;
     while (lo < hi) {
         int32_t mid = lo + (hi - lo) / 2;
-        if (a.data[mid] < key) {
+        if ((*a.data)[mid] < key) {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    if (lo < a.length && a.data[lo] == key) {
+    if (lo < a.length && (*a.data)[lo] == key) {
         return lo;
     } else {
         return -1;
@@ -70,21 +70,21 @@ static void insertionSort(array_int32 a) {
     int32_t n = a.length;
     int32_t i = 0;
     while (i < n) {
-        int32_t key = a.data[i];
+        int32_t key = (*a.data)[i];
         int32_t i0 = i;
         int32_t j = i - 1;
-        while (j >= 0 && a.data[j] > key) {
-            a.data[j + 1] = a.data[j];
+        while (j >= 0 && (*a.data)[j] > key) {
+            (*a.data)[j + 1] = (*a.data)[j];
             j = j - 1;
         }
-        a.data[j + 1] = key;
+        (*a.data)[j + 1] = key;
         i = i + 1;
     }
 }
 
 void main(void) {
     int32_t stainless_buffer_0[8] = { 42, -7, 19, 0, 3, 19, -100, 8 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_0, .length = 8 };
+    array_int32 a = (array_int32) { .data = &stainless_buffer_0, .length = 8 };
     printArray(a);
     insertionSort(a);
     printArray(a);
@@ -109,7 +109,7 @@ static void printArray(array_int32 a) {
         if (i > 0) {
             print(' ');
         }
-        print_1(a.data[i]);
+        print_1((*a.data)[i]);
         i = i + 1;
     }
     println();
@@ -134,9 +134,9 @@ static void reverse(array_int32 a) {
     int32_t i = 0;
     int32_t j = a.length - 1;
     while (i < j) {
-        int32_t tmp = a.data[i];
-        a.data[i] = a.data[j];
-        a.data[j] = tmp;
+        int32_t tmp = (*a.data)[i];
+        (*a.data)[i] = (*a.data)[j];
+        (*a.data)[j] = tmp;
         i = i + 1;
         j = j - 1;
     }
@@ -146,7 +146,7 @@ static STAINLESS_FUNC_PURE int32_t sum(array_int32 a) {
     int32_t s = 0;
     int32_t i = 0;
     while (i < a.length) {
-        int32_t x = a.data[i];
+        int32_t x = (*a.data)[i];
         if (x > 0 && s > 2147483647 - x) {
             s = 2147483647;
         } else if (x < 0 && s < -2147483648 - x) {

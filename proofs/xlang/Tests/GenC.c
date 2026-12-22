@@ -19,7 +19,7 @@ int main(void) {
     int32_t buffer[1024];
     assert(n >= 0 && n <= 1024);
     for (int32_t i = 0; i < n; ++i) buffer[i] = read_value();
-    array_int32 a = { .data = buffer, .length = n };
+    array_int32 a = { .data = &buffer, .length = n };
     if (!strcmp(name, "insertionSort")) insertionSort(a);
     else if (!strcmp(name, "reverse")) reverse(a);
     else if (!strcmp(name, "binarySearch")) {

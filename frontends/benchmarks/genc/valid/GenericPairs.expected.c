@@ -55,7 +55,7 @@ typedef struct {
 } Option_int32;
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -154,7 +154,7 @@ static STAINLESS_FUNC_PURE Option_int32 findFirst(array_int32 a, bool (*p)(int32
     int32_t i = 0;
     Option_int32 res = (Option_int32) { .tag = tag_None_int32, .value = (union_Option_int32) { .None_int32_v = (None_int32) { .extra = 0 } } };
     while (isEmpty_int32(res) && i < a.length) {
-        if (p(a.data[i])) {
+        if (p((*a.data)[i])) {
             res = (Option_int32) { .tag = tag_Some_int32, .value = (union_Option_int32) { .Some_int32_v = (Some_int32) { .v = i } } };
         }
         i = i + 1;
@@ -213,7 +213,7 @@ void main(void) {
     Tuple_int32_int32 t = toTuple_int32_int32((Pair_int32_int32) { .first = q2, .second = r2 });
     println(t._1 * 10 + t._2);
     int32_t stainless_buffer_0[6] = { 5, -3, 9, 0, 12, 7 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_0, .length = 6 };
+    array_int32 a = (array_int32) { .data = &stainless_buffer_0, .length = 6 };
     Tuple_int32_int32 tmp_2 = minMax(a);
     Tuple_int32_int32 _6_ = tmp_2;
     int32_t lo = _6_._1;
@@ -225,7 +225,7 @@ void main(void) {
     println(optionToInt(findFirst(a, isEven)));
     println(optionToInt(findFirst(a, isNegative)));
     int32_t stainless_buffer_1[3] = { 1, 3, 5 };
-    array_int32 norm_0 = (array_int32) { .data = stainless_buffer_1, .length = 3 };
+    array_int32 norm_0 = (array_int32) { .data = &stainless_buffer_1, .length = 3 };
     array_int32 norm_1 = norm_0;
     bool (*norm_2)(int32_t) = isEven;
     Option_int32 norm_3 = findFirst(norm_1, norm_2);
@@ -234,15 +234,15 @@ void main(void) {
 }
 
 static STAINLESS_FUNC_PURE Tuple_int32_int32 minMax(array_int32 a) {
-    int32_t lo = a.data[0];
-    int32_t hi = a.data[0];
+    int32_t lo = (*a.data)[0];
+    int32_t hi = (*a.data)[0];
     int32_t i = 1;
     while (i < a.length) {
-        if (a.data[i] < lo) {
-            lo = a.data[i];
+        if ((*a.data)[i] < lo) {
+            lo = (*a.data)[i];
         }
-        if (a.data[i] > hi) {
-            hi = a.data[i];
+        if ((*a.data)[i] > hi) {
+            hi = (*a.data)[i];
         }
         i = i + 1;
     }

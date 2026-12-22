@@ -29,7 +29,7 @@ typedef void* State;
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -57,7 +57,7 @@ static STAINLESS_FUNC_PURE int32_t countZeros(array_int32 a, int32_t from, int32
         int32_t i = from_0;
         bool restart_0 = false;
         while (i < a_0.length) {
-            if (a_0.data[i] == 0) {
+            if ((*a_0.data)[i] == 0) {
                 array_int32 a_0_0 = a_0;
                 int32_t from_0_0 = i + 1;
                 int32_t acc_0_0 = acc_0 + 1;
@@ -79,7 +79,7 @@ static STAINLESS_FUNC_PURE int32_t countZeros(array_int32 a, int32_t from, int32
 void main(void) {
     State state = newState();
     int32_t stainless_buffer_0[6] = { 1, 0, 0, 2, 0, 3 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_0, .length = 6 };
+    array_int32 a = (array_int32) { .data = &stainless_buffer_0, .length = 6 };
     println(countZeros(a, 0, 0));
 }
 

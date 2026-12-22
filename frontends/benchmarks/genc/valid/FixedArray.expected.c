@@ -48,16 +48,16 @@ int32_t f(W* w) {
 
 void g(array_int32 a) {
     assert((a.length > 0));
-    assert((0 <= a.data[0] && a.data[0] <= 1000));
-    a.data[0] = a.data[0] + 1;
+    assert((0 <= (*a.data)[0] && (*a.data)[0] <= 1000));
+    (*a.data)[0] = (*a.data)[0] + 1;
 }
 
 void main(void) {
     W w = (W) { .x = 30, .a = { 10, 20, 30, 20, 42 }, .y = 100 };
     w.a[0] = w.a[0] + 1;
     W w2 = (W) { .x = 30, .a = { 10, 20, 30, 20, 42 }, .y = 100 };
-    g((array_int32) { .data = w.a, .length = 5 });
-    array_int32 a2 = (array_int32) { .data = w.a, .length = 5 };
+    g((array_int32) { .data = &w.a, .length = 5 });
+    array_int32 a2 = (array_int32) { .data = &w.a, .length = 5 };
     g(a2);
     int32_t z = f(&w);
     println(z);

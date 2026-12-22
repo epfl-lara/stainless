@@ -29,7 +29,7 @@ typedef void* State;
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
@@ -54,8 +54,8 @@ static STAINLESS_FUNC_PURE int32_t third(int32_t stainless_i_1, int32_t n);
 static STAINLESS_FUNC_PURE int32_t first(void) {
     int32_t stainless_buffer_0 = 1;
     int32_t stainless_buffer_1[3] = { 10, 20, 30 };
-    array_int32 a = (array_int32) { .data = stainless_buffer_1, .length = 3 };
-    return a.data[0] + stainless_buffer_0;
+    array_int32 a = (array_int32) { .data = &stainless_buffer_1, .length = 3 };
+    return (*a.data)[0] + stainless_buffer_0;
 }
 
 void main(void) {
@@ -98,7 +98,7 @@ static STAINLESS_FUNC_PURE int32_t size(int32_t stainless_length_0) {
         for (stainless_i_0 = 0; stainless_i_0 < stainless_length_1; ++stainless_i_0) {
             stainless_buffer_2[stainless_i_0] = 0;
         };
-        array_int32 a = (array_int32) { .data = stainless_buffer_2, .length = stainless_length_1 };
+        array_int32 a = (array_int32) { .data = &stainless_buffer_2, .length = stainless_length_1 };
         return a.length;
     } else {
         return 0;
@@ -113,8 +113,8 @@ static STAINLESS_FUNC_PURE int32_t third(int32_t stainless_i_1, int32_t n) {
         for (stainless_i_2 = 0; stainless_i_2 < stainless_length_2; ++stainless_i_2) {
             stainless_buffer_3[stainless_i_2] = stainless_i_1;
         };
-        array_int32 a = (array_int32) { .data = stainless_buffer_3, .length = stainless_length_2 };
-        return a.data[2];
+        array_int32 a = (array_int32) { .data = &stainless_buffer_3, .length = stainless_length_2 };
+        return (*a.data)[2];
     } else {
         return stainless_i_1;
     }

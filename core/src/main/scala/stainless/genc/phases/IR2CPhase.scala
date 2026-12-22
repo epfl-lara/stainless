@@ -281,7 +281,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
           Seq(C.Lit(z))
       }
       val bufferDecl = C.DeclArrayStatic(bufferId, rec(arrayType.base), length, values)
-      val data = C.Binding(bufferId)
+      val data = C.Ref(C.Binding(bufferId))
       val len = C.Lit(Int32Lit(length))
       val array = array2Struct(arrayType)
       val varInit = C.StructInit(array, data :: len :: Nil)
@@ -310,7 +310,7 @@ private class IR2CImpl()(using ctx: inox.Context) {
       val lenDecl = C.Decl(lenId, C.Primitive(Int32Type), Some(rec(length))) // Eval `length` once only
       val len = C.Binding(lenId)
       val bufferDecl = C.DeclArrayVLA(bufferId, rec(arrayType.base), len, indexId, rec(valueInit))
-      val data = C.Binding(bufferId)
+      val data = C.Ref(C.Binding(bufferId))
       val array = array2Struct(arrayType)
       val varInit = C.StructInit(array, data :: len :: Nil)
       val varDecl = C.Decl(rec(vd.id), array, Some(varInit))
@@ -350,14 +350,16 @@ private class IR2CImpl()(using ctx: inox.Context) {
       val arrayType = vd.typ.asInstanceOf[ArrayType]
       val length = arrayType.length.get
       val array = array2Struct(arrayType.copy(length = None))
-      C.StructInit(array, C.FieldAccess(rec(obj), rec(fieldId)) :: C.Lit(Int32Lit(length)) :: Nil)
+      val data = C.Ref(C.FieldAccess(rec(obj), rec(fieldId)))
+      C.StructInit(array, data :: C.Lit(Int32Lit(length)) :: Nil)
 
     case FieldAccess(obj, fieldId) => C.FieldAccess(rec(obj), rec(fieldId))
 
     // no `data` field for fixed arrays accesses
     case ArrayAccess(array, index) if array.getType.isFixedArray => C.ArrayAccess(rec(array), rec(index))
-    case ArrayAccess(array, index) => C.ArrayAccess(C.FieldAccess(rec(array), C.Id("data")), rec(index))
-    case ArrayLength(array) => C.FieldAccess(rec(array), C.Id("length"))
+    case ArrayAccess(array, index) =>
+      C.ArrayAccess(C.Deref(C.FieldAccess(rec(array), Array.data)), rec(index))
+    case ArrayLength(array) => C.FieldAccess(rec(array), Array.length)
 
     case Assign(lhs, rhs) => C.Assign(rec(lhs), rec(rhs))
 
@@ -674,11 +676,13 @@ private class IR2CImpl()(using ctx: inox.Context) {
     val value = C.Id("value")
   }
 
-  // Create a structure that will contain a data and length member to nicely wrap an array
+  // Keep the length next to a pointer to the whole array, of unknown bound.
+  // The wrapper can refer to an existing buffer (including a fixed array field)
+  // and copying the wrapper still shares the elements.
   private def array2Struct(arrayType: ArrayType): C.Struct = arrayCache.getOrElseUpdate(arrayType, {
     val length = C.Var(Array.length, C.Primitive(Int32Type)) // Add const
     val base = rec(arrayType.base)
-    val data = C.Var(Array.data, C.Pointer(base))
+    val data = C.Var(Array.data, C.Pointer(C.IncompleteArrayType(base)))
     val id = C.Id(freshNames.unused(repId(arrayType)))
 
     val array = C.Struct(id,

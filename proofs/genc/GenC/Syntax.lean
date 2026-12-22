@@ -112,6 +112,7 @@ def cSchema : Rules := .ofList (common true ++
    ("Enum", [.ty, .enum], [.str, .many (.node .enumLit)]),
    ("EnumLiteral", [.expr, .enumLit], [.str]),
    ("FixedArrayType", [.ty], [.node .ty, .int]),
+   ("IncompleteArrayType", [.ty], [.node .ty]),
    ("Decl", [.expr, .decl], [.str, .node .ty, .opt (.node .expr)]),
    ("DeclArrayStatic", [.expr], [.str, .node .ty, .int, .many (.node .expr)]),
    ("ArrayStatic", [.expr], [.node .ty, .many (.node .expr)]),

@@ -25,12 +25,12 @@
 /* ---------------------- data type definitions ----- */
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32;
 
 typedef struct {
-  int8_t* data;
+  int8_t (*data)[];
   int32_t length;
 } array_int8;
 
@@ -40,7 +40,7 @@ typedef struct {
 } P;
 
 typedef struct {
-  P* data;
+  P (*data)[];
   int32_t length;
 } array_P;
 
@@ -50,7 +50,7 @@ typedef struct {
 } Buffer;
 
 typedef struct {
-  array_int32* data;
+  array_int32 (*data)[];
   int32_t length;
 } array_array_int32;
 
@@ -75,7 +75,7 @@ static STAINLESS_FUNC_PURE int32_t count(array_int32 a, int32_t x) {
     int32_t c = 0;
     int32_t i = 0;
     while (i < a.length) {
-        if (a.data[i] == x) {
+        if ((*a.data)[i] == x) {
             c = c + 1;
         }
         i = i + 1;
@@ -90,7 +90,7 @@ static STAINLESS_FUNC_PURE int32_t countOfFill(int32_t n) {
     for (stainless_i_0 = 0; stainless_i_0 < stainless_length_0; ++stainless_i_0) {
         stainless_buffer_0[stainless_i_0] = 7;
     };
-    array_int32 norm_0 = (array_int32) { .data = stainless_buffer_0, .length = stainless_length_0 };
+    array_int32 norm_0 = (array_int32) { .data = &stainless_buffer_0, .length = stainless_length_0 };
     array_int32 norm_1 = norm_0;
     return count(norm_1, 7);
 }

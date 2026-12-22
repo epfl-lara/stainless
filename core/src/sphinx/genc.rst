@@ -157,21 +157,37 @@ the sequence of types.
 Arrays
 ^^^^^^
 
-Arrays are compiled by GenC into C structs that also store the length of the array.
-For ``Array[Int]`` we get:
+GenC represents an array by a pointer to an array of unknown bound and its length.
+For ``Array[Int]`` the generated C type is
 
 .. code-block:: C
 
   typedef struct {
-    int32_t* data;
+    int32_t (*data)[];
     int32_t length;
   } array_int32;
 
-As C forbids zero-length arrays, the ``data`` pointer of an empty array is ``NULL``.
+C callers take the address of the whole array and dereference it before indexing.
+Passing the struct by value shares the elements with the caller.
+
+.. code-block:: C
+
+  int32_t buffer[3] = { 1, 2, 3 };
+  array_int32 a = { .data = &buffer, .length = 3 };
+  (*a.data)[1] = 42;  // updates buffer[1]
+
+When migrating C code, change ``.data = buffer`` to ``.data = &buffer`` for an array
+declared as ``int32_t buffer[N]``, and ``a.data[i]`` to ``(*a.data)[i]``. Taking the
+address of an ``int32_t *`` variable would give an ``int32_t **``, which has the wrong type.
+For a dynamically allocated buffer, C callers can assign the result of
+``calloc(n, sizeof(int32_t))`` directly to ``a.data`` and check it for ``NULL`` before use.
+
+C forbids zero-length arrays. GenC uses ``NULL`` for an empty array literal. A
+variable-length array with a run-time length of zero has one unused element.
 
 .. NOTE::
 
-  Arrays live on the stack and therefore cannot be returned by functions. This limitation is
+  GenC allocates local arrays on the stack, so functions cannot return them. This limitation is
   extended to other types having an array as field. In some cases, it is acceptable to use the
   ``@cCode.inline`` annotation from Stainless's library to workaround this limitation.
 

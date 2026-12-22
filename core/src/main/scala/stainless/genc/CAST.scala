@@ -110,6 +110,9 @@ object CAST { // C Abstract Syntax Tree
 
   case class FixedArrayType(base: Type, length: Int) extends Type
 
+  /** An array of unknown bound, as in the declaration `T (*data)[]`. */
+  case class IncompleteArrayType(base: Type) extends Type
+
 
   /* ------------------------------------------------------ Expressions ----- */
   abstract class Expr extends Tree

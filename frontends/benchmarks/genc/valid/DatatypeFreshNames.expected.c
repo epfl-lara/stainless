@@ -64,7 +64,7 @@ typedef struct {
 } rhs;
 
 typedef struct {
-  int32_t* data;
+  int32_t (*data)[];
   int32_t length;
 } array_int32_0;
 
@@ -176,8 +176,8 @@ static STAINLESS_FUNC_PURE int32_t sameRhs(rhs a, rhs b) {
 static STAINLESS_FUNC_PURE int32_t second(void) {
     int32_t array_int32 = 1;
     int32_t stainless_buffer_0[3] = { 10, 20, 30 };
-    array_int32_0 a = (array_int32_0) { .data = stainless_buffer_0, .length = 3 };
-    return a.data[array_int32];
+    array_int32_0 a = (array_int32_0) { .data = &stainless_buffer_0, .length = 3 };
+    return (*a.data)[array_int32];
 }
 
 static STAINLESS_FUNC_PURE int32_t size(int32_t tag_Circle, Shape s) {
