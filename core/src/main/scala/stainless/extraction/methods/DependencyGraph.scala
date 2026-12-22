@@ -135,14 +135,14 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
           g += SimpleEdge(cd.id, fid)
         }
       }
-      // The proofs of the laws of a quotient (see [[QuotientLaws]])
+      // The proofs of the laws of a quotient (see [[innerfuns.QuotientEncoding]])
       if ((cd +: cd.ancestors(using symbols).map(_.cd)).exists(_.flags.exists { case QuotientClass(_) => true case _ => false })) {
-        for (fid <- cd.methods if QuotientLaws.isLawName(fid.name)) {
+        for (fid <- cd.methods if innerfuns.QuotientEncoding.isLawName(fid.name)) {
           g += SimpleEdge(cd.id, fid)
         }
       }
       if (cd.flags.exists { case QuotientClass(_) => true case _ => false }) {
-        for (fd <- symbols.functions.values if QuotientLaws.isLawName(fd.id.name) && !fd.isMethod) {
+        for (fd <- symbols.functions.values if innerfuns.QuotientEncoding.isLawName(fd.id.name) && !fd.isMethod) {
           (cd.id, fd.id) match {
             case (cid: SymbolIdentifier, fid: SymbolIdentifier) if fid.symbol.path.init == cid.symbol.path =>
               g += SimpleEdge(cd.id, fd.id)

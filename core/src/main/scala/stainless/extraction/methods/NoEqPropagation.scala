@@ -31,7 +31,7 @@ import scala.collection.mutable
  *
  *  The classes of a quotient hierarchy (a class extending `stainless.lang.Quotient` and its descendants) never
  *  become `@noeq` either, unless annotated so: `==` on them calls `eqv`, which the quotient encoding turns into the
- *  equality of an opaque sort (see [[QuotientLaws]] and [[innerfuns.QuotientEncoding]]).
+ *  equality of an opaque sort (see [[innerfuns.QuotientEncoding]]).
  */
 class NoEqPropagation(override val s: Trees)(override val t: s.type)(using override val context: inox.Context)
     extends ExtractionPipeline:

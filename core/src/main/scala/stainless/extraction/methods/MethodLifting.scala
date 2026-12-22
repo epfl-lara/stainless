@@ -38,9 +38,14 @@ class MethodLifting(override val s: Trees, override val t: oo.Trees)
           .filter { ofd =>
             if (isInvariant) ofd.isInvariant
             else symbolOf(ofd) == symbolOf(fd) // casts are sound after checking `IsMethodOf`
-          }.map(FunctionKey(_): CacheKey).toOrderedSet
+          }.map(FunctionKey(_): CacheKey).toOrderedSet ++ quotientOf(cd)(symbols).map(ClassKey(_): CacheKey)
       }.toOrderedSet)
   })
+
+  /** The quotient whose hierarchy `cd` is in, if any. */
+  private def quotientOf(cd: s.ClassDef)(symbols: s.Symbols): Option[s.ClassDef] =
+    (cd +: cd.ancestors(using symbols).map(_.cd))
+      .find(_.flags.exists { case s.QuotientClass(_) => true case _ => false })
 
   // The class cache must consider all direct overrides of potential invariants function attached to the class.
   // Note that we could again use the set of transitive overrides here instead of all invariants.
@@ -417,6 +422,8 @@ class MethodLifting(override val s: Trees, override val t: oo.Trees)
         case s.IsMethodOf(_) | s.FieldDefPosition(_) => false
         case _ => true
       } map transformer.transform
+    // the methods of a quotient hierarchy are the members of the quotient (see [[innerfuns.QuotientEncoding]])
+    val quotientFlag = quotientOf(cd)(symbols).map(root => t.QuotientMember(root.id))
 
     // we add the @inlineInvariant and @inline flags to invariant methods whose
     // class (or one descendant, or one ancestor) is annotated by @inlineInvariant
@@ -434,7 +441,7 @@ class MethodLifting(override val s: Trees, override val t: oo.Trees)
       arg +: (fd.params map transformer.transform),
       returnType,
       fullBody,
-      (filteredFlags ++ derivedFlags ++ accessorFlag ++ inlineInvariantFlags).distinct
+      (filteredFlags ++ quotientFlag ++ derivedFlags ++ accessorFlag ++ inlineInvariantFlags).distinct
     ).copiedFrom(fd)
   }
 }

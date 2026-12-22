@@ -632,7 +632,7 @@ class CodeExtraction(inoxCtx: inox.Context,
       })
 
   /** The flag of a class that extends `stainless.lang.Quotient`, which names its method `eqv`. The trait
-    * is ignored, so it isn't a parent of the class for Stainless (see `stainless.extraction.methods.QuotientLaws`). */
+    * is ignored, so it isn't a parent of the class for Stainless (see `stainless.extraction.innerfuns.QuotientEncoding`). */
   private def isQuotientParent(parent: tpd.Tree): Boolean =
     parent.tpe.typeSymbol.fullName.toString == "stainless.lang.Quotient"
 
@@ -684,6 +684,8 @@ class CodeExtraction(inoxCtx: inox.Context,
         case ct: xt.ClassType => ct
         case lct: xt.LocalClassType => lct.toClassType
       }
+    if (template.parents.exists(isQuotientParent) && parents.nonEmpty)
+      outOfSubsetError(td.sourcePos, s"The quotient ${sym.name.show} cannot extend other classes or traits")
 
     val vds = template.body.collect {
       case vd: tpd.ValDef if !vd.symbol.is(Accessor) && (vd.symbol.is(ParamAccessor) || vd.symbol.is(CaseAccessor)) => vd

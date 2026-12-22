@@ -48,8 +48,8 @@ trait Definitions extends inox.ast.Definitions { self: Trees =>
   /** Marks a class that extends `stainless.lang.Quotient`, and the sort it becomes, whose `==` is the
    *  equivalence given by its method `eqv` (see [[extraction.innerfuns.QuotientEncoding]]). */
   case class QuotientClass(eqv: Identifier) extends Flag("quotientClass", Seq(eqv))
-  /** Marks a function that is a method of the quotient `root` (see [[QuotientClass]]), of a class of its
-   *  hierarchy or of its companion object, which see the representations of its values. */
+  /** Marks a function that was a method of the quotient `root` (see [[QuotientClass]]) or of a class of its
+   *  hierarchy, which sees the representations of its values. */
   case class QuotientMember(root: Identifier) extends Flag("quotientMember", Seq(root))
 
   def extractFlag(name: String, args: Seq[Expr]): Flag = (name, args) match {
