@@ -28,7 +28,8 @@ import scala.reflect.ClassTag
   *
   * Outside the class, its methods and its companion object, a value of the class is opaque: Stainless
   * compares it with `eqv`, also as an element of a `Set` or a `Bag` and as a key of a `Map`, and it
-  * rejects reading its fields, copying it, matching on its constructors and testing its type. Inside them, its
+  * rejects reading its fields, copying it, matching on its constructors and testing its type. All its values have
+  * the same size there, so `decreases` needs a method of the class to measure them. Inside them, its
   * values are representations: comparing them with `==`, or using them in a `Set`, a `Bag` or as
   * keys of a `Map`, is rejected there, as it would compare them structurally while `==` calls `eqv`.
   *
