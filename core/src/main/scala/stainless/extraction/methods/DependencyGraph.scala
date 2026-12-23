@@ -124,8 +124,8 @@ trait DependencyGraph extends oo.DependencyGraph with CallGraph {
         laws(cd) foreach { law => g += SimpleEdge(law, cd.id) }
       }
 
-      // A class depends on the laws of the law traits that it extends, which [[LawTraits]] states in the class
-      for (ct <- cd.parents; pcd <- symbols.lookupClass(ct.id) if pcd.flags.exists(_.name == LawTraits.lawTraitAnnotation)) {
+      // A class depends on the methods of the ghost traits that it extends, which [[GhostTraits]] copies into the class
+      for (ct <- cd.parents; pcd <- symbols.lookupClass(ct.id) if GhostTraits.isGhostTrait(pcd.flags.map(_.name))) {
         pcd.methods foreach { law => g += SimpleEdge(cd.id, law) }
       }
 

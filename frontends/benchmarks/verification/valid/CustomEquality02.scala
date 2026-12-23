@@ -14,17 +14,15 @@ object CustomEquality02 {
       case _ => false
     }
 
-    // The proofs of the laws of `EqualsLaws`: the type test `ListSet[A]` checks the type of every element of the list
+    // The proofs of the methods of `EqualsLaws`: the type test `ListSet[A]` checks the type of every element of the list
     @ghost
-    override def lawEqualsReflexive(a: ListSet[A]): Boolean = {
+    override def lawEqualsReflexive(a: ListSet[A]): {u: Unit with a == a} = {
       lemmaIsListOf(a.list)
-      true
     }
 
     @ghost
-    override def lawEqualsSymmetric(a1: ListSet[A], a2: ListSet[A]): Boolean = {
+    override def lawEqualsSymmetric(a1: ListSet[A], a2: ListSet[A]): {u: Unit with (a1 == a2) ==> (a2 == a1)} = {
       lemmaIsListOf(a1.list)
-      true
     }
   }
 

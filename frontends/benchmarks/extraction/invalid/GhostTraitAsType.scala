@@ -1,14 +1,15 @@
 import stainless.lang._
 import stainless.annotation._
 
-object LawTraitAsType {
-  @lawTrait
+object GhostTraitAsType {
+  @ghost
   trait Refl[A] {
-    @law
-    def lawRefl(a: A): Boolean = a == a
+    @ghost
+    def lemmaRefl(a: A): {u: Unit with a == a} = ()
   }
 
   case class C(x: BigInt) extends Refl[C]
 
+  @ghost
   def use(r: Refl[C]): Boolean = true
 }

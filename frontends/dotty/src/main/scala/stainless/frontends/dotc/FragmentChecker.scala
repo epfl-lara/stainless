@@ -306,6 +306,10 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
         override def traverse(tree: tpd.Tree)(using ctx: DottyContext): Unit = {
           val sym = tree.symbol
           tree match {
+            // A ghost trait is not a type (see the GhostTraits phase)
+            case Ident(_) | Select(_, _) if sym.isClass && sym.hasGhostAnnotation && (sym `is` Trait) =>
+              reportError(tree.sourcePos, s"The ghost trait ${sym.name.show} can only be extended: it cannot be used as a type")
+
             case Ident(_) if sym.hasGhostAnnotation && !ghostContext =>
               reportError(tree.sourcePos, s"Cannot access a ghost symbol outside of a ghost context. [ ${tree.show} in ${ctx.owner} ]")
 
@@ -323,6 +327,21 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
             // ignore the body
             case m: tpd.MemberDef if sym.exists && isIgnoredSymbol(sym) =>
                ()
+
+            // Any class can extend a ghost trait: the trait only has ghost methods, and Stainless erases it
+            // (see the GhostTraits phase)
+            case tpl: tpd.Template =>
+              tpl.parents.foreach { parent =>
+                val cls = parent.tpe.classSymbol
+                if (!(cls.hasGhostAnnotation && (cls `is` Trait))) traverse(parent)
+              }
+              traverse(tpl.constr)
+              traverse(tpl.self)
+              tpl.body.foreach(traverse)
+
+            // Only a trait can be ghost
+            case td: tpd.TypeDef if sym.isClass && sym.hasGhostAnnotation && !(sym `is` Trait) =>
+              reportError(td.sourcePos, "Only a trait can be annotated with `@ghost`: ghost classes are not supported")
 
             case m: tpd.MemberDef  =>
               // We consider some synthetic methods values as being inside ghost

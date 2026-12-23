@@ -123,11 +123,10 @@ The state of the actor system at a given point in time is modeled as a case clas
 
 It provides a ``step`` method which, whengiven two ``ActorRef``, will deliver the next message (if any) in the corresponding channel.
 
-Because the ``ActorSystem`` class is only used to model and prove properties about the underlying actor system, we mark the whole class as ghost in order to drop it from the resulting program.
+The ``ActorSystem`` class is only used to model and prove properties about the underlying actor system: its values only appear in ghost code, which is dropped from the resulting program.
 
 .. code-block:: scala
 
-  @ghost
   case class ActorSystem(
     behaviors: CMap[ActorRef, Behavior],
     inboxes: CMap[(ActorRef, ActorRef), List[Msg]]

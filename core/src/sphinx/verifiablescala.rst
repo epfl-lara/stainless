@@ -332,25 +332,25 @@ classes.
 
 A class that overrides ``equals`` must state that it is an equivalence
 relation on its values, by extending ``stainless.lang.EqualsLaws`` at its
-own type. This trait holds three :doc:`laws <laws>`, which Stainless
-checks for the ``equals`` of the class:
+own type. This trait holds three lemmas, which Stainless checks for the
+``equals`` of the class:
 
 .. code-block:: scala
 
-  @lawTrait
+  @ghost
   trait EqualsLaws[A] {
-    @law @ghost
-    def lawEqualsReflexive(a: A): Boolean = a == a
+    @ghost
+    def lawEqualsReflexive(a: A): {u: Unit with a == a} = ()
 
-    @law @ghost
-    def lawEqualsSymmetric(a1: A, a2: A): Boolean = (a1 == a2) ==> (a2 == a1)
+    @ghost
+    def lawEqualsSymmetric(a1: A, a2: A): {u: Unit with (a1 == a2) ==> (a2 == a1)} = ()
 
-    @law @ghost
-    def lawEqualsTransitive(a1: A, a2: A, a3: A): Boolean = (a1 == a2 && a2 == a3) ==> (a1 == a3)
+    @ghost
+    def lawEqualsTransitive(a1: A, a2: A, a3: A): {u: Unit with (a1 == a2 && a2 == a3) ==> (a1 == a3)} = ()
   }
 
-When the solver does not prove one of them alone, the class overrides the
-law to give its proof, as for any law:
+When the solver does not prove one of them alone, the class overrides it
+to give its proof:
 
 .. code-block:: scala
 
@@ -361,19 +361,18 @@ law to give its proof, as for any law:
     }
 
     @ghost
-    override def lawEqualsReflexive(a: ListSet[A]): Boolean = {
+    override def lawEqualsReflexive(a: ListSet[A]): {u: Unit with a == a} = {
       lemmaIsListOf(a.list)
-      true
     }
   }
 
-The laws are also lemmas: ``a.lawEqualsTransitive(a, b, c)``, in ghost
+They are also lemmas to call: ``a.lawEqualsTransitive(a, b, c)``, in ghost
 code, gives that ``a == c`` follows from ``a == b`` and ``b == c``.
 
-``EqualsLaws`` only holds laws (see :ref:`law traits <lawtraits>`),
-so extending it does not change how the class is verified. The subclasses
-of a class that extends it share its ``equals`` laws, which are stated
-for all the values of the class.
+``EqualsLaws`` is a :ref:`ghost trait <ghosttraits>`, so extending it does
+not change how the class is verified. The subclasses of a class that
+extends it share its lemmas, which are stated for all the values of the
+class.
 
 With the option ``--equals-laws=false``, a class that overrides ``equals``
 does not have to extend ``EqualsLaws``. The option is on by default, like

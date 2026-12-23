@@ -156,7 +156,9 @@ lazy val stainlessLibSettings: Seq[Setting[_]] = artifactSettings ++ Seq(
     "-deprecation",
     "-unchecked",
     "-feature",
-    "-language:experimental.qualifiedTypes"
+    "-language:experimental.qualifiedTypes",
+    // The refinements are checked by Stainless, not by the compiler
+    "-language:experimental.qualifiedTypes.silent"
   ),
 
   // disable documentation packaging in Universal/stage to speedup development

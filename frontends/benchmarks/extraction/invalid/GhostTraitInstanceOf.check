@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitInstanceOf.scala:14:13: The ghost trait Refl can only be extended: it cannot be used as a type
+               case r: Refl[?] => true
+                       ^^^^

@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitMembers.scala:7:9: A ghost trait can only have methods (size of WithField)
+               val size: BigInt = 0
+                   ^

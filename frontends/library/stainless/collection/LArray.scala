@@ -96,9 +96,8 @@ class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost
     * of the postcondition of `equals`.
     */
   @ghost
-  override def lawEqualsReflexive(a: LArray[T]): Boolean = {
+  override def lawEqualsReflexive(a: LArray[T]): {u: Unit with a == a} = {
     LArrayUtils.lemmaIsListOf(a.toList())
-    true
   }
 
   @extern @pure

@@ -67,8 +67,14 @@ package object xlang {
       override protected def extractSort(transformer: TransformerContext, sort: s.ADTSort): (t.ADTSort, Unit) =
         (transformer.transform(sort.copy(flags = sort.flags.filter(keepFlag))), ())
 
-      override protected def extractClass(transformer: TransformerContext, cd: s.ClassDef): (t.ClassDef, Unit) =
-        (transformer.transform(cd.copy(flags = cd.flags.filter(keepFlag))), ())
+      // A ghost trait is erased by `methods.GhostTraits`, which cannot tell a trait from an abstract class
+      override protected def extractClass(transformer: TransformerContext, cd: s.ClassDef): (t.ClassDef, Unit) = {
+        val ghostTrait =
+          if ((cd.flags contains s.Ghost) && (cd.flags contains s.IsTrait))
+            Seq(s.Annotation(methods.GhostTraits.ghostTraitFlag, Seq.empty))
+          else Seq.empty
+        (transformer.transform(cd.copy(flags = cd.flags.filter(keepFlag) ++ ghostTrait)), ())
+      }
     }
 
     val lowering = new Lowering(trees, innerclasses.trees)

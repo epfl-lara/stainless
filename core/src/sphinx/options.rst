@@ -53,7 +53,7 @@ By default, ``--verification`` is chosen.
 
 * ``--equals-laws=[true|false] (default: true)``
 
-  Require each class that overrides ``equals`` to extend ``stainless.lang.EqualsLaws``, whose laws state that
+  Require each class that overrides ``equals`` to extend ``stainless.lang.EqualsLaws``, whose lemmas state that
   this ``equals`` is an equivalence relation (reflexive, symmetric and transitive).
 
 * ``--testgen``
