@@ -40,12 +40,13 @@ object Actors {
     }
   }
 
-  @ghost
+  // Only used in ghost code: its methods are ghost
   case class ActorSystem(
     behaviors: CMap[ActorRef, Behavior],
     inboxes: CMap[(ActorRef, ActorRef), List[Msg]]
   ) {
 
+    @ghost
     def step(from: ActorRef, to: ActorRef): ActorSystem = {
       inboxes(from -> to) match {
         case Nil() =>
@@ -63,6 +64,7 @@ object Actors {
       }
     }
 
+    @ghost
     def deliverMessage(actor: ActorRef, msg: Msg): (Behavior, List[(ActorRef, Msg)]) = {
       val behavior = behaviors(actor)
 
