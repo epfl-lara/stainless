@@ -124,7 +124,11 @@ class keep extends Annotation
 /**
  * Code annotated with @ghost is removed after stainless extraction.
  *
- * Code that can be annotated with @ghost: classes, method and value definitions, method parameters.
+ * Code that can be annotated with @ghost: method and value definitions, method parameters, and traits.
+ *
+ * A ghost trait only has ghost methods and no fields, and it can only be extended. A class that extends it gets
+ * its methods, and is otherwise verified as if it did not extend it: Stainless copies the methods into the class,
+ * checks the overrides of the class against the contracts of the trait, and erases the trait.
  *
  * See the Stainless specification for details.
  */

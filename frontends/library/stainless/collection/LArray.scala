@@ -63,7 +63,7 @@ object LArray {
   */
 @mutable
 @library
-class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) {
+class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost private var _toList: List[T]) extends EqualsLaws[LArray[T]] {
   require(_toList.size <= BigInt(Int.MaxValue))
 
   /** The abstraction of this array: its elements, in order. */
@@ -91,6 +91,14 @@ class LArray[T] private (@ignore @gencVisible private var data: Array[T], @ghost
       case _ => res == false
     }
   )
+
+  /** The proof of the reflexivity of `equals` (see `EqualsLaws`): an `LArray[T]` passes the type test `LArray[T]`
+    * of the postcondition of `equals`.
+    */
+  @ghost
+  override def lawEqualsReflexive(a: LArray[T]): {u: Unit with a == a} = {
+    LArrayUtils.lemmaIsListOf(a.toList())
+  }
 
   @extern @pure
   def size: BigInt = {

@@ -1,0 +1,6 @@
+[ Error  ] EqualsWithoutLaws.scala:4:9: Class Q overrides `equals`, so it must extend `stainless.lang.EqualsLaws[Q]`, which states that `equals` is an equivalence relation (or pass --equals-laws=false)
+             class Q(val x: BigInt, val y: BigInt) {
+                   ^
+[ Error  ] EqualsWithoutLaws.scala:12:9: Class R overrides `equals`, so it must extend `stainless.lang.EqualsLaws[R]`, which states that `equals` is an equivalence relation (or pass --equals-laws=false)
+             class R(val x: BigInt) extends EqualsLaws[Q] {
+                   ^

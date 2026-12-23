@@ -17,6 +17,9 @@ package methods
  *  (a parent of the class), is not rewritten: [[EqualityCheck]], which runs after this phase, rejects it. So after
  *  both phases, no structural equality compares the values of a class that overrides `equals`.
  *
+ *  A call cannot take the same mutable object twice (see `imperative.AssignmentRewrite`), so `a == a` on a
+ *  mutable class compares `a` with a copy of it.
+ *
  *  The phase runs before [[MethodLifting]], which lifts and dispatches the calls to `equals`.
  */
 class UserEquality(override val s: Trees)(override val t: s.type)(using override val context: inox.Context)
@@ -29,14 +32,15 @@ class UserEquality(override val s: Trees)(override val t: s.type)(using override
 
   override def extract(symbols: s.Symbols): (t.Symbols, ExtractionSummary) =
     val rewriter = new Rewriter(using symbols)
-    (symbols.withFunctions(symbols.functions.values.toSeq.map(rewriter.transform)), ExtractionSummary.NoSummary)
+    val functions = symbols.functions.values.toSeq.map(rewriter.transform)
+    (symbols.withFunctions(functions), ExtractionSummary.NoSummary)
+
+  private def isEquals(fd: FunDef): Boolean =
+    fd.id.name == "equals" && fd.tparams.isEmpty && fd.params.map(_.tpe) == Seq(AnyType())
 
   private class Rewriter(using symbols: s.Symbols) extends self.s.ConcreteOOSelfTreeTransformer(self.s, self.s):
 
     private val refEquals: Flag = Annotation(xlang.OuterIdentities.refEqualsAnnotation, Seq.empty)
-
-    private def isEquals(fd: FunDef): Boolean =
-      fd.id.name == "equals" && fd.tparams.isEmpty && fd.params.size == 1 && fd.params.head.getType == AnyType()
 
     /** The `equals(that: Any)` method that the JVM calls to compare a value of type `tpe` with `==`: the one of the
      *  nearest class that overrides it, from the class of `tpe` up.
@@ -51,6 +55,14 @@ class UserEquality(override val s: Trees)(override val t: s.type)(using override
           .map(_.id)
       case _ => None
 
+    // Whether the rewriter is within a type, whose refinements are specifications
+    private var inType: Boolean = false
+
+    override def transform(tpe: Type): Type =
+      val old = inType
+      inType = true
+      try super.transform(tpe) finally inType = old
+
     override def transform(e: Expr): Expr = e match
       // The comparisons of outer instances that `xlang.OuterIdentities` generates are reference equalities
       case Annotated(_, flags) if flags contains refEquals => e
@@ -58,7 +70,12 @@ class UserEquality(override val s: Trees)(override val t: s.type)(using override
       case Equals(lhs, rhs) =>
         val (nlhs, nrhs) = (transform(lhs), transform(rhs))
         equalsMethod(nlhs.getType) match
-          case Some(id) => MethodInvocation(nlhs, id, Seq.empty, Seq(nrhs)).copiedFrom(e)
+          case Some(id) =>
+            // A call cannot take the same mutable object twice. The types are not checked for aliasing, and the
+            // imperative phases do not eliminate the fresh copies within them
+            val aliased = !inType && nlhs == nrhs && symbols.isMutableType(nrhs.getType)
+            val arg = if aliased then FreshCopy(nrhs).copiedFrom(nrhs) else nrhs
+            MethodInvocation(nlhs, id, Seq.empty, Seq(arg)).copiedFrom(e)
           case None => Equals(nlhs, nrhs).copiedFrom(e)
 
       case _ => super.transform(e)

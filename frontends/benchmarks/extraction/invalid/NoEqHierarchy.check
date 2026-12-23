@@ -14,7 +14,7 @@
              def bird: Animal = new Animal:
                                 ^
 [ Error  ] NoEqHierarchy.scala:31:9: `Name` cannot extend `Key`: `Name` overrides `equals`, which the JVM calls for `==`, while Stainless compares values structurally (call `equals` instead), and `Key` is not annotated `@noeq`
-             class Name(val n: BigInt) extends Key:
+             class Name(val n: BigInt) extends Key with EqualsLaws[Name]:
                    ^
 [ Error  ] NoEqHierarchy.scala:37:14: `File` cannot extend `Named`: `File` extends `Resource`, and the class `Resource` is annotated `@noeq`, and `Named` is not annotated `@noeq`
              case class File(fd: BigInt) extends Resource with Named

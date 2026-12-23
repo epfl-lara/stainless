@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitParent.scala:10:9: A ghost trait cannot extend a class or a trait (Refl)
+             trait Refl[A] extends Named {
+                   ^

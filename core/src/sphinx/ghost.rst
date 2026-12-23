@@ -53,7 +53,6 @@ A *ghost expression* is any of:
 
 - Call to a ghost method
 - Selection of a ghost field
-- Instantiation of a ghost class
 - Reference to a ghost variable
 
 A *ghost context* as any of:
@@ -151,3 +150,14 @@ Case study
       assert(!c.isDefined)
     }
   }
+
+Ghost traits
+------------
+
+A trait annotated with ``@ghost`` is a :doc:`ghost trait <ghosttraits>`:
+it only has ghost methods, it is not a type, and Stainless erases it from
+the classes that extend it.
+
+Only a trait can be annotated with ``@ghost``: Stainless rejects a ghost
+class. A class whose values are only needed by the proofs is an ordinary
+class that is used in ghost code only.

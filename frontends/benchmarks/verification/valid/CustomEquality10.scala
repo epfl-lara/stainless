@@ -2,7 +2,7 @@ import stainless.lang._
 
 // An `equals` defined in a sealed parent is inherited by its subclasses, which are not case classes
 object CustomEquality10 {
-  sealed abstract class Money {
+  sealed abstract class Money extends EqualsLaws[Money] {
     def cents: BigInt
 
     override def equals(that: Any): Boolean = that match {
