@@ -338,8 +338,12 @@ theorem le_value_eq (hO : O.Sound)
         simp only [Value.ADTV.sizeOf_spec] at hs hs'
         split
         · rename_i hse
-          le_step (hcall _ _ hse _ _ _)
-          exact Le.refl _
+          split
+          · split
+            · le_step (hcall _ _ hse _ _ _)
+              exact Le.refl _
+            · exact Le.refl _
+          · exact Le.refl _
         · split
           · exact le_values_eq hO fun x hx y hy =>
               ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)

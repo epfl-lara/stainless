@@ -3,7 +3,6 @@ import Stainless.Respects.Types
 import Stainless.Respects.Terms
 import Stainless.Respects.Functions
 import Stainless.Respects.ExtEqual
-import Stainless.Respects.Shapes
 
 /-!
 # Determination respects equivalence
@@ -79,12 +78,6 @@ theorem sim_all (hO : O.Sound) (hV : RespectsValues O) (q q' : Question) (h : QE
   case prop_fails => exact ⟨_, sim_prop_fails hV h⟩
   case fails => exact ⟨_, sim_fails hV h⟩
   case ext_equal => exact ⟨_, sim_ext_equal hO hV h⟩
-  case has_shape => exact ⟨_, sim_has_shape hO hV h⟩
-  case function_has_shape => exact ⟨_, sim_function_has_shape hV h⟩
-  case have_shapes => exact ⟨_, sim_have_shapes h⟩
-  case all_have_shape => exact ⟨_, sim_all_have_shape h⟩
-  case bag_has_shape => exact ⟨_, sim_bag_shape h⟩
-  case map_has_shape => exact ⟨_, sim_map_shape h⟩
   case assumption_holds => exact absurd ha (by simp [isAsm])
   case assumption_fails => exact absurd ha (by simp [isAsm])
 

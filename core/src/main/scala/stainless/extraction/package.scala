@@ -68,6 +68,7 @@ import inox.collections.*
     "InvariantInitialization"   -> "Add initialization for classes where all fields have default values",
     "AdtSpecialization"         -> "Specialize classes into ADTs (when possible)",
     "TypeEncoding"              -> "Encode non-ADT types",
+    "QuotientEncoding"          -> "Encode quotient classes as opaque sorts whose equality is their equivalence, and generate its laws",
     "FunctionClosure"           -> "Lift inner functions",
     "DispatchFlattening"        -> "Flatten method dispatches",
     "FunctionSpecialization"    -> "Specialize functions",

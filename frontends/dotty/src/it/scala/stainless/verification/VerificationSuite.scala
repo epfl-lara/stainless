@@ -154,6 +154,8 @@ class VerificationSuite extends VerificationComponentTestSuite {
       "verification/valid/PartialKVTrace",
       "verification/valid/PositiveMap",
       "verification/valid/PropositionalLogic",
+      "verification/valid/QuotientCollections", // Maps
+      "verification/valid/QuotientConstructor", // Princess times out on an equality of two constructions
       "verification/valid/QuickSort",
       "verification/valid/QuickSortFilter",
       "verification/valid/RedBlackTree",

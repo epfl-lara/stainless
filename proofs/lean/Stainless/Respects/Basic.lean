@@ -8,8 +8,7 @@ import Stainless.Classes
 
 Two questions of types or truth are equivalent (`QE`) when they ask the same of equivalent
 values, at types or expressions that match, in environments that give equivalent values to the
-variables that the match pairs. Shapes ignore the values of variables, so equivalent questions
-of shapes are at the same types. Determination gives equivalent questions the same answers
+variables that the match pairs. Determination gives equivalent questions the same answers
 (`det_of_sim`) where the definition of each question simulates that of an equivalent one
 (`Sim`): with answers that are ordered on equivalent questions, one way on those that the
 definition consults positively and the other way on those that it consults negatively, the
@@ -391,12 +390,6 @@ def GST (ta tb : List TypeBinding) (v1 v2 : List Binding) (ps qs : List Param) (
     (join_pairs (pair_params ta tb rho ps qs) (pair_type ta tb (bind_pairs_seq ps qs rho) t u))
 def GE (ta tb : List TypeBinding) (v1 v2 : List Binding) (e f : Expr) : Prop :=
   ∃ rho, G rho v1 v2 (pair_expr ta tb rho e f)
-/-- The types match in their type environments, under some pairing: the shape of a value at a
-type reads no variable. -/
-def ST (ta tb : List TypeBinding) (t u : Ty) : Prop :=
-  ∃ rho ps, pair_type ta tb rho t u = some ps
-def STs (ta tb : List TypeBinding) (ts us : List Ty) : Prop :=
-  ∃ rho ps, pair_types ta tb rho ts us = some ps
 
 /-- Equivalent questions. -/
 def QE : Question → Question → Prop
@@ -435,18 +428,6 @@ def QE : Question → Question → Prop
     P = P' ∧ Chain (.PropV p env) (.PropV q env')
   | .assumption_fails P env p, .assumption_fails P' env' q =>
     P = P' ∧ Chain (.PropV p env) (.PropV q env')
-  | .has_shape P (.Env ta _) v t, .has_shape P' (.Env tb _) w u =>
-    P = P' ∧ EV v w ∧ ST ta tb t u
-  | .function_has_shape P (.Env ta _) f ts t, .function_has_shape P' (.Env tb _) g us u =>
-    P = P' ∧ EV f g ∧ STs ta tb ts us ∧ ST ta tb t u
-  | .have_shapes P (.Env ta _) vs ts, .have_shapes P' (.Env tb _) ws us =>
-    P = P' ∧ EVs vs ws ∧ STs ta tb ts us
-  | .all_have_shape P (.Env ta _) vs t, .all_have_shape P' (.Env tb _) ws u =>
-    P = P' ∧ EVs vs ws ∧ ST ta tb t u
-  | .bag_has_shape P (.Env ta _) xs t, .bag_has_shape P' (.Env tb _) ys u =>
-    P = P' ∧ EB xs ys ∧ ST ta tb t u
-  | .map_has_shape P (.Env ta _) xs t u, .map_has_shape P' (.Env tb _) ys t' u' =>
-    P = P' ∧ EM xs ys ∧ ST ta tb t t' ∧ ST ta tb u u'
   | _, _ => False
 
 /-! ## Simulation -/

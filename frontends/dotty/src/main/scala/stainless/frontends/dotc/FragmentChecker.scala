@@ -667,9 +667,12 @@ class FragmentChecker(inoxCtx: inox.Context)(using override val dottyCtx: DottyC
               reportError(equals.sourcePos, "A case class cannot override `equals`: Stainless compares its values structurally (only a class that is not a case class can override it)")
             }
 
-          // A case class inherits the `equals` that one of its parents overrides: Scala does not generate one then
+          // A case class inherits the `equals` that one of its parents overrides: Scala does not generate one then.
+          // `stainless.lang.Quotient` is the exception: its classes are quotient sorts, whose equality is `eqv`
           if (sym `is` Case)
-            sym.asClass.baseClasses.tail.find(_.info.decls.exists(isUserEquals)).foreach { parent =>
+            sym.asClass.baseClasses.tail
+              .filterNot(_.fullName.toString == "stainless.lang.Quotient")
+              .find(_.info.decls.exists(isUserEquals)).foreach { parent =>
               reportError(sym.sourcePos, s"A case class cannot extend `${parent.name.show}`, which overrides `equals`: Stainless compares the values of case classes structurally (only a class that is not a case class can inherit it)")
             }
 

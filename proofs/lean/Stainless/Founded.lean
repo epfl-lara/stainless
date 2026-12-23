@@ -204,32 +204,10 @@ theorem Oracle.rhsWith_tparam (qa : Question → Bool) {P : Program} {env : Env}
         next h => rw [hl] at h; cases h
     _ = _ := Oracle.rhs_has_type_eq ..
 
-theorem Oracle.rhsWith_hs_tparam (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
-    {x y : Id} {u : Ty} {uenv : List TypeBinding}
-    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
-    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
-      O.rhsWith qa (.has_shape P (.Env uenv []) v u) :=
-  calc O.rhsWith qa (.has_shape P env v (.TypeParameter x))
-      = O.rhs_has_shape qa P (.Env uenv []) v u := by
-        simp only [Oracle.rhsWith]
-        split
-        next _ _ _ h => rw [hl] at h; cases h; rfl
-        next h => rw [hl] at h; cases h
-    _ = _ := Oracle.rhs_has_shape_eq ..
-
 /-- An unbound type parameter is that of integers. -/
 theorem Oracle.rhsWith_tparam_none (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
     {x : Id} (hl : lookup_type (env_types env) x = none) :
     O.rhsWith qa (.has_type P env v (.TypeParameter x)) =
-      (match v with | .IntV _ => true | _ => false) := by
-  simp only [Oracle.rhsWith]
-  split
-  next _ _ _ h => rw [hl] at h; cases h
-  next => rfl
-
-theorem Oracle.rhsWith_hs_tparam_none (qa : Question → Bool) {P : Program} {env : Env}
-    {v : Value} {x : Id} (hl : lookup_type (env_types env) x = none) :
-    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
       (match v with | .IntV _ => true | _ => false) := by
   simp only [Oracle.rhsWith]
   split
@@ -241,12 +219,6 @@ theorem Oracle.WF.tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : T
     (h : O.WF (.has_type P env v (.TypeParameter x))) : O.WF (.has_type P (.Env uenv []) v u) :=
   let ⟨β, h⟩ := h
   ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_tparam qa hl).symm⟩
-
-theorem Oracle.WF.hs_tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
-    {uenv : List TypeBinding} (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
-    (h : O.WF (.has_shape P env v (.TypeParameter x))) : O.WF (.has_shape P (.Env uenv []) v u) :=
-  let ⟨β, h⟩ := h
-  ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_hs_tparam qa hl).symm⟩
 
 /-- The type a bound type parameter stands for, with its environment, is smaller than the
 parameter with its own. -/
@@ -284,38 +256,11 @@ theorem Oracle.Sound.answer_has_type (hO : O.Sound) (n : Nat) :
         exact e
     all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
 
-theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
-    ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
-      O.WF (.has_shape P env v t) →
-      O.answer (.has_shape P env v t) = O.rhsWith O.answer (.has_shape P env v t) := by
-  induction n with
-  | zero => intro _ _ _ _ h; omega
-  | succ n ih =>
-    intro P env v t hn hq
-    have e := hO.has_shape P env v t hq
-    cases t
-    case TypeParameter x =>
-      cases hl : lookup_type (env_types env) x with
-      | none =>
-        simp only [hl] at e
-        simp only [Oracle.rhsWith]
-        split
-        next _ _ _ h => rw [hl] at h; cases h
-        next => exact e
-      | some b =>
-        obtain ⟨y, u, uenv⟩ := b
-        simp only [hl] at e
-        rw [Oracle.rhsWith_hs_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
-          (hq.hs_tparam hl)]
-        exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
-
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     O.answer q = O.rhsWith O.answer q := by
   cases q
   case has_type P env v t => exact hO.answer_has_type _ P env v t (Nat.lt_succ_self _) hq
-  case has_shape P env v t => exact hO.answer_has_shape _ P env v t (Nat.lt_succ_self _) hq
   all_goals simp only [Oracle.rhsWith]
   all_goals
     (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
@@ -343,12 +288,6 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
-    | exact hO.has_shape _ _ _ _ hq
-    | exact hO.function_has_shape _ _ _ _ _ hq
-    | exact hO.have_shapes _ _ _ _ hq
-    | exact hO.all_have_shape _ _ _ _ hq
-    | exact hO.bag_has_shape _ _ _ _ hq
-    | exact hO.map_has_shape _ _ _ _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -388,28 +327,7 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    has_shape := fun x0 x1 x2 x3 hq => by
-      have e := h _ hq
-      cases x3
-      case TypeParameter x =>
-        cases hl : lookup_type (env_types x1) x with
-        | none =>
-          simp only [Oracle.rhsWith] at e
-          simp only [hl]
-          split at e
-          next _ _ _ h => rw [hl] at h; cases h
-          next => exact e
-        | some b =>
-          obtain ⟨y, u, uenv⟩ := b
-          simp only [hl]
-          exact e.trans ((Oracle.rhsWith_hs_tparam _ hl).trans (h _ (hq.hs_tparam hl)).symm)
-      all_goals (answer_rhs e; exact e),
-    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
