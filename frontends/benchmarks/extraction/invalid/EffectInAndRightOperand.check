@@ -1,0 +1,3 @@
+[ Error  ] EffectInAndRightOperand.scala:7:14: Operand of '&&' has effects on: x
+               if (c && set()) x else 0
+                        ^^^^^
