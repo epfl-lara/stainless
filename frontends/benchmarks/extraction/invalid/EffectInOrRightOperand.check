@@ -1,0 +1,3 @@
+[ Error  ] EffectInOrRightOperand.scala:7:45: Operand of '||' has effects on: b
+             def f(b: Box, c: Boolean): Boolean = c || set(b)
+                                                       ^^^^^^
