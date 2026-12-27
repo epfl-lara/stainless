@@ -1,0 +1,3 @@
+[ Error  ] EffectInImpliesRightOperand.scala:9:46: Right-hand-side of '==>' has effects on: b
+             def f(b: Box, c: Boolean): Boolean = c ==> set(b)
+                                                        ^^^^^^
