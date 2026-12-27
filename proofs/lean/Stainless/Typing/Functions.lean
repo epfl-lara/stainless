@@ -90,7 +90,7 @@ theorem reduces_call (hO : O.Sound) {env : Env} {f : Id} {tparams params : List 
   obtain ⟨n, hn⟩ := hargs
   refine ⟨bs, r, hbs, ⟨max n k, ?_⟩, ht⟩
   rw [eval, eval_list_mono hO (by omega) hn]
-  exact (call_mono_all hO.lowA (by omega) f tps (env_types env) vs).ok hk
+  exact (call_mono_all hO.toSoundRest.lowA (by omega) f tps (env_types env) vs).ok hk
 
 end
 

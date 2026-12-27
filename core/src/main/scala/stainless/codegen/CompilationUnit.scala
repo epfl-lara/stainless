@@ -200,8 +200,9 @@ class CompilationUnit(val program: Program, val context: inox.Context)(using val
       }
       b
 
-    case m @ FiniteMap(els, dflt, _, _) =>
-      val m = new stainless.codegen.runtime.Map(valueToJVM(dflt))
+    case m @ FiniteMap(els, dflt, from, _) =>
+      val kc = typeCardinality(from, ignoreRefinements = true, countFunctions = false).getOrElse(-1)
+      val m = new stainless.codegen.runtime.Map(valueToJVM(dflt), kc)
       for ((k,v) <- els) {
         m.insert(valueToJVM(k), valueToJVM(v))
       }

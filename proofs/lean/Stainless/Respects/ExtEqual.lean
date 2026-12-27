@@ -131,7 +131,60 @@ theorem sim_ext_equal (hO : O.Sound) (hV : RespectsValues O) {P : Program} {a b 
       all_goals
         have hn := not_adt hb0 (by intro c tps ys; simp)
         cases b' <;> first | exact Imp.refl _ _ | exact (hn _ _ _ rfl).elim
-    · exact imp_value_eq hV ha0 hb0
+    · rename_i f
+      refine Imp.or (imp_value_eq hV ha0 hb0) ?_
+      rcases xs with _ | ⟨x, _ | ⟨x2, r⟩⟩ <;> rcases xs' with _ | ⟨x', _ | ⟨x2', r'⟩⟩ <;>
+        (try (change equiv_values _ _ = true at hxs; simp [values_cons] at hxs; done)) <;>
+        (try exact Imp.refl _ _)
+      change equiv_values _ _ = true at hxs
+      simp only [values_cons, Bool.and_eq_true] at hxs
+      apply eqv_elim _ _ hb0
+      case scalar =>
+        intro v hsc; cases v <;> simp [scalar] at hsc <;> exact Imp.refl _ _
+      case adt =>
+        intro d tps' ys ys' hys
+        rcases ys with _ | ⟨y, _ | ⟨y2, r⟩⟩ <;> rcases ys' with _ | ⟨y', _ | ⟨y2', r'⟩⟩ <;>
+          (try (change equiv_values _ _ = true at hys; simp [values_cons] at hys; done)) <;>
+          (try exact Imp.refl _ _)
+        change equiv_values _ _ = true at hys
+        simp only [values_cons, Bool.and_eq_true] at hys
+        have hargs : EVs [x, y] [x', y'] := by
+          change equiv_values _ _ = true
+          simp only [values_cons, values_nil, hxs.1, hys.1, Bool.and_self]
+        obtain ⟨ps, ht, -⟩ := refl_types tps [] Diag.nil fun t _ rho hd => refl_type (TEq.self []) hd t
+        have hce : ∀ (fuel : Int) (vs : List Value),
+            call O P false fuel f tps [] vs =
+            call (O.withAnswers (classAns (fun _ => false))) P false fuel f tps [] vs :=
+          fun fuel vs => by
+            rw [← call_with_answer', call_withAnswers_eq]
+            exact call_with_congr' (fun h => Bool.noConfusion h) fuel f tps [] vs
+        have hrr_call : ∀ (fuel : Int),
+            RR EV (call O P false fuel f tps [] [x, y]) (call O P false fuel f tps [] [x', y']) :=
+          fun fuel => by
+            rw [hce fuel [x, y], hce fuel [x', y']]
+            exact (eqr_iff _ _).1 (call_respects' (P := P) (gd := false)
+              (classAns_respects hV (fun _ => false)) fuel f ht hargs)
+        refine Imp.dec ?_ ?_
+        · rintro rfl ⟨fuel, t, cenv, hh⟩
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
+          obtain ⟨r', hcall, hrr⟩ := (hrr_call fuel).ok hh.1
+          cases cenv
+          have hi := (eqv_iff _ _).1 hrr
+          obtain ⟨u, tb, vb, _, rfl, hp, hc⟩ := hi
+          exact ⟨fuel, u, _, by
+            simp only [Bool.and_eq_true, decide_eq_true_eq]
+            exact ⟨hcall, (Hp H (r := .prop_holds P (.Env _ _) t) (r' := .prop_holds P (.Env tb vb) u) rfl ⟨rfl, ge_of_prop hp hc⟩).fw hh.2⟩⟩
+        · rintro rfl ⟨fuel, t', cenv', hh⟩
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
+          obtain ⟨r, hcall, hrr⟩ := (hrr_call fuel).ok_r hh.1
+          cases cenv'
+          obtain ⟨t, ta, vars, _, rfl, -, -⟩ := (eqv_iff _ _).1 (eqv_symm hrr)
+          obtain ⟨_, _, _, _, he, hp, hc⟩ := (eqv_iff _ _).1 hrr
+          cases he
+          exact ⟨fuel, t, _, by
+            simp only [Bool.and_eq_true, decide_eq_true_eq]
+            exact ⟨hcall, (Hp H (r := .prop_holds P (.Env ta vars) t) (r' := .prop_holds P (.Env _ _) t') rfl ⟨rfl, ge_of_prop hp hc⟩).bw hh.2⟩⟩
+      all_goals (intros; exact Imp.refl _ _)
   case ClosureV ps body cenv =>
     obtain ⟨ctys, vars⟩ := cenv
     rw [EV, eqv_iff] at ha; simp only [Inv] at ha

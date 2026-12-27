@@ -683,10 +683,16 @@ trait CodeGeneration { self: CompilationUnit =>
       ch << Ldc(v)
 
     case Float32Literal(v) =>
-      ch << Ldc(v)
+      if (v == 0.0f && java.lang.Float.floatToRawIntBits(v) < 0)
+        ch << Ldc(0.0f) << FNEG
+      else
+        ch << Ldc(v)
 
     case Float64Literal(v) =>
-      ch << Ldc(v)
+      if (v == 0.0d && java.lang.Double.doubleToRawLongBits(v) < 0)
+        ch << Ldc(0.0d) << DNEG
+      else
+        ch << Ldc(v)
 
     case bi @ BVLiteral(signed, _, size) =>
       val value = bi.toBigInt.toString
@@ -861,10 +867,18 @@ trait CodeGeneration { self: CompilationUnit =>
       ch << InvokeVirtual(BagClass, "difference", s"(L$BagClass;)L$BagClass;")
 
     // Maps
-    case FiniteMap(ss, dflt, _, _) =>
+    case FiniteMap(ss, dflt, from, _) =>
       ch << New(MapClass) << DUP
       mkBoxedExpr(dflt, ch)
-      ch << InvokeSpecial(MapClass, constructorName, s"(L$ObjectClass;)V")
+      if (typeOps.exists(_.isInstanceOf[TypeParameter])(from)) {
+        loadImpl(monitorID, ch)
+        loadTypes(Seq(from), ch)
+        ch << Ldc(0) << IALOAD
+        ch << InvokeVirtual(MonitorClass, "keyCount", "(I)I")
+      } else {
+        ch << Ldc(typeCardinality(from, ignoreRefinements = true, countFunctions = false).getOrElse(-1))
+      }
+      ch << InvokeSpecial(MapClass, constructorName, s"(L$ObjectClass;I)V")
       for ((f,t) <- ss) {
         ch << DUP
         mkBoxedExpr(f, ch)

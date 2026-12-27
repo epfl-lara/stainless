@@ -285,12 +285,12 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     intro env hs hφ
     obtain ⟨va, ha, hA⟩ := iha env hs hφ
     obtain ⟨vb, hb, hB⟩ := ihb env hs hφ
-    exact reduces_tuple (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
-      (haveTypes_cons.mpr ⟨hA, haveTypes_cons.mpr ⟨hB, haveTypes_nil⟩⟩)
+    exact reduces_tuple hO hV (evalsList_cons hO ha (evalsList_cons hO hb evalsList_nil))
+      ((haveTypes_cons hO hV).mpr ⟨hA, (haveTypes_cons hO hV).mpr ⟨hB, haveTypes_nil⟩⟩)
   | tuple hl _ ih =>
     intro env hs hφ
     obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ih a A h env hs hφ
-    exact reduces_tuple hvs hts.haveTypes
+    exact reduces_tuple hO hV hvs (hts.haveTypes hO hV)
   | annotated _ ih =>
     intro env hs hφ
     obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
@@ -299,7 +299,7 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     intro env hs hφ
     obtain ⟨v, ⟨n, hn⟩, hv⟩ := ih env hs hφ
     exact ⟨v, ⟨n, by rw [eval]; exact hn⟩, hv⟩
-  | select _ hi ih => exact fun env hs hφ => reduces_select (ih env hs hφ) hi
+  | select _ hi ih => exact fun env hs hφ => reduces_select hO hV (ih env hs hφ) hi
   | lam hA hB _ hadm ih =>
     exact semTyped_lam hO hV hAd hA hB
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
@@ -308,17 +308,17 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
       (fun env hs h => herased env hs h.1)
       (fun env v h => ⟨⟨env, v, rfl, h.1⟩, hI env _ v h.2⟩) ih hadm
   | appVar hr _ _ ihf iha => exact semTyped_app_var hO hV hT hr ihf iha
-  | appFn _ _ ihf iha => exact semTyped_app_fn hO hT ihf iha
+  | appFn _ _ ihf iha => exact semTyped_app_fn hO hV hT ihf iha
   | lams hg hB _ hadm ih =>
     exact semTyped_lams (hAd := hAd) hO hV hg hB
       (fun tys vars vs bs h hbs => ⟨⟨tys, vars, vs, bs, hbs, rfl, h.1⟩, hI.append h.2 bs⟩) ih hadm
   | apps hg hx _ hl _ ihf iha => exact semTyped_apps hO hV hT hg hx ihf hl iha
   | adt hc hs hl _ hf hinv ih =>
-    exact semTyped_adt hO hc hs hl ih (fun env hs' h => hf env hs' h.1)
+    exact semTyped_adt hO hV hc hs hl ih (fun env hs' h => hf env hs' h.1)
       fun env hs' h => hinv env hs' h.1
-  | isCtor _ ih => exact semTyped_isCtor ih
+  | isCtor _ ih => exact semTyped_isCtor hO hV ih
   | field _ hs hc hsel hT hk ih =>
-    exact semTyped_field hO ih hs hc hsel (fun env hs' h => hT env hs' h.1)
+    exact semTyped_field hO hV ih hs hc hsel (fun env hs' h => hT env hs' h.1)
       fun env hs' h => hk env hs' h.1
   | match_ _ hs hctor _ hexh ihe ihr =>
     refine semTyped_match hO hV ihe hs (fun c xs As rhs hm => ?_) ihr
@@ -362,18 +362,18 @@ theorem Typed.soundIn (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
   | assume hp _ ih =>
     exact semTyped_contract (fun _ _ hp hr => evals_assume hO hp hr)
       (fun env hs h => hp env hs h.1) (fun _ h hp => ⟨⟨h.1, hp⟩, h.2⟩) ih
-  | ensuring _ hp ih => exact semTyped_ensuring hO ih fun env hs h => hp env hs h.1
-  | refine _ hp ih => exact semTyped_refine ih fun env hs h => hp env hs h.1
-  | unrefine _ ih => exact semTyped_unrefine ih
+  | ensuring _ hp ih => exact semTyped_ensuring hO hV ih fun env hs h => hp env hs h.1
+  | refine _ hp ih => exact semTyped_refine hO hV ih fun env hs h => hp env hs h.1
+  | unrefine _ ih => exact semTyped_unrefine hO hV ih
   | dpair _ _ hx iha ihb =>
     intro env hs hφ
     obtain ⟨va, hva, hA⟩ := iha env hs hφ
     obtain ⟨vb, hvb, hB⟩ := ihb env hs hφ
-    exact reduces_pair hO hva hA hvb (hasType_bind hO hV hx hB)
-  | fst _ ih => exact fun env hs hφ => reduces_first (ih env hs hφ)
+    exact reduces_pair hO hV hva hA hvb (hasType_bind hO hV hx hB)
+  | fst _ ih => exact fun env hs hφ => reduces_first hO hV (ih env hs hφ)
   | snd _ hx ih =>
     intro env hs hφ
-    obtain ⟨a, r, -, hr, -, hB⟩ := reduces_second (ih env hs hφ)
+    obtain ⟨a, r, -, hr, -, hB⟩ := reduces_second hO hV (ih env hs hφ)
     exact ⟨r, hr, hasType_of_bind hO hV hx hB⟩
   | erased hT' _ ih =>
     exact fun env hs hφ => (ih env hs hφ).imp fun _ h => ⟨h.1, hasType_ground hO hV hT' hAd h.2⟩

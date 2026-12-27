@@ -2,44 +2,59 @@
 
 package stainless.codegen.runtime
 
-import inox.collections.*
+import java.util.{LinkedHashSet => JLinkedHashSet}
+import scala.jdk.CollectionConverters.*
 
-import scala.collection.mutable.LinkedHashSet
-
-import scala.collection.mutable.{Set => MutableSet}
-
-final class Set private(private val underlying: MutableSet[AnyRef]) {
-  def this() = this(LinkedHashSet.empty[AnyRef])
-  def this(elements: Array[AnyRef]) = this(LinkedHashSet.empty ++ elements)
+final class Set private(private val underlying: JLinkedHashSet[AnyRef]) {
+  def this() = this(new JLinkedHashSet[AnyRef]())
+  def this(elements: Array[AnyRef]) = {
+    this(new JLinkedHashSet[AnyRef]())
+    var i = 0
+    while (i < elements.length) {
+      underlying.add(elements(i))
+      i += 1
+    }
+  }
 
   // Uses mutation! Useful at building time.
-  def insert(elem: AnyRef): Unit = underlying += elem
+  def insert(elem: AnyRef): Unit = underlying.add(elem)
 
-  def getElements: Iterable[AnyRef] = underlying
+  def getElements: Iterable[AnyRef] = underlying.asScala
 
   def contains(elem: AnyRef): Boolean = underlying.contains(elem)
 
   def add(elem: AnyRef): Set = {
-    val ns = new Set(underlying.clone)
+    val ns = new Set(new JLinkedHashSet(underlying))
     ns.insert(elem)
     ns
   }
 
-  def subsetOf(that: Set): Boolean = underlying.subsetOf(that.underlying)
+  def subsetOf(that: Set): Boolean = that.underlying.containsAll(underlying)
 
-  def union(that: Set): Set = new Set(underlying ++ that.underlying)
+  def union(that: Set): Set = {
+    val ns = new JLinkedHashSet(underlying)
+    ns.addAll(that.underlying)
+    new Set(ns)
+  }
 
-  def intersect(that: Set): Set = new Set(underlying intersect that.underlying)
+  def intersect(that: Set): Set = {
+    val ns = new JLinkedHashSet(underlying)
+    ns.retainAll(that.underlying)
+    new Set(ns)
+  }
 
-  def difference(that: Set): Set = new Set(LinkedHashSet.from(underlying.toOrderedSet -- that.underlying.toOrderedSet))
+  def difference(that: Set): Set = {
+    val ns = new JLinkedHashSet(underlying)
+    ns.removeAll(that.underlying)
+    new Set(ns)
+  }
 
   override def equals(that: Any): Boolean = that match {
-    case s: Set => underlying.toOrderedSet == s.underlying.toOrderedSet // the conversion to Set is mandatory!
-    // Depending on how the Set was created, the underlying datastruct can be an Array and Array.equals doesn't work as one expect.
+    case s: Set => underlying.equals(s.underlying)
     case _ => false
   }
 
   override def hashCode: Int = underlying.hashCode
 
-  override def toString: String = underlying.mkString("Set(", ", ", ")")
+  override def toString: String = underlying.asScala.mkString("Set(", ", ", ")")
 }

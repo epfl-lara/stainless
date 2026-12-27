@@ -1749,24 +1749,32 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
           Value.BagV.injEq, Value.MapV.injEq, Value.ADTV.injEq, Value.ArrayV.injEq, reduceCtorEq, false_and,
           exists_false, Bool.false_eq_true] <;> (try grind))
 
-/-- Equivalent values contain closures alike. -/
-theorem has_closure_eqv_k : ∀ s : Nat,
-    (∀ v w, sizeOf v < s → equiv_value v w = true → has_closure v = has_closure w) ∧
-    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_has_closure vs = any_has_closure ws)
-  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+/-- Equivalent values contain functions alike. -/
+theorem contains_function_eqv_k : ∀ s : Nat,
+    (∀ v w, sizeOf v < s → equiv_value v w = true → contains_function v = contains_function w) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_contains_function vs = any_contains_function ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_bag vs ws = true →
+      any_contains_function_bag vs = any_contains_function_bag ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_map vs ws = true →
+      any_contains_function_map vs = any_contains_function_map ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | s + 1 => by
-    have ih := has_closure_eqv_k s
-    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    have ih := contains_function_eqv_k s
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_⟩
     · have hi := (eqv_iff v w).1 h
       cases v <;> simp only [Inv] at hi
       case TupleV vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
-        simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        simp only [contains_function]
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
       case ADTV c tps vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
-        simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        simp only [contains_function]
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
+      case ArrayV vs =>
+        obtain ⟨ws, rfl, -⟩ := hi
+        simp only [contains_function]
       case ClosureV ps b env =>
         cases env; simp only at hi
         obtain ⟨_, _, _, _, _, rfl, -⟩ := hi
@@ -1775,10 +1783,19 @@ theorem has_closure_eqv_k : ∀ s : Nat,
         cases env; simp only at hi
         obtain ⟨_, _, _, _, rfl, -⟩ := hi
         rfl
-      case SetV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case BagV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case MapV => obtain ⟨_, _, _, _, rfl, -⟩ := hi; rfl
-      case ArrayV => obtain ⟨_, rfl, -⟩ := hi; rfl
+      case SetV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        exact ih.2.1 _ _ (by simp at hs; omega) (by grind)
+      case BagV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        exact ih.2.2.1 _ _ (by simp at hs; omega) (by grind)
+      case MapV =>
+        obtain ⟨_, _, _, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        simp only [Value.MapV.sizeOf_spec] at hs
+        rw [ih.2.2.2 _ _ (by omega) hw.2.2.1, ih.1 _ _ (by omega) hw.2.2.2]
       all_goals subst hi; rfl
     · cases vs <;> cases ws
       · rfl
@@ -1786,12 +1803,31 @@ theorem has_closure_eqv_k : ∀ s : Nat,
       · simp at h
       · rename_i v vs w ws
         simp only [values_cons, Bool.and_eq_true] at h
-        simp only [any_has_closure]
-        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2 vs ws (by simp at hs; omega) h.2]
+        simp only [any_contains_function]
+        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [bag_cons, Bool.and_eq_true] at h
+        simp only [any_contains_function_bag]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.2, ih.2.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [map_cons, Bool.and_eq_true] at h
+        simp only [any_contains_function_map]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.1, ih.1 _ _ (by simp at hs; omega) h.1.2,
+          ih.2.2.2 vs ws (by simp at hs; omega) h.2]
 
-theorem has_closure_eqv {v w : Value} (h : equiv_value v w = true) :
-    has_closure v = has_closure w :=
-  (has_closure_eqv_k _).1 v w (Nat.lt_succ_self _) h
+theorem contains_function_eqv {v w : Value} (h : equiv_value v w = true) :
+    contains_function v = contains_function w :=
+  (contains_function_eqv_k _).1 v w (Nat.lt_succ_self _) h
 
 /-! ## A value is equivalent to itself -/
 
@@ -2349,10 +2385,23 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
+omit hR in
+theorem without_functions_ev : ∀ {xs ys : List Value}, EVs xs ys →
+    EVs (without_functions xs) (without_functions ys)
+  | [], [], _ => by simp [without_functions, EVs]
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | x :: xs, y :: ys, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    have ih := without_functions_ev (xs := xs) (ys := ys) h.2
+    rw [without_functions, without_functions, contains_function_eqv h.1]
+    split
+    · exact ih
+    · simp only [EVs, values_cons, Bool.and_eq_true]; exact ⟨h.1, ih⟩
+
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv, has_closure_eqv hv]
+  rw [set_contains_eq hR (without_functions_ev hx) hv, contains_function_eqv hv]
   split
   · simp [RR, EVs, show equiv_values xs ys = true from hx, show equiv_value v w = true from hv]
   split
@@ -2403,7 +2452,7 @@ theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry),
     rw [value_eq_eq hR hx hv]
     split
     · split
-      · exact hr
+      · exact bag_remove_rr hv xs ys hr
       · rr_step (bag_remove_rr hv xs ys hr) with zs hz
         simp [RR, EB, hx, show equiv_bag _ zs = true from hz]
     · exact trivial
@@ -2462,7 +2511,7 @@ theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry),
     rw [value_eq_eq hR hx hk]
     split
     · split
-      · exact hr
+      · exact map_remove_rr hk xs ys hr
       · rr_step (map_remove_rr hk xs ys hr) with zs hz
         simp [RR, EM, hx, hv, show equiv_map _ zs = true from hz]
     · exact trivial

@@ -2,55 +2,73 @@
 
 package stainless.codegen.runtime
 
-import inox.collections.*
+import java.util.{LinkedHashMap => JLinkedHashMap}
+import scala.jdk.CollectionConverters.*
 
-
-
-import scala.collection.mutable.{Map => MutableMap}
-
-final class Bag private(private val underlying: MutableOrderedMap[AnyRef, BigInt]) {
-  def this() = this(MutableOrderedMap.empty)
+final class Bag private(private val underlying: JLinkedHashMap[AnyRef, BigInt]) {
+  def this() = this(new JLinkedHashMap[AnyRef, BigInt]())
 
   // Use mutation! Useful at building time.
   def insert(key: AnyRef, count: BigInt): Unit = {
-    underlying += key -> count
+    underlying.put(key, count)
   }
 
-  def getElements(): Iterable[(AnyRef, BigInt)] = underlying
+  def getElements(): Iterable[(AnyRef, BigInt)] = underlying.asScala
 
-  def get(key: AnyRef): BigInt = underlying.getOrElse(key, BigInt.ZERO)
+  def get(key: AnyRef): BigInt = {
+    val v = underlying.get(key)
+    if (v == null) BigInt.ZERO else v
+  }
 
   def add(key: AnyRef): Bag = {
-    val nm = underlying.clone
-    nm += key -> (get(key).add(BigInt.ONE))
+    val nm = new JLinkedHashMap(underlying)
+    nm.put(key, get(key).add(BigInt.ONE))
     new Bag(nm)
   }
 
-  def union(that: Bag): Bag =
-    new Bag(MutableOrderedMap.from((underlying.keySet ++ that.underlying.keySet).map {
-      k => k -> (get(k).add(that.get(k)))
-    }))
+  def union(that: Bag): Bag = {
+    val nm = new JLinkedHashMap[AnyRef, BigInt](underlying)
+    val it = that.underlying.entrySet.iterator
+    while (it.hasNext) {
+      val entry = it.next()
+      val k = entry.getKey
+      nm.put(k, get(k).add(entry.getValue))
+    }
+    new Bag(nm)
+  }
 
-  def intersect(that: Bag): Bag =
-    new Bag(MutableOrderedMap.from((underlying.keySet intersect that.underlying.keySet).map {
-      key => key -> {
-        val (v1, v2) = (underlying(key), that.underlying(key))
-        if (v1.lessThan(v2)) v1 else v2
+  def intersect(that: Bag): Bag = {
+    val nm = new JLinkedHashMap[AnyRef, BigInt]()
+    val it = underlying.entrySet.iterator
+    while (it.hasNext) {
+      val entry = it.next()
+      val k = entry.getKey
+      if (that.underlying.containsKey(k)) {
+        val v1 = entry.getValue
+        val v2 = that.underlying.get(k)
+        nm.put(k, if (v1.lessThan(v2)) v1 else v2)
       }
-    }))
+    }
+    new Bag(nm)
+  }
 
-  def difference(that: Bag): Bag =
-    new Bag(MutableOrderedMap.from(underlying.toSeq.flatMap { case (key, value) =>
-      val diff = value.sub(that.get(key))
-      if (diff.greaterThan(BigInt.ZERO)) Some(key -> diff) else None
-    }))
+  def difference(that: Bag): Bag = {
+    val nm = new JLinkedHashMap[AnyRef, BigInt]()
+    val it = underlying.entrySet.iterator
+    while (it.hasNext) {
+      val entry = it.next()
+      val diff = entry.getValue.sub(that.get(entry.getKey))
+      if (diff.greaterThan(BigInt.ZERO)) nm.put(entry.getKey, diff)
+    }
+    new Bag(nm)
+  }
 
   override def equals(that: Any): Boolean = that match {
-    case b: Bag => underlying == b.underlying
+    case b: Bag => underlying.equals(b.underlying)
     case _ => false
   }
 
   override def hashCode: Int = underlying.hashCode
 
-  override def toString: String = underlying.map(p => s"${p._1} -> ${p._2}").mkString("Bag(", ", ", ")")
+  override def toString: String = underlying.asScala.map(p => s"${p._1} -> ${p._2}").mkString("Bag(", ", ", ")")
 }

@@ -262,7 +262,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           split
           · rename_i i _
             cases i with
-            | Interpretation nm us params body =>
+            | Interpretation nm us params _ _ body =>
               dsimp only
               have hvl := values_length hws
               rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
@@ -485,7 +485,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           split
           · rename_i i _
             cases i with
-            | Interpretation nm us params body =>
+            | Interpretation nm us params _ _ body =>
               dsimp only
               have hvl := values_length hws
               rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>

@@ -406,6 +406,7 @@ def QE : Question → Question → Prop
     P = P' ∧ EV f g ∧ GTs ta tb v1 v2 from_ from'
   | .pi_terminates P (.Env ta v1) f ps, .pi_terminates P' (.Env tb v2) g qs =>
     P = P' ∧ EV f g ∧ GPs ta tb v1 v2 ps qs
+  | .congruent P f, .congruent P' g => P = P' ∧ EV f g
   | .sigma_has_type P (.Env ta v1) vs ps to, .sigma_has_type P' (.Env tb v2) ws qs to' =>
     P = P' ∧ EVs vs ws ∧ GST ta tb v1 v2 ps qs to to'
   | .have_types P (.Env ta v1) vs ts, .have_types P' (.Env tb v2) ws us =>
@@ -520,6 +521,26 @@ theorem sa_equivalence : Equivalence SA where
     | .inl h, h' => h ▸ h'
     | .inr h, .inl h' => h' ▸ .inr h
     | .inr h, .inr h' => .inr (h.trans h')
+
+/-- The same question, or equivalent questions linked by a chain of `QE`. -/
+def SQ (r r' : Question) : Prop := r = r' ∨ Stainless.Classes.Gen QE r r'
+
+theorem sq_equivalence : Equivalence SQ where
+  refl _ := .inl rfl
+  symm
+    | .inl h => .inl h.symm
+    | .inr h => .inr (.symm h)
+  trans
+    | .inl h, h' => h ▸ h'
+    | .inr h, .inl h' => h' ▸ .inr h
+    | .inr h, .inr h' => .inr (.trans h h')
+
+theorem SA.toSQ {r r' : Question} (h : SA r r') : SQ r r' := by
+  rcases h with rfl | h
+  · exact .inl rfl
+  · cases r <;> try exact h.elim
+    all_goals cases r' <;> try exact h.elim
+    all_goals exact .inr (.step h)
 
 theorem QE.qa {r r' : Question} (h : QE r r') (ha : isAsm r = true) : QA r r' := by
   unfold QE at h; split at h <;> first | exact h.elim | exact h | (simp [isAsm] at ha; done)

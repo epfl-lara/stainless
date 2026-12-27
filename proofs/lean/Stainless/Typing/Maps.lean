@@ -17,25 +17,27 @@ open Stainless.Semantics Classical
 section
 variable {O : Oracle} {P : Program}
 
-theorem mapHasType_iff {env : Env} {t u : Ty} : ∀ {xs : List MapEntry},
+theorem mapHasType_iff (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {t u : Ty} :
+    ∀ {xs : List MapEntry},
     O.DetA (.map_has_type P env xs t u) true ↔
       ∀ k v, MapEntry.MapEntry k v ∈ xs → HasType O P env k t ∧ HasType O P env v u
   | [] => ⟨fun _ _ _ h => (by cases h), fun _ => Oracle.DetA.leaf fun _ _ => rfl⟩
   | .MapEntry k v :: xs => by
     constructor
     · intro h
-      have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+      have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+        (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
       simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fillA_true] at this
       intro a b hab
       rcases List.mem_cons.mp hab with heq | hab
       · cases heq; exact this.1
-      · exact mapHasType_iff.mp this.2 a b hab
+      · exact (mapHasType_iff hO hV).mp this.2 a b hab
     · intro h
-      refine Oracle.DetA.step fun qa hqa => ?_
+      refine Oracle.DetA.step hO hV fun qa hqa => ?_
       have h0 := h k v List.mem_cons_self
       simp only [Oracle.rhsWith]
       rw [hqa _ _ h0.1, hqa _ _ h0.2,
-        hqa _ _ (mapHasType_iff.mpr fun a b hab => h a b (List.mem_cons_of_mem _ hab))]
+        hqa _ _ ((mapHasType_iff hO hV).mpr fun a b hab => h a b (List.mem_cons_of_mem _ hab))]
       rfl
 
 theorem mem_map_keys {k : Value} : ∀ {xs : List MapEntry},
@@ -51,7 +53,8 @@ theorem mem_map_keys {k : Value} : ∀ {xs : List MapEntry},
       · cases h; exact .inl rfl
       · exact .inr ⟨v, h⟩
 
-theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
+theorem hasType_map (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {v : Value}
+    {t u : Ty} :
     HasType O P env v (.MapType t u) ↔
       ∃ kt vt xs d, v = .MapV kt vt xs d ∧ erase kt = erase (O.resolve (env_types env) t) ∧
         erase vt = erase (O.resolve (env_types env) u) ∧ HasType O P env d u ∧
@@ -59,16 +62,18 @@ theorem hasType_map {env : Env} {v : Value} {t u : Ty} :
         ∃ n, distinct_values O P n (map_keys xs) = .Ok true := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+    have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+      (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try (simp at this; done)
     rename_i kt vt xs d
     simp only [Bool.and_eq_true, Oracle.fillA_true, decide_eq_true_eq] at this
-    exact ⟨kt, vt, xs, d, rfl, this.1.1, this.1.2, this.2.1, mapHasType_iff.mp this.2.2.1, this.2.2.2⟩
+    exact ⟨kt, vt, xs, d, rfl, this.1.1, this.1.2, this.2.1,
+      (mapHasType_iff hO hV).mp this.2.2.1, this.2.2.2⟩
   · rintro ⟨kt, vt, xs, d, rfl, hk, hv, hd, hxs, hn⟩
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ hd, hqa _ _ (mapHasType_iff.mpr hxs)]
+    rw [hqa _ _ hd, hqa _ _ ((mapHasType_iff hO hV).mpr hxs)]
     simpa [hk, hv] using hn
 
 /-- The entries of a map: keys of `t` and values of `u`, and distinct keys. -/
@@ -102,9 +107,11 @@ theorem map_remove_eq (hO : O.Sound) {m : Int} {k : Value} : ∀ {xs : List MapE
     by_cases hx : x = k
     · subst hx
       simp only [decide_true, ↓reduceDIte]
-      refine ⟨rest, rfl, fun e he => List.mem_cons_of_mem _ he, fun hnd => ?_⟩
-      simp only [map_keys, List.nodup_cons] at hnd
-      exact ⟨hnd.2, hnd.1⟩
+      obtain ⟨ys, hys, hsub, hnd⟩ := map_remove_eq hO (xs := rest) fun y hy =>
+        h y (by simp [map_keys, hy])
+      refine ⟨ys, hys, fun e he => List.mem_cons_of_mem _ (hsub e he), fun hn => ?_⟩
+      simp only [map_keys, List.nodup_cons] at hn
+      exact hnd hn.2
     · simp only [hx, decide_false, Bool.false_eq_true, ↓reduceDIte]
       obtain ⟨ys, hys, hsub, hnd⟩ := map_remove_eq hO (xs := rest) fun y hy =>
         h y (by simp [map_keys, hy])
@@ -185,7 +192,7 @@ theorem map_take_good (hO : O.Sound) {m : Int} {env : Env} {t u : Ty} {xs : List
     rw [Oracle.lowA_map_get, ha]
     dsimp only
     have hau : HasType O P env a u := by
-      rcases map_get_val hO ha with rfl | ⟨x, hx⟩
+      rcases map_get_val hO.toSoundRest ha with rfl | ⟨x, hx⟩
       · exact hd
       · exact hxg x a hx
     obtain ⟨ys, hys, hyg, hyk⟩ :=
@@ -261,12 +268,12 @@ theorem Typed.ternFuel (hO : O.Sound) {mk : Expr → Expr → Expr → Expr}
           exact hr
 
 /-- The application of a map to a key: the value of its entry, or the default. -/
-theorem Typed.mapApply (hO : O.Sound) {mp k : Expr} {t u : Ty}
+theorem Typed.mapApply (hO : O.Sound) (hV : Equivalent.RespectsValues O) {mp k : Expr} {t u : Ty}
     (hm : Typed O P S C Φ Γ mp (.MapType t u)) (hk : Typed O P S C Φ Γ k t)
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapApply mp k) u :=
   .binFuel hO strict_mapApply hm hk fun env hs' hφ v w _ _ hv hw => by
-    obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := hasType_map.mp hv
+    obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := (hasType_map hO hV).mp hv
     obtain ⟨hcL, N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := w :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hw
@@ -276,18 +283,19 @@ theorem Typed.mapApply (hO : O.Sound) {mp k : Expr} {t u : Ty}
     obtain ⟨a, ha⟩ := map_get_ok hO (d := d) (xs := xs) fun x hx =>
       hN m hm x (List.mem_cons_of_mem _ hx) w List.mem_cons_self
     refine ⟨a, ha, ?_⟩
-    rcases map_get_val hO ha with rfl | ⟨x, hx⟩
+    rcases map_get_val hO.toSoundRest ha with rfl | ⟨x, hx⟩
     · exact hd
     · exact (hxs x a hx).2
 
 /-- The update of a key of a map. -/
-theorem Typed.mapUpdated (hO : O.Sound) {mp k e : Expr} {t u : Ty}
+theorem Typed.mapUpdated (hO : O.Sound) (hV : Equivalent.RespectsValues O) {mp k e : Expr}
+    {t u : Ty}
     (hm : Typed O P S C Φ Γ mp (.MapType t u)) (hk : Typed O P S C Φ Γ k t)
     (he : Typed O P S C Φ Γ e u)
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapUpdated mp k e) (.MapType t u) :=
   .ternFuel hO strict_mapUpdated hm hk he fun env hs' hφ mv kv v _ _ _ hmv hkt hvu => by
-    obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, n1, hdist⟩ := hasType_map.mp hmv
+    obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, n1, hdist⟩ := (hasType_map hO hV).mp hmv
     obtain ⟨hcL, N, hN⟩ := eqAt_eventually hO (hE env hs' hφ) (L := kv :: map_keys xs) fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact hkt
@@ -306,20 +314,20 @@ theorem Typed.mapUpdated (hO : O.Sound) {mp k e : Expr} {t u : Ty}
       rcases hyk x hx with rfl | h
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ h
-    refine ⟨_, rfl, hasType_map.mpr ⟨kt, vt, ys, d, rfl, hk, hvt, hd, hyg.1,
+    refine ⟨_, rfl, (hasType_map hO hV).mpr ⟨kt, vt, ys, d, rfl, hk, hvt, hd, hyg.1,
       distinct_of_nodup hO (fun u hu => hcL u (hsubY u hu)) (hEm.sub hsubY) hyg.2⟩⟩
 
 /-- The merge of two maps on a set of keys: the values of the first map for the keys of the set,
 and the entries of the second for the other keys, with the second's default. -/
-theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
+theorem Typed.mapMerge (hO : O.Sound) (hV : Equivalent.RespectsValues O) {s m1 m2 : Expr} {t u : Ty}
     (hs : Typed O P S C Φ Γ s (.SetType t)) (h1 : Typed O P S C Φ Γ m1 (.MapType t u))
     (h2 : Typed O P S C Φ Γ m2 (.MapType t u))
     (hE : ∀ env, Sat O P Γ env → Φ env → EqDecided O P env t) :
     Typed O P S C Φ Γ (.MapMerge s m1 m2) (.MapType t u) :=
   .ternFuel hO strict_mapMerge hs h1 h2 fun env hs' hφ sv v1 v2 _ _ _ hsv hv1 hv2 => by
-    obtain ⟨b, ks, rfl, -, hks, -⟩ := hasType_set.mp hsv
-    obtain ⟨_, _, xs, d1, rfl, -, -, hd1, hxs, -⟩ := hasType_map.mp hv1
-    obtain ⟨kt, vt, ys, d2, rfl, hk, hvt, hd2, hys, n2, hdist⟩ := hasType_map.mp hv2
+    obtain ⟨b, ks, rfl, -, hks, -⟩ := (hasType_set hO hV).mp hsv
+    obtain ⟨_, _, xs, d1, rfl, -, -, hd1, hxs, -⟩ := (hasType_map hO hV).mp hv1
+    obtain ⟨kt, vt, ys, d2, rfl, hk, hvt, hd2, hys, n2, hdist⟩ := (hasType_map hO hV).mp hv2
     have hkey : ∀ {zs : List MapEntry},
         (∀ k w, MapEntry.MapEntry k w ∈ zs → HasType O P env k t ∧ HasType O P env w u) →
         ∀ x ∈ map_keys zs, HasType O P env x t := fun hz x hx => by
@@ -350,7 +358,7 @@ theorem Typed.mapMerge (hO : O.Sound) {s m1 m2 : Expr} {t u : Ty}
     rw [hrest]
     dsimp only
     rw [hzs]
-    exact ⟨_, rfl, hasType_map.mpr ⟨kt, vt, zs, d2, rfl, hk, hvt, hd2, hzg.1,
+    exact ⟨_, rfl, (hasType_map hO hV).mpr ⟨kt, vt, zs, d2, rfl, hk, hvt, hd2, hzg.1,
       distinct_of_nodup hO (fun u hu => hcL u (hzk u hu)) (hEm.sub hzk) hzg.2⟩⟩
 
 end

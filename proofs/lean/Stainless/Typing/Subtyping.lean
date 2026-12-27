@@ -31,28 +31,30 @@ theorem subtype_refl {env : Env} {T : Ty} : Subtype O P env T T := fun _ h => h
 theorem subtype_trans {env : Env} {T U V : Ty} (h1 : Subtype O P env T U)
     (h2 : Subtype O P env U V) : Subtype O P env T V := fun v h => h2 v (h1 v h)
 
-theorem haveTypes_sub {env : Env} : ∀ {vs : List Value} {ts us : List Ty},
+theorem haveTypes_sub (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} :
+    ∀ {vs : List Value} {ts us : List Ty},
     ts.length = us.length → (∀ t u, (t, u) ∈ ts.zip us → Subtype O P env t u) →
     HaveTypes O P env vs ts → HaveTypes O P env vs us
   | [], [], [], _, _, h => h
   | [], _ :: _, _, _, _, h => by
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp [Oracle.rhsWith] at this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp [Oracle.rhsWith] at hqa
   | _ :: _, [], _, _, _, h => by
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp [Oracle.rhsWith] at this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp [Oracle.rhsWith] at hqa
   | _ :: _, _ :: _, [], hl, _, _ => by simp at hl
   | v :: vs, t :: ts, u :: us, hl, hs, h => by
-    obtain ⟨h1, h2⟩ := haveTypes_cons.mp h
-    exact haveTypes_cons.mpr ⟨hs t u (by simp) v h1,
-      haveTypes_sub (by simpa using hl) (fun t' u' hm => hs t' u' (by simp [hm])) h2⟩
+    obtain ⟨h1, h2⟩ := (haveTypes_cons hO hV).mp h
+    exact (haveTypes_cons hO hV).mpr ⟨hs t u (by simp) v h1,
+      haveTypes_sub hO hV (by simpa using hl) (fun t' u' hm => hs t' u' (by simp [hm])) h2⟩
 
 /-- Tuples, componentwise. -/
-theorem subtype_tuple {env : Env} {ts us : List Ty} (hl : ts.length = us.length)
+theorem subtype_tuple (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ts us : List Ty} (hl : ts.length = us.length)
     (hs : ∀ t u, (t, u) ∈ ts.zip us → Subtype O P env t u) :
     Subtype O P env (.TupleType ts) (.TupleType us) := fun v h => by
-  obtain ⟨vs, rfl, hv⟩ := hasType_tuple.mp h
-  exact hasType_tuple.mpr ⟨vs, rfl, haveTypes_sub hl hs hv⟩
+  obtain ⟨vs, rfl, hv⟩ := (hasType_tuple hO hV).mp h
+  exact (hasType_tuple hO hV).mpr ⟨vs, rfl, haveTypes_sub hO hV hl hs hv⟩
 
 /-- The values of the Sigma type `ps1, to1` read in `env1` have the Sigma type `ps2, to2` read
 in `env2`, by the subtyping of the components' types where the earlier ones are bound. -/
@@ -66,25 +68,27 @@ inductive SigmaSub (O : Oracle) (P : Program) :
         SigmaSub O P (env_bind env1 x1 v) ps1 to1 (env_bind env2 x2 v) ps2 to2) →
       SigmaSub O P env1 (.Param x1 t1 :: ps1) to1 env2 (.Param x2 t2 :: ps2) to2
 
-theorem SigmaSub.sound {env1 env2 : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
+theorem SigmaSub.sound (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env1 env2 : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
     (h : SigmaSub O P env1 ps1 to1 env2 ps2 to2) :
     ∀ vs, SigmaHasType O P env1 vs ps1 to1 → SigmaHasType O P env2 vs ps2 to2 := by
   induction h with
   | last h =>
     intro vs hv
-    obtain ⟨v, rfl, hv'⟩ := sigmaHasType_last.mp hv
-    exact sigmaHasType_last.mpr ⟨v, rfl, h v hv'⟩
+    obtain ⟨v, rfl, hv'⟩ := (sigmaHasType_last hO hV).mp hv
+    exact (sigmaHasType_last hO hV).mpr ⟨v, rfl, h v hv'⟩
   | cons h1 _ ih =>
     intro vs hv
-    obtain ⟨v, rest, rfl, hv', hrest⟩ := sigmaHasType_cons.mp hv
-    exact sigmaHasType_cons.mpr ⟨v, rest, rfl, h1 v hv', ih v hv' rest hrest⟩
+    obtain ⟨v, rest, rfl, hv', hrest⟩ := (sigmaHasType_cons hO hV).mp hv
+    exact (sigmaHasType_cons hO hV).mpr ⟨v, rest, rfl, h1 v hv', ih v hv' rest hrest⟩
 
 /-- Sigma types, componentwise. -/
-theorem subtype_sigma {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
+theorem subtype_sigma (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
     (h : SigmaSub O P env ps1 to1 env ps2 to2) :
     Subtype O P env (.SigmaType ps1 to1) (.SigmaType ps2 to2) := fun v hv => by
-  obtain ⟨vs, rfl, hvs⟩ := hasType_sigma.mp hv
-  exact hasType_sigma.mpr ⟨vs, rfl, h.sound vs hvs⟩
+  obtain ⟨vs, rfl, hvs⟩ := (hasType_sigma hO hV).mp hv
+  exact (hasType_sigma hO hV).mpr ⟨vs, rfl, h.sound hO hV vs hvs⟩
 
 /-- The values of the tuple type `ts` in `env1` have the Sigma type `ps, to` in `env2`. -/
 inductive TupleSigmaSub (O : Oracle) (P : Program) :
@@ -95,7 +99,8 @@ inductive TupleSigmaSub (O : Oracle) (P : Program) :
       (∀ v, HasType O P env1 v t → TupleSigmaSub O P env1 ts (env_bind env2 x v) ps to) →
       TupleSigmaSub O P env1 (t :: ts) env2 (.Param x t' :: ps) to
 
-theorem TupleSigmaSub.sound {env1 env2 : Env} {ts : List Ty} {ps : List Param} {to : Ty}
+theorem TupleSigmaSub.sound (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env1 env2 : Env} {ts : List Ty} {ps : List Param} {to : Ty}
     (h : TupleSigmaSub O P env1 ts env2 ps to) :
     ∀ vs, HaveTypes O P env1 vs ts → SigmaHasType O P env2 vs ps to := by
   induction h with
@@ -103,31 +108,32 @@ theorem TupleSigmaSub.sound {env1 env2 : Env} {ts : List Ty} {ps : List Param} {
     intro vs hv
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-      simp [Oracle.rhsWith] at this
+      obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs hv
+      simp [Oracle.rhsWith] at hqa
     | cons v rest =>
-      obtain ⟨h1, h2⟩ := haveTypes_cons.mp hv
+      obtain ⟨h1, h2⟩ := (haveTypes_cons hO hV).mp hv
       cases rest with
-      | nil => exact sigmaHasType_last.mpr ⟨v, rfl, h v h1⟩
+      | nil => exact (sigmaHasType_last hO hV).mpr ⟨v, rfl, h v h1⟩
       | cons _ _ =>
-        have := h2.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-        simp [Oracle.rhsWith] at this
+        obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h2
+        simp [Oracle.rhsWith] at hqa
   | cons h1 _ ih =>
     intro vs hv
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-      simp [Oracle.rhsWith] at this
+      obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs hv
+      simp [Oracle.rhsWith] at hqa
     | cons v rest =>
-      obtain ⟨hv1, hv2⟩ := haveTypes_cons.mp hv
-      exact sigmaHasType_cons.mpr ⟨v, rest, rfl, h1 v hv1, ih v hv1 rest hv2⟩
+      obtain ⟨hv1, hv2⟩ := (haveTypes_cons hO hV).mp hv
+      exact (sigmaHasType_cons hO hV).mpr ⟨v, rest, rfl, h1 v hv1, ih v hv1 rest hv2⟩
 
 /-- A tuple type is a subtype of a Sigma type, componentwise. -/
-theorem subtype_tuple_sigma {env : Env} {ts : List Ty} {ps : List Param} {to : Ty}
+theorem subtype_tuple_sigma (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ts : List Ty} {ps : List Param} {to : Ty}
     (h : TupleSigmaSub O P env ts env ps to) :
     Subtype O P env (.TupleType ts) (.SigmaType ps to) := fun v hv => by
-  obtain ⟨vs, rfl, hvs⟩ := hasType_tuple.mp hv
-  exact hasType_sigma.mpr ⟨vs, rfl, h.sound vs hvs⟩
+  obtain ⟨vs, rfl, hvs⟩ := (hasType_tuple hO hV).mp hv
+  exact (hasType_sigma hO hV).mpr ⟨vs, rfl, h.sound hO hV vs hvs⟩
 
 /-- The values of the Sigma type `ps, to` in `env1` have the tuple type `ts` in `env2`. -/
 inductive SigmaTupleSub (O : Oracle) (P : Program) :
@@ -138,47 +144,52 @@ inductive SigmaTupleSub (O : Oracle) (P : Program) :
       (∀ v, HasType O P env1 v t → SigmaTupleSub O P (env_bind env1 x v) ps to env2 ts) →
       SigmaTupleSub O P env1 (.Param x t :: ps) to env2 (t' :: ts)
 
-theorem SigmaTupleSub.sound {env1 env2 : Env} {ps : List Param} {to : Ty} {ts : List Ty}
+theorem SigmaTupleSub.sound (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env1 env2 : Env} {ps : List Param} {to : Ty} {ts : List Ty}
     (h : SigmaTupleSub O P env1 ps to env2 ts) :
     ∀ vs, SigmaHasType O P env1 vs ps to → HaveTypes O P env2 vs ts := by
   induction h with
   | last h =>
     intro vs hv
-    obtain ⟨v, rfl, hv'⟩ := sigmaHasType_last.mp hv
-    exact haveTypes_cons.mpr ⟨h v hv', haveTypes_nil⟩
+    obtain ⟨v, rfl, hv'⟩ := (sigmaHasType_last hO hV).mp hv
+    exact (haveTypes_cons hO hV).mpr ⟨h v hv', haveTypes_nil⟩
   | cons h1 _ ih =>
     intro vs hv
-    obtain ⟨v, rest, rfl, hv', hrest⟩ := sigmaHasType_cons.mp hv
-    exact haveTypes_cons.mpr ⟨h1 v hv', ih v hv' rest hrest⟩
+    obtain ⟨v, rest, rfl, hv', hrest⟩ := (sigmaHasType_cons hO hV).mp hv
+    exact (haveTypes_cons hO hV).mpr ⟨h1 v hv', ih v hv' rest hrest⟩
 
 /-- A Sigma type is a subtype of a tuple type, componentwise. -/
-theorem subtype_sigma_tuple {env : Env} {ps : List Param} {to : Ty} {ts : List Ty}
+theorem subtype_sigma_tuple (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ps : List Param} {to : Ty} {ts : List Ty}
     (h : SigmaTupleSub O P env ps to env ts) :
     Subtype O P env (.SigmaType ps to) (.TupleType ts) := fun v hv => by
-  obtain ⟨vs, rfl, hvs⟩ := hasType_sigma.mp hv
-  exact hasType_tuple.mpr ⟨vs, rfl, h.sound vs hvs⟩
+  obtain ⟨vs, rfl, hvs⟩ := (hasType_sigma hO hV).mp hv
+  exact (hasType_tuple hO hV).mpr ⟨vs, rfl, h.sound hO hV vs hvs⟩
 
 /-- A type is a subtype of a refinement of a supertype whose predicate holds of its values (the
 type checker's verification condition, which may assume the refinements of the type). -/
-theorem subtype_into_refinement {env : Env} {T A : Ty} {x : Id} {p : Expr}
+theorem subtype_into_refinement (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {T A : Ty} {x : Id} {p : Expr}
     (hs : Subtype O P env T A)
     (hp : ∀ v, HasType O P env v T → Holds O P (env_bind env x v) p) :
     Subtype O P env T (.RefinementType x A p) := fun v hv =>
-  hasType_refinement.mpr ⟨hs v hv, holds_iff.mpr (hp v hv)⟩
+  (hasType_refinement hO hV).mpr ⟨hs v hv, (holds_iff hO hV).mpr (hp v hv)⟩
 
 /-- A refinement is a subtype of the supertypes of its base. -/
-theorem subtype_of_refinement {env : Env} {A U : Ty} {x : Id} {p : Expr}
+theorem subtype_of_refinement (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {A U : Ty} {x : Id} {p : Expr}
     (hs : Subtype O P env A U) : Subtype O P env (.RefinementType x A p) U :=
-  subtype_trans subtype_refinement hs
+  subtype_trans (subtype_refinement hO hV) hs
 
 /-- Refinements of one base, where the first predicate implies the second (the type checker's
 verification condition). -/
-theorem subtype_refinements {env : Env} {A : Ty} {x y : Id} {p q : Expr}
+theorem subtype_refinements (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {A : Ty} {x y : Id} {p q : Expr}
     (h : ∀ v, HasType O P env v A → Holds O P (env_bind env x v) p →
       Holds O P (env_bind env y v) q) :
     Subtype O P env (.RefinementType x A p) (.RefinementType y A q) := fun v hv => by
-  obtain ⟨hA, hp⟩ := hasType_refinement.mp hv
-  exact hasType_refinement.mpr ⟨hA, holds_iff.mpr (h v hA (holds_iff.mp hp))⟩
+  obtain ⟨hA, hp⟩ := (hasType_refinement hO hV).mp hv
+  exact (hasType_refinement hO hV).mpr ⟨hA, (holds_iff hO hV).mpr (h v hA ((holds_iff hO hV).mp hp))⟩
 
 theorem bind_all_of_length {xs ys : List Id} {vs : List Value} {bs : List Binding}
     (hl : xs.length = ys.length) (h : bind_all xs vs = .Ok bs) :
@@ -195,7 +206,8 @@ theorem param_ids_length : ∀ ps : List Param, (param_ids ps).length = ps.lengt
 (read where the parameters are bound to the arguments), where the semantics' typing of the
 closures agrees on the erased parameter types. As the semantics types a closure on the values
 that may have the parameter types (`PiPartial`), the contravariance is on these. -/
-theorem subtype_pi (hO : O.Sound) {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
+theorem subtype_pi (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ps1 ps2 : List Param} {to1 to2 : Ty}
     (hl : ps1.length = ps2.length)
     (htag : erase_params (O.resolve_params (env_types env) ps2) =
       erase_params (O.resolve_params (env_types env) ps1))
@@ -210,13 +222,14 @@ theorem subtype_pi (hO : O.Sound) {env : Env} {ps1 ps2 : List Param} {to1 to2 : 
       HasType O P (.Env (env_types env) (append_env bs1 (env_vars env))) r to1 →
       HasType O P (.Env (env_types env) (append_env bs2 (env_vars env))) r to2) :
     Subtype O P env (.PiType ps1 to1) (.PiType ps2 to2) := fun f hf => by
-  obtain ⟨params, body, cenv, rfl, hadm, he, hpart, hterm⟩ := hasType_pi.mp hf
+  obtain ⟨params, body, cenv, rfl, hadm, hcong, he, hpart, hterm⟩ := (hasType_pi hO hV).mp hf
   have hl' : (param_ids ps2).length = (param_ids ps1).length := by
     rw [param_ids_length, param_ids_length, hl]
   have hT : erase (O.resolve (env_types env) (.PiType ps1 to1)) =
       erase (O.resolve (env_types env) (.PiType ps2 to2)) := by
     rw [resolve_pi hO, resolve_pi hO]; simp only [Stainless.Semantics.erase, htag, hterase]
-  refine hasType_pi.mpr ⟨params, body, cenv, rfl, by rwa [← Stainless.Equivalent.admitted_erase hT],
+  refine (hasType_pi hO hV).mpr ⟨params, body, cenv, rfl,
+    by rwa [← Stainless.Equivalent.admitted_erase hT], hcong,
     he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r bs2 hbs2 hr
     obtain ⟨bs1, hbs1⟩ := bind_all_of_length hl' hbs2
@@ -238,11 +251,13 @@ def FunPartial (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List 
 def FunTerminates (O : Oracle) (P : Program) (env : Env) (f : Value) (from_ : List Ty) : Prop :=
   ∀ vs, MayHaveTypes O P env vs from_ → ∃ fuel r, apply O.lowA P true fuel f vs = .Ok r
 
-theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
+theorem funPartial_iff (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     O.DetA (.function_has_type P env f from_ to) true ↔ FunPartial O P env f from_ to := by
   constructor
   · intro h vs fuel r hr
-    have := h.rhs (Oracle.consistent_fillA _ : O.ConsistentA (upperH O)) respecting_upperH
+    have := h.rhs (Oracle.consistent_fillA hO hV _ : O.ConsistentA (upperH O))
+      (respecting_upperH hO hV)
     simp only [Oracle.rhsWith, decide_eq_true_eq] at this
     have := this vs fuel r
     rw [apply_highA] at hr
@@ -253,18 +268,18 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
       Bool.or_eq_true, Bool.not_eq_true'] at this
     refine ⟨fun hm => ?_, fun hm => ?_⟩
     · rcases this.1 with h1 | h1
-      · exact absurd (upperH_have_types.mpr hm) (upperH_ne h1)
+      · exact absurd ((upperH_have_types hO hV).mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
     · rcases this.2 with h1 | h1
-      · exact absurd (upperH_have_types.mpr hm) (upperH_ne h1)
+      · exact absurd ((upperH_have_types hO hV).mpr hm) (upperH_ne h1)
       · exact upperH_has_type.mp h1
   · intro h
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
     by_cases h2 : apply_with O qa P true fuel f vs = .Ok r <;> simp [h2]
     have h2' : apply O.highA P true fuel f vs = .Ok r := by
-      rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hqa) h2
+      rw [apply_highA]; exact apply_with_ok_mono (Oracle.ConsistentA.below_high hO hV hqa) h2
     obtain ⟨ha, hb⟩ := h vs fuel r h2'
     refine ⟨?_, ?_⟩
     · by_cases hd : O.DetA (.have_types P (.Env [] (env_vars env)) vs
@@ -275,7 +290,8 @@ theorem funPartial_iff {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
       · exact Or.inl (hqa _ _ hd)
       · exact Or.inr (hqa _ _ (hb hd))
 
-theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
+theorem funTerminates_iff (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {f : Value} {from_ : List Ty} :
     O.DetA (.function_terminates P env f from_) true ↔
       (Total P → FunTerminates O P env f from_) := by
   cases P with
@@ -288,18 +304,19 @@ theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
     · simp only [Total, forall_const]
       constructor
       · intro h vs hm
-        have := h.rhs (Oracle.consistent_fillA _ : O.ConsistentA (upper O)) respecting_upper
+        have := h.rhs (Oracle.consistent_fillA hO hV _ : O.ConsistentA (upper O))
+          (respecting_upper hO hV)
         simp only [Oracle.rhsWith, decide_eq_true_eq] at this
         have := this vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at this
         rcases this with h1 | h1
-        · exact absurd (upper_have_types.mpr hm) (upper_ne h1)
+        · exact absurd ((upper_have_types hO hV).mpr hm) (upper_ne h1)
         · obtain ⟨fuel, r, hr⟩ := h1
           refine ⟨fuel, r, ?_⟩
           rw [apply_lowA, ← apply_with_congr' (fun _ => (agree_upper_low : AgreeGuard (upper O) _))]
           exact hr
       · intro h
-        refine Oracle.DetA.step fun qa hqa => ?_
+        refine Oracle.DetA.step hO hV fun qa hqa => ?_
         simp only [Oracle.rhsWith, decide_eq_true_eq]
         intro vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
@@ -311,29 +328,33 @@ theorem funTerminates_iff {env : Env} {f : Value} {from_ : List Ty} :
           exact Or.inr ⟨fuel, r, apply_with_ok_mono (Oracle.ConsistentA.above_fill hqa) hr⟩
 
 /-- The values of a type of functions. -/
-theorem hasType_function {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
+theorem hasType_function (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {f : Value} {from_ : List Ty} {to : Ty} :
     HasType O P env f (.FunctionType from_ to) ↔
       ∃ params body cenv, f = .ClosureV params body cenv ∧
         admitted O P (O.resolve (env_types env) (.FunctionType from_ to)) f = true ∧
+        O.DetA (.congruent P f) true ∧
         erase_all (O.resolve_all (env_types cenv) (param_types params)) =
           erase_all (O.resolve_all (env_types env) from_) ∧
         FunPartial O P env f from_ to ∧ (Total P → FunTerminates O P env f from_) := by
-  rw [← funPartial_iff, ← funTerminates_iff]
+  rw [← funPartial_iff hO hV, ← funTerminates_iff hO hV]
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+    have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+      (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases f <;> try cases this
     simp only [Bool.and_eq_true, decide_eq_true_eq, Oracle.fillA_true] at this
-    exact ⟨_, _, _, rfl, this.2.2, this.1.1, this.1.2, this.2.1⟩
-  · rintro ⟨params, body, cenv, rfl, ha, he, h1, h2⟩
-    refine Oracle.DetA.step fun qa hqa => ?_
+    exact ⟨_, _, _, rfl, this.2.2, this.2.1.2, this.1.1, this.1.2, this.2.1.1⟩
+  · rintro ⟨params, body, cenv, rfl, ha, hc, he, h1, h2⟩
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ h1, hqa _ _ h2]; simp [he, ha]
+    rw [hqa _ _ h1, hqa _ _ h2, hqa _ _ hc]; simp [he, ha]
 
 /-- Types of functions, contravariantly in the parameters and covariantly in the result, where
 the semantics' typing of the closures agrees on the erased parameter types. -/
-theorem subtype_function (hO : O.Sound) {env : Env} {from1 from2 : List Ty} {to1 to2 : Ty}
+theorem subtype_function (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {from1 from2 : List Ty} {to1 to2 : Ty}
     (htag : erase_all (O.resolve_all (env_types env) from2) =
       erase_all (O.resolve_all (env_types env) from1))
     (hterase : erase (O.resolve (env_types env) to1) = erase (O.resolve (env_types env) to2))
@@ -344,12 +365,12 @@ theorem subtype_function (hO : O.Sound) {env : Env} {from1 from2 : List Ty} {to1
     (hfrom : ∀ vs, MayHaveTypes O P env vs from2 → MayHaveTypes O P env vs from1)
     (hto : Subtype O P env to1 to2) :
     Subtype O P env (.FunctionType from1 to1) (.FunctionType from2 to2) := fun f hf => by
-  obtain ⟨params, body, cenv, rfl, ha, he, hpart, hterm⟩ := hasType_function.mp hf
+  obtain ⟨params, body, cenv, rfl, ha, hcong, he, hpart, hterm⟩ := (hasType_function hO hV).mp hf
   have hT : erase (O.resolve (env_types env) (.FunctionType from1 to1)) =
       erase (O.resolve (env_types env) (.FunctionType from2 to2)) := by
     rw [resolve_function hO, resolve_function hO]; simp only [Stainless.Semantics.erase, htag, hterase]
-  refine hasType_function.mpr ⟨params, body, cenv, rfl,
-    by rwa [← Stainless.Equivalent.admitted_erase hT], he.trans htag.symm, ?_, ?_⟩
+  refine (hasType_function hO hV).mpr ⟨params, body, cenv, rfl,
+    by rwa [← Stainless.Equivalent.admitted_erase hT], hcong, he.trans htag.symm, ?_, ?_⟩
   · intro vs fuel r hr
     obtain ⟨h1, h2⟩ := hpart vs fuel r hr
     exact ⟨fun hm => hto' r (h1 (herase vs hm)),
@@ -358,11 +379,12 @@ theorem subtype_function (hO : O.Sound) {env : Env} {from1 from2 : List Ty} {to1
 
 /-- Values of decided types that are subtypes: those that may have the subtype may have the
 supertype, which is what the contravariance of the parameters asks. -/
-theorem mayHaveTypes_sub {env : Env} {ts us : List Ty} {vs : List Value}
+theorem mayHaveTypes_sub (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {env : Env} {ts us : List Ty} {vs : List Value}
     (hw : O.WF (.have_types P env vs ts)) (hl : ts.length = us.length)
     (hs : ∀ t u, (t, u) ∈ ts.zip us → Subtype O P env t u)
     (h : MayHaveTypes O P env vs ts) : MayHaveTypes O P env vs us :=
-  (haveTypes_sub hl hs (h.of_wf hw)).may
+  (haveTypes_sub hO hV hl hs (h.of_wf hO hV hw)).may hO hV
 
 end
 
@@ -370,18 +392,19 @@ section
 variable {O : Oracle} {P : Program}
 
 /-- A predicate that evaluates to `false` is determined not to hold. -/
-theorem holds_false (hO : O.Sound) {env : Env} {p : Expr}
+theorem holds_false (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {p : Expr}
     (h : Evals O P env p (.BoolV false)) : O.DetA (.holds P env p) false := by
-  refine Oracle.DetA.step fun qa hqa => ?_
+  refine Oracle.DetA.step hO hV fun qa hqa => ?_
   simp only [Oracle.rhsWith, decide_eq_false_iff_not, not_exists, not_and, Bool.not_eq_true]
   intro fuel v
   by_cases hv : eval_with O qa P true fuel env p = .Ok v
-  · rw [EvalsH.eq_of_evals hO ⟨fuel, hqa.eval_high hv⟩ h]; simp [value_holds_with]
+  · rw [EvalsH.eq_of_evals hO ⟨fuel, hqa.eval_high hO hV hv⟩ h]; simp [value_holds_with]
   · simp [hv]
 
 /-- A value that isn't determined not to have the type of a parameter of a refinement of a type
 of `Ground`, whose predicate evaluates to a Boolean on it, has the type. -/
-theorem paramsMayHaveTypes_refinement (hO : O.Sound) {WT : Program → Value → Prop}
+theorem paramsMayHaveTypes_refinement (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {WT : Program → Value → Prop}
     (hAd : O.Admissible WT P) {A : Ty} (hA : Ground A) {env : Env}
     {x y : Id} {p : Expr} {v : Value}
     (hp : HasType O P env v A → ∃ b, Evals O P (env_bind env y v) p (.BoolV b))
@@ -391,21 +414,21 @@ theorem paramsMayHaveTypes_refinement (hO : O.Sound) {WT : Program → Value →
   have hpar : ∀ {γ : Bool}, O.DetA (.has_type P env v (.RefinementType y A p)) γ →
       O.DetA (.params_have_types P env [v] [.Param x (.RefinementType y A p)]) γ := by
     intro γ hγ
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     have h2 : O.DetA (.params_have_types P (env_bind env x v) [] []) true :=
       Oracle.DetA.leaf fun _ _ => rfl
     simp only [Oracle.rhsWith]
     rw [hqa _ _ hγ, hqa _ _ h2, Bool.and_true]
   cases β
-  · refine absurd (hpar (Oracle.DetA.step fun qa hqa => ?_)) h
+  · refine absurd (hpar (Oracle.DetA.step hO hV fun qa hqa => ?_)) h
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ hβ.detA]; rfl
-  · obtain ⟨b, hb⟩ := hp hβ.detA
+    rw [hqa _ _ (hβ.detA hO hV)]; rfl
+  · obtain ⟨b, hb⟩ := hp (hβ.detA hO hV)
     cases b
-    · refine absurd (hpar (Oracle.DetA.step fun qa hqa => ?_)) h
+    · refine absurd (hpar (Oracle.DetA.step hO hV fun qa hqa => ?_)) h
       simp only [Oracle.rhsWith]
-      rw [hqa _ _ (holds_false hO hb), Bool.and_false]
-    · exact hasType_refinement.mpr ⟨hβ.detA, holds_iff.mpr ⟨_, hb, rfl⟩⟩
+      rw [hqa _ _ (holds_false hO hV hb), Bool.and_false]
+    · exact (hasType_refinement hO hV).mpr ⟨hβ.detA hO hV, (holds_iff hO hV).mpr ⟨_, hb, rfl⟩⟩
 
 end
 
@@ -431,10 +454,10 @@ theorem Typed.lamRefined (hO : O.Sound) (hV : Stainless.Equivalent.RespectsValue
     rw [(Erasable.refine (x := y) (p := p) (.same hA)).resolve hO]
     simp [Stainless.Semantics.erase, hA.erase]
   refine .lamGen hxp (fun env hs hφ v hv => ?_) (fun env hs hφ v r hv hr => ?_) hb hadm
-  · exact paramsMayHaveTypes_refinement hO hAd hA (hp env hs hφ v) hv
+  · exact paramsMayHaveTypes_refinement hO hV hAd hA (hp env hs hφ v) hv
   · rw [he] at hv
     rw [hE.resolve hO]
-    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hO hA hAd (hA.mayHaveTypes_env hO hV hv (env' := env))
+    obtain ⟨w, hw, hwA⟩ := mayHaveTypes_ground hO hV hA hAd (hA.mayHaveTypes_env hO hV hv (env' := env))
     simp only [List.cons.injEq, and_true] at hw
     subst hw
     exact hE.ground.hasType_env hO hV (herased env hs hφ _ r hwA hr)

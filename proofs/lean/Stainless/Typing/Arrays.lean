@@ -19,44 +19,47 @@ open Stainless.Semantics
 section
 variable {O : Oracle} {P : Program}
 
-theorem allHaveType_iff {env : Env} {t : Ty} : ∀ {vs : List Value},
-    O.DetA (.all_have_type P env vs t) true ↔ ∀ v ∈ vs, HasType O P env v t
+theorem allHaveType_iff (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {t : Ty} :
+    ∀ {vs : List Value}, O.DetA (.all_have_type P env vs t) true ↔ ∀ v ∈ vs, HasType O P env v t
   | [] => ⟨fun _ v h => (by cases h), fun _ => Oracle.DetA.leaf fun _ _ => rfl⟩
   | v :: vs => by
     constructor
     · intro h
-      have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+      have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+        (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
       simp only [Oracle.rhsWith, Bool.and_eq_true, Oracle.fillA_true] at this
       intro u hu
       rcases List.mem_cons.mp hu with rfl | hu
       · exact this.1
-      · exact allHaveType_iff.mp this.2 u hu
+      · exact (allHaveType_iff hO hV).mp this.2 u hu
     · intro h
-      refine Oracle.DetA.step fun qa hqa => ?_
+      refine Oracle.DetA.step hO hV fun qa hqa => ?_
       simp only [Oracle.rhsWith]
       rw [hqa _ _ (h v List.mem_cons_self),
-        hqa _ _ (allHaveType_iff.mpr fun u hu => h u (List.mem_cons_of_mem _ hu))]
+        hqa _ _ ((allHaveType_iff hO hV).mpr fun u hu => h u (List.mem_cons_of_mem _ hu))]
       rfl
 
 theorem values_length_eq : ∀ vs : List Value, values_length vs = vs.length
   | [] => by simp [values_length]
   | _ :: vs => by simp [values_length, values_length_eq vs]; omega
 
-theorem hasType_array {env : Env} {v : Value} {t : Ty} :
+theorem hasType_array (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {v : Value}
+    {t : Ty} :
     HasType O P env v (.ArrayType t) ↔
       ∃ vs, v = .ArrayV vs ∧ (∀ u ∈ vs, HasType O P env u t) ∧ (vs.length : Int) < pow2 31 := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+    have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+      (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try (simp at this; done)
     rename_i vs
     simp only [Bool.and_eq_true, Oracle.fillA_true, decide_eq_true_eq] at this
-    exact ⟨vs, rfl, allHaveType_iff.mp this.1, values_length_eq vs ▸ this.2⟩
+    exact ⟨vs, rfl, (allHaveType_iff hO hV).mp this.1, values_length_eq vs ▸ this.2⟩
   · rintro ⟨vs, rfl, hall, hl⟩
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith]
-    rw [hqa _ _ (allHaveType_iff.mpr hall)]
+    rw [hqa _ _ ((allHaveType_iff hO hV).mpr hall)]
     simpa [values_length_eq] using hl
 
 theorem array_get_mem : ∀ {vs : List Value} {i : Int} {v : Value},
@@ -193,46 +196,48 @@ theorem strict_arrayUpdated : TernStrict O P .ArrayUpdated (fun _ a i u => match
 variable {S : Sig} {C : Env → Id → List Value → Prop} {Φ : Env → Prop} {Γ : List (Id × Ty)}
 
 /-- The selection of an element of an array, at an index in its bounds. -/
-theorem Typed.arraySelect (hO : O.Sound) {a i : Expr} {t : Ty}
+theorem Typed.arraySelect (hO : O.Sound) (hV : Equivalent.RespectsValues O) {a i : Expr} {t : Ty}
     (ha : Typed O P S C Φ Γ a (.ArrayType t)) (hi : Typed O P S C Φ Γ i (.BVType true 32))
     (hb : ∀ env, Sat O P Γ env → Φ env → ∀ vs x, Evals O P env a (.ArrayV vs) →
       Evals O P env i (.BVV true 32 x) → 0 ≤ bv_int true 32 x ∧ bv_int true 32 x < vs.length) :
     Typed O P S C Φ Γ (.ArraySelect a i) t :=
   .bin hO strict_arraySelect ha hi fun env hs hφ v w hv hw hA hB => by
-    obtain ⟨vs, rfl, hall, -⟩ := hasType_array.mp hA
+    obtain ⟨vs, rfl, hall, -⟩ := (hasType_array hO hV).mp hA
     obtain ⟨x, rfl, -⟩ := hasType_bv.mp hB
     obtain ⟨h0, h1⟩ := hb env hs hφ vs x hv hw
     obtain ⟨u, hu⟩ := array_get_ok h0 h1
     exact ⟨u, Eventually.pure hu, hall u (array_get_mem hu)⟩
 
 /-- The update of an element of an array, at an index in its bounds. -/
-theorem Typed.arrayUpdated (hO : O.Sound) {a i e : Expr} {t : Ty}
+theorem Typed.arrayUpdated (hO : O.Sound) (hV : Equivalent.RespectsValues O) {a i e : Expr}
+    {t : Ty}
     (ha : Typed O P S C Φ Γ a (.ArrayType t)) (hi : Typed O P S C Φ Γ i (.BVType true 32))
     (he : Typed O P S C Φ Γ e t)
     (hb : ∀ env, Sat O P Γ env → Φ env → ∀ vs x, Evals O P env a (.ArrayV vs) →
       Evals O P env i (.BVV true 32 x) → 0 ≤ bv_int true 32 x ∧ bv_int true 32 x < vs.length) :
     Typed O P S C Φ Γ (.ArrayUpdated a i e) (.ArrayType t) :=
   .tern hO strict_arrayUpdated ha hi he fun env hs hφ u v w hu hv _ hA hB hT => by
-    obtain ⟨vs, rfl, hall, hl⟩ := hasType_array.mp hA
+    obtain ⟨vs, rfl, hall, hl⟩ := (hasType_array hO hV).mp hA
     obtain ⟨x, rfl, -⟩ := hasType_bv.mp hB
     obtain ⟨h0, h1⟩ := hb env hs hφ vs x hu hv
     obtain ⟨ws, hws, hlen, hm⟩ := array_set_ok (v := w) h0 h1
-    refine ⟨.ArrayV ws, Eventually.pure (by simp only [hws]), hasType_array.mpr
+    refine ⟨.ArrayV ws, Eventually.pure (by simp only [hws]), (hasType_array hO hV).mpr
       ⟨ws, rfl, fun z hz => ?_, by rw [hlen]; exact hl⟩⟩
     rcases hm z hz with h | rfl
     · exact hall z h
     · exact hT
 
 /-- The length of an array, as a 32-bit signed bit-vector. -/
-theorem Typed.arrayLength (hO : O.Sound) {a : Expr} {t : Ty}
+theorem Typed.arrayLength (hO : O.Sound) (hV : Equivalent.RespectsValues O) {a : Expr} {t : Ty}
     (ha : Typed O P S C Φ Γ a (.ArrayType t)) :
     Typed O P S C Φ Γ (.ArrayLength a) (.BVType true 32) :=
   .un hO strict_arrayLength ha fun _ _ _ v _ hA => by
-    obtain ⟨vs, rfl, -, -⟩ := hasType_array.mp hA
+    obtain ⟨vs, rfl, -, -⟩ := (hasType_array hO hV).mp hA
     exact ⟨_, Eventually.pure rfl, hasType_bvV⟩
 
 /-- A large array of a size, of a default element and of elements at some indices. -/
-theorem Typed.largeArray {elems : List ArrayEntry} {d n : Expr} {t : Ty}
+theorem Typed.largeArray (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {elems : List ArrayEntry} {d n : Expr} {t : Ty}
     (he : ∀ e ∈ elems.map entryExpr, Typed O P S C Φ Γ e t) (hd : Typed O P S C Φ Γ d t)
     (hn : Typed O P S C Φ Γ n (.BVType true 32))
     (hsz : ∀ env, Sat O P Γ env → Φ env → ∀ x, Evals O P env n (.BVV true 32 x) →
@@ -260,7 +265,7 @@ theorem Typed.largeArray {elems : List ArrayEntry} {d n : Expr} {t : Ty}
         obtain ⟨evs, hevs, hm⟩ := eval_entries_ok hN2
         obtain ⟨hl, hall⟩ := array_fill_spec dv evs _ 0 (bv_int true 32 x) rfl
         refine ⟨.ArrayV (array_fill 0 (bv_int true 32 x) dv evs), ⟨N, ?_⟩,
-          hasType_array.mpr ⟨_, rfl, fun v hv => ?_, ?_⟩⟩
+          (hasType_array hO hV).mpr ⟨_, rfl, fun v hv => ?_, ?_⟩⟩
         · rw [eval]
           simp only [hevs, h1, eval_index, h2]
           rw [dif_neg (by omega)]
@@ -271,7 +276,8 @@ theorem Typed.largeArray {elems : List ArrayEntry} {d n : Expr} {t : Ty}
         · rw [hl]; have := bv_int_lt hx; omega
 
 /-- A finite array of elements of a type, of fewer than 2^31 elements. -/
-theorem Typed.finiteArray {es : List Expr} {t : Ty}
+theorem Typed.finiteArray (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {es : List Expr} {t : Ty}
     (he : ∀ e ∈ es, Typed O P S C Φ Γ e t) (hl : (es.length : Int) < pow2 31) :
     Typed O P S C Φ Γ (.FiniteArray es) (.ArrayType t) :=
   .op (args := es) (As := List.replicate es.length t) (by simp)
@@ -280,7 +286,7 @@ theorem Typed.finiteArray {es : List Expr} {t : Ty}
       exact he e (List.of_mem_zip h).1)
     fun env _ _ vs hvs hts => by
     obtain ⟨n, hn⟩ := hvs
-    refine ⟨.ArrayV vs, ⟨n, by rw [eval, hn]⟩, hasType_array.mpr
+    refine ⟨.ArrayV vs, ⟨n, by rw [eval, hn]⟩, (hasType_array hO hV).mpr
       ⟨vs, rfl, argsHaveTypes_replicate hts, ?_⟩⟩
     rw [hts.length_eq, List.length_replicate]
     exact hl
