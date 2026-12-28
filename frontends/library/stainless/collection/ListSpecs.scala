@@ -116,23 +116,19 @@ object ListSpecs {
     }
   }.ensuring(_ => (l1 ++ l2) :+ t == l1 ++ (l2 :+ t))
 
-  @opaque
-  def reverseOntoAppend[T](l: List[T], acc: List[T]): Unit = {
+  @opaque @ghost
+  def reverseOntoIsAppend[T](l: List[T], acc: List[T]): Unit = {
     decreases(l)
     l match {
       case Nil() => ()
       case Cons(x, xs) =>
-        reverseOntoAppend(xs, Cons(x, acc))
-        reverseOntoAppend(xs, Cons(x, Nil()))
-        appendAssoc(xs.reverseOnto(Nil()), Cons(x, Nil()), acc)
+        // xs.reverseOnto(x :: acc) == xs.reverseSpec ++ (x :: acc)
+        //                          == (xs.reverseSpec :+ x) ++ acc
+        reverseOntoIsAppend(xs, Cons(x, acc))
+        snocIsAppend(xs.reverseSpec, x)
+        appendAssoc(xs.reverseSpec, Cons(x, Nil()), acc)
     }
-  }.ensuring(_ => l.reverseOnto(acc) == l.reverseOnto(Nil()) ++ acc)
-
-  @opaque
-  def reverseOntoSnoc[T](l: List[T], x: T): Unit = {
-    reverseOntoAppend(l, Cons(x, Nil()))
-    snocIsAppend(l.reverseOnto(Nil()), x)
-  }.ensuring(_ => l.reverseOnto(Cons(x, Nil())) == l.reverseOnto(Nil()) :+ x)
+  }.ensuring(_ => l.reverseOnto(acc) == l.reverseSpec ++ acc)
 
   @opaque
   def snocReverse[T](l: List[T], t: T): Unit = {
