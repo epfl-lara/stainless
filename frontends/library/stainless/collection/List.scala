@@ -98,11 +98,29 @@ sealed abstract class List[T] {
 
   @isabelle.function(term = "List.rev")
   def reverse: List[T] = {
+    decreases(this)
     this match {
       case Nil() => this
-      case Cons(x,xs) => xs.reverse :+ x
+      case Cons(x, xs) =>
+        stainless.lang.ghost(ListSpecs.reverseOntoSnoc(xs, x))
+        assert(xs.reverse == xs.reverseOnto(Nil()))
+        xs.reverseOnto(Cons(x, Nil()))
     }
- }.ensuring(res => (res.size == size) && (res.isize == isize) && (res.content == content))
+ }.ensuring(res => (res.size == size) && (res.isize == isize) && (res.content == content) &&
+    // What the proofs by induction on the list use: the definition of `reverse`, were it not quadratic
+    (res == (this match {
+      case Nil() => this
+      case Cons(x, xs) => xs.reverse :+ x
+    })))
+
+  /** The elements of this list in reverse order, followed by the ones of `acc`. */
+  private[collection] def reverseOnto(acc: List[T]): List[T] = {
+    decreases(this)
+    this match {
+      case Nil() => acc
+      case Cons(x, xs) => xs.reverseOnto(Cons(x, acc))
+    }
+  }
 
   def take(i: BigInt): List[T] = { 
     decreases(this.length)
