@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitAsBound.scala:13:16: The ghost trait Refl can only be extended: it cannot be used as a type
+             def use[X <: Refl[C]](x: X): Boolean = true
+                          ^^^^

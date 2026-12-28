@@ -1,0 +1,9 @@
+[ Error  ] GhostClassUnsupported.scala:6:3: Only a trait can be annotated with `@ghost`: ghost classes are not supported
+             @ghost
+             ^^^^^^...
+[ Error  ] GhostClassUnsupported.scala:9:3: Only a trait can be annotated with `@ghost`: ghost classes are not supported
+             @ghost
+             ^^^^^^...
+[ Error  ] GhostClassUnsupported.scala:12:3: Only a trait can be annotated with `@ghost`: ghost classes are not supported
+             @ghost
+             ^^^^^^...

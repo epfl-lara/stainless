@@ -603,4 +603,3 @@ There are a few things going on here:
   readability, since it makes the code match more closely to the semantics of Scala.
 
 .. [WB89] P. Wadler and S. Blott. 1989. How to make ad-hoc polymorphism less ad hoc.
-

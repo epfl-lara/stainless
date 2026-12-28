@@ -2,7 +2,7 @@ import stainless.lang._
 
 // The user-defined `equals` of a mutable class reads its current state
 object CustomEquality09 {
-  class Counter(var count: Int, val name: Int) {
+  class Counter(var count: Int, val name: Int) extends EqualsLaws[Counter] {
     override def equals(that: Any): Boolean = that match {
       case c: Counter => count == c.count
       case _ => false

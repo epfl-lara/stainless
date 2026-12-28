@@ -22,6 +22,7 @@ Contents:
    imperative
    equivalence
    ghost
+   ghosttraits
    refinementtypes
    wrap
    verifiablescala
