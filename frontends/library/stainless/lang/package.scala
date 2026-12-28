@@ -117,11 +117,11 @@ package object lang {
   @ignore def choose[A,B,C,D](predicate: (A,B,C,D) => Boolean): (A,B,C,D) = sys.error("Can't execute non-deterministic choose")
   @ignore def choose[A,B,C,D,E](predicate: (A,B,C,D,E) => Boolean): (A,B,C,D,E) = sys.error("Can't execute non-deterministic choose")
 
-  @ignore def decreases(@ghost r1: Any): Unit = ()
-  @ignore def decreases(@ghost r1: Any, @ghost r2: Any): Unit = ()
-  @ignore def decreases(@ghost r1: Any, @ghost r2: Any, @ghost r3: Any): Unit = ()
-  @ignore def decreases(@ghost r1: Any, @ghost r2: Any, @ghost r3: Any, @ghost r4: Any): Unit = ()
-  @ignore def decreases(@ghost r1: Any, @ghost r2: Any, @ghost r3: Any, @ghost r4: Any, @ghost r5: Any): Unit = ()
+  @ignore def decreases(@ghost r1: => Any): Unit = ()
+  @ignore def decreases(@ghost r1: => Any, @ghost r2: => Any): Unit = ()
+  @ignore def decreases(@ghost r1: => Any, @ghost r2: => Any, @ghost r3: => Any): Unit = ()
+  @ignore def decreases(@ghost r1: => Any, @ghost r2: => Any, @ghost r3: => Any, @ghost r4: => Any): Unit = ()
+  @ignore def decreases(@ghost r1: => Any, @ghost r2: => Any, @ghost r3: => Any, @ghost r4: => Any, @ghost r5: => Any): Unit = ()
 
   /** Gives a witness that the precondition of the enclosing function is satisfiable: `call` is a call
    *  to this function, possibly preceded by `val` definitions in a block, e.g.
