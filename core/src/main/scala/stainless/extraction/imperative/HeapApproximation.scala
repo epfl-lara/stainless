@@ -437,6 +437,13 @@ trait HeapApproximations extends CallResults { self: HeapApproximationPoints =>
 
     /** Whether this reference may designate an opaque location. */
     def isOpaque: Boolean = toSet.exists(_.isOpaque)
+
+    /** The value this reference, dereferenced beforehand, points to under `condition`, when it can point to no other. */
+    def knownValue(condition: HeapTargetCondition): Option[HeapValue] = {
+      val values = toTargets.restrict(OrderedSet(condition)).values
+
+      Option.when(!isOpaque && values.size == 1)(values.head)
+    }
   }
 
   object HeapReference {
