@@ -96,13 +96,32 @@ sealed abstract class List[T] {
     }
  }.ensuring(res => (res.size == size + 1) && (if (isize < Int.MaxValue) res.isize == isize + 1 else res.isize == isize) && (res.content == content ++ Set(t)) && res == this ++ Cons(t, Nil[T]()))
 
+  @opaque
   @isabelle.function(term = "List.rev")
   def reverse: List[T] = {
+    stainless.lang.ghost(ListSpecs.reverseOntoIsAppend(this, Nil()))
+    stainless.lang.ghost(ListSpecs.rightUnitAppend(reverseSpec))
+    reverseOnto(Nil())
+  }.ensuring(_ == reverseSpec)
+
+  /** The specification of `reverse`. It takes quadratic time. */
+  @ghost
+  def reverseSpec: List[T] = {
+    decreases(this)
     this match {
       case Nil() => this
-      case Cons(x,xs) => xs.reverse :+ x
+      case Cons(x, xs) => xs.reverseSpec :+ x
     }
- }.ensuring(res => (res.size == size) && (res.isize == isize) && (res.content == content))
+  }.ensuring(res => (res.size == size) && (res.isize == isize) && (res.content == content))
+
+  /** The elements of this list in reverse order, followed by the ones of `acc`. */
+  private[collection] def reverseOnto(acc: List[T]): List[T] = {
+    decreases(this)
+    this match {
+      case Nil() => acc
+      case Cons(x, xs) => xs.reverseOnto(Cons(x, acc))
+    }
+  }
 
   def take(i: BigInt): List[T] = { 
     decreases(this.length)
