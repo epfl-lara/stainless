@@ -155,7 +155,6 @@ trait VerificationChecker { self =>
         val res = checkVC(simplifiedVC, vc, sf)
 
         if (!options.findOptionOrDefault(optSilent) && (res.isValidFromCache || res.isTrivial)) {
-          // VCResultMessage are ReportMessage with sbtPluginOnly at true
           reporter.info(vc.getPos,VCResultMessage(simplifiedVC, res))
         }
 
@@ -407,7 +406,6 @@ trait VerificationChecker { self =>
             case VCStatus.Valid =>
               reporter.debug(descr)
               reporter.debug(" => VALID")
-              // VCResultMessage are ReportMessage with sbtPluginOnly at true
               reporter.info(vc.getPos, vcResultMsg)
 
             case VCStatus.Invalid(reason) =>
