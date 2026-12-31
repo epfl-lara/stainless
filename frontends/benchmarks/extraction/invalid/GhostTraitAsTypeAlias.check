@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitAsTypeAlias.scala:13:12: The ghost trait Refl can only be extended: it cannot be used as a type
+             type R = Refl[C]
+                      ^^^^

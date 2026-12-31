@@ -4,7 +4,7 @@ import stainless.collection.*
 
 object EqualsOverrideCall:
   // A class can override `equals`, and calling it directly uses its specification
-  class Q(val x: BigInt, val y: BigInt):
+  class Q(val x: BigInt, val y: BigInt) extends EqualsLaws[Q]:
     override def equals(that: Any): Boolean = {
       that match
         case q: Q => x == q.x

@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitAsTypeArgument.scala:14:26: The ghost trait Refl can only be extended: it cannot be used as a type
+             case class Q() extends P[Refl[C]]
+                                    ^^^^^^^^^^

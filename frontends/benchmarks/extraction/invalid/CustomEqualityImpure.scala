@@ -1,5 +1,5 @@
 object CustomEqualityImpure {
-  class Counter(var comparisons: Int, val x: Int) {
+  class Counter(var comparisons: Int, val x: Int) extends stainless.lang.EqualsLaws[Counter] {
     override def equals(that: Any): Boolean = {
       comparisons += 1
       that match {

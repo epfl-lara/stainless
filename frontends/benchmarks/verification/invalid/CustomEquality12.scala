@@ -3,7 +3,7 @@ import stainless.lang._
 // The precondition of a user-defined `equals` is checked where `==` calls it
 
 object CustomEquality12 {
-  class Positive(val x: Int) {
+  class Positive(val x: Int) extends EqualsLaws[Positive] {
     override def equals(that: Any): Boolean = {
       require(x > 0)
       that match {

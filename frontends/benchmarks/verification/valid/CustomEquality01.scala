@@ -2,7 +2,7 @@ import stainless.lang._
 
 // Two representations of the same rational number are equal
 object CustomEquality01 {
-  class Rational(val n: BigInt, val d: BigInt) {
+  class Rational(val n: BigInt, val d: BigInt) extends EqualsLaws[Rational] {
     require(d > 0)
 
     override def equals(that: Any): Boolean = that match {

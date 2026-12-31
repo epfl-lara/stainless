@@ -51,6 +51,11 @@ By default, ``--verification`` is chosen.
 
   Check termination of functions with measures, ie. whether measures decrease between recursive calls.
 
+* ``--equals-laws=[true|false] (default: true)``
+
+  Require each class that overrides ``equals`` to extend ``stainless.lang.EqualsLaws``, whose lemmas state that
+  this ``equals`` is an equivalence relation (reflexive, symmetric and transitive).
+
 * ``--testgen``
 
   Proves or disproves function contracts (like ``--verification``) and attempts to create Scala test cases from reported counter-examples.

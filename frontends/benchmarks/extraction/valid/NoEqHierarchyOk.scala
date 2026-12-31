@@ -39,7 +39,7 @@ object NoEqHierarchyOk:
 
   // A class that overrides `equals`, which can be called
   @noeq sealed abstract class Key
-  class Name(val n: BigInt) extends Key:
+  class Name(val n: BigInt) extends Key with EqualsLaws[Name]:
     override def equals(that: Any): Boolean = that match
       case that: Name => n == that.n
       case _ => false

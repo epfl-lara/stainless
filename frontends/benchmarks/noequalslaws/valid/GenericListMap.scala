@@ -3,7 +3,10 @@ import stainless.collection._
 
 // A map backed by a list, where the order of the bindings does not matter.
 // The type arguments are not types with a custom equality, so the generic class is allowed.
-object CustomEquality05 {
+// The laws of `EqualsLaws` need the type test `ListMap[K, V]` to hold for a `ListMap[K, V]`, which checks the type
+// of every binding of the list: the solver does not prove it. With `--equals-laws=false`, the class does not have to
+// extend `EqualsLaws`.
+object GenericListMap {
   class ListMap[K, V](val toList: List[(K, V)]) {
     override def equals(that: Any): Boolean = that match {
       case m: ListMap[K, V] @unchecked => toList.content == m.toList.content

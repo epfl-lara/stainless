@@ -1,0 +1,3 @@
+[ Error  ] GhostTraitOverride.scala:12:18: Cannot override ghost method lemmaRefl with non-ghost method
+               override def lemmaRefl(a: C): {u: Unit with a == a} = ()
+                            ^

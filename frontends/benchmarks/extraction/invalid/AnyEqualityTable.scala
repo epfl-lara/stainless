@@ -46,7 +46,7 @@ object AnyEq:
   class P(val x: Int)
   def plainClass(): Unit = assert((new P(1) == new P(1)) == true) // JVM: false
 
-  class Q(val x: Int, val y: Int):
+  class Q(val x: Int, val y: Int) extends EqualsLaws[Q]:
     override def equals(that: Any): Boolean = that match
       case q: Q => x == q.x
       case _ => false

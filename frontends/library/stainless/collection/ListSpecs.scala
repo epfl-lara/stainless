@@ -116,6 +116,20 @@ object ListSpecs {
     }
   }.ensuring(_ => (l1 ++ l2) :+ t == l1 ++ (l2 :+ t))
 
+  @opaque @ghost
+  def reverseOntoIsAppend[T](l: List[T], acc: List[T]): Unit = {
+    decreases(l)
+    l match {
+      case Nil() => ()
+      case Cons(x, xs) =>
+        // xs.reverseOnto(x :: acc) == xs.reverseSpec ++ (x :: acc)
+        //                          == (xs.reverseSpec :+ x) ++ acc
+        reverseOntoIsAppend(xs, Cons(x, acc))
+        snocIsAppend(xs.reverseSpec, x)
+        appendAssoc(xs.reverseSpec, Cons(x, Nil()), acc)
+    }
+  }.ensuring(_ => l.reverseOnto(acc) == l.reverseSpec ++ acc)
+
   @opaque
   def snocReverse[T](l: List[T], t: T): Unit = {
     decreases(l)
