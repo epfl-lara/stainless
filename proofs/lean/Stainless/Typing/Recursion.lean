@@ -196,7 +196,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
   let m : Id → List Value → Nat := fun _ vs => match vs with
     | [v] => sizeOf v
     | _ => 0
-  have hcl := closed_adt (O := O) hO hs
+  have hcl := closed_adt (O := O) hO hV hs
   refine sigSound_rec hO hV hT hAd sigSound_empty m fun g s hg => ?_
   by_cases hgf : g = "last"
   · subst hgf

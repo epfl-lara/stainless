@@ -71,10 +71,10 @@ theorem distinct_eq (hV : RespectsValues O) {P : Program} :
   | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, y :: ys, h, fuel => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    have := hV.set_contains P fuel xs x ys y
-    simp only [respects_set_contains, h.1, h.2, Bool.and_self, Bool.not_true, Bool.false_or,
-      decide_eq_true_eq] at this
-    simp only [distinct_values, this, distinct_eq hV h.2 fuel, has_closure_eqv h.1]
+    have := hV.set_contains P fuel (without_functions xs) x (without_functions ys) y
+    simp only [respects_set_contains, h.1, without_functions_ev h.2, Bool.and_self, Bool.not_true,
+      Bool.false_or, decide_eq_true_eq] at this
+    simp only [distinct_values, this, distinct_eq hV h.2 fuel, contains_function_eqv h.1]
 
 theorem imp_distinct (hV : RespectsValues O) {P : Program} {d : Bool} {xs ys : List Value}
     (h : EVs xs ys) :
@@ -100,7 +100,7 @@ theorem admitted_erase {P : Program} {t u : Ty} (h : erase t = erase u) (v : Val
   simp only [admitted, admissible]; rw [h]
 
 /-- Equivalent closures are admitted alike, at types that erase alike. -/
-theorem admitted_equiv (hV : RespectsValues O) (hO : O.Sound) {P : Program} {t u : Ty}
+theorem admitted_equiv (hV : RespectsValues O) {P : Program} {t u : Ty}
     (ht : erase t = erase u) {ps1 ps2 : List Param} {b1 b2 : Expr} {cenv1 cenv2 : Env}
     {X : Option (List IdPair)} {ta tb : List TypeBinding} {rho pairs : List IdPair}
     (hj : join_pairs X (pair_expr ta tb rho b1 b2) = some pairs)
@@ -116,7 +116,7 @@ theorem admitted_equiv (hV : RespectsValues O) (hO : O.Sound) {P : Program} {t u
     rcases ha with ha | ha
     · rw [hv] at ha; cases ha
     · exact ha
-  simp only [admitted, admissible_ev hV hO P u hv, inert_expr_of_pair hp, ha']
+  simp only [admitted, admissible_ev P (O.lambdas P) u hv, inert_expr_of_pair hp, ha']
 
 /-- The shapes of two equivalent values that the definition doesn't give the type to. -/
 macro "other_shapes" : tactic => `(tactic| first
@@ -193,7 +193,8 @@ theorem sim_has_type_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       obtain ⟨zt, hzt, -⟩ := hg.2
       have hf := ev_closure hj hc
       refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, ⟨rho, hg.1⟩, ⟨rho, hg.2⟩⟩))
-        (Imp.and (Hpos H ⟨rfl, hf, rho, hg.1⟩) (Imp.of_eq (admitted_equiv hV hO ?_ hj hf)))
+        (Imp.and (Imp.and (Hpos H ⟨rfl, hf, rho, hg.1⟩) (Hpos H (r := .congruent P _) (r' := .congruent P _) ⟨rfl, hf⟩))
+          (Imp.of_eq (admitted_equiv hV ?_ hj hf)))
       · exact decide_iff (by
           simp only [env_types]
           rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,
@@ -247,7 +248,8 @@ theorem sim_has_type_shape (hO : O.Sound) (hV : RespectsValues O) {P : Program}
       obtain ⟨zt, hzt, -⟩ := hg'.2
       have hf := ev_closure hj hc
       refine Imp.and (Imp.and (Imp.of_eq ?_) (Hpos H ⟨rfl, hf, rho, hg⟩))
-        (Imp.and (Hpos H ⟨rfl, hf, rho, hg'.1⟩) (Imp.of_eq (admitted_equiv hV hO ?_ hj hf)))
+        (Imp.and (Imp.and (Hpos H ⟨rfl, hf, rho, hg'.1⟩) (Hpos H (r := .congruent P _) (r' := .congruent P _) ⟨rfl, hf⟩))
+          (Imp.of_eq (admitted_equiv hV ?_ hj hf)))
       · exact decide_iff (by
           simp only [env_types]
           rw [resolve_param_types hO, resolve_param_types hO, resolve_params_eq hV hO hxs,

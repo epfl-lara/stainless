@@ -21,9 +21,9 @@ theorem hasType_int {env : Env} {v : Value} :
     HasType O P env v .IntegerType ↔ ∃ n, v = .IntV n := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp only [Oracle.rhsWith, prim_has_type] at this
-    cases v <;> first | exact ⟨_, rfl⟩ | cases this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp only [Oracle.rhsWith, prim_has_type] at hqa
+    cases v <;> first | exact ⟨_, rfl⟩ | cases hqa
   · rintro ⟨n, rfl⟩
     exact Oracle.DetA.leaf fun _ _ => rfl
 
@@ -31,18 +31,18 @@ theorem hasType_bool {env : Env} {v : Value} :
     HasType O P env v .BooleanType ↔ ∃ b, v = .BoolV b := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp only [Oracle.rhsWith, prim_has_type] at this
-    cases v <;> first | exact ⟨_, rfl⟩ | cases this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp only [Oracle.rhsWith, prim_has_type] at hqa
+    cases v <;> first | exact ⟨_, rfl⟩ | cases hqa
   · rintro ⟨b, rfl⟩
     exact Oracle.DetA.leaf fun _ _ => rfl
 
 theorem hasType_unit {env : Env} {v : Value} : HasType O P env v .UnitType ↔ v = .UnitV := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp only [Oracle.rhsWith, prim_has_type] at this
-    cases v <;> first | rfl | cases this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp only [Oracle.rhsWith, prim_has_type] at hqa
+    cases v <;> first | rfl | cases hqa
   · rintro rfl
     exact Oracle.DetA.leaf fun _ _ => rfl
 

@@ -336,7 +336,8 @@ theorem semTyped_contract {Φ Φ' : Env → Prop} {Γ : List (Id × Ty)} {p body
 
 /-- A postcondition that holds of the body's value, under a context: the value has the
 refinement of the postcondition. -/
-theorem semTyped_ensuring (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)}
+theorem semTyped_ensuring (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {Φ : Env → Prop} {Γ : List (Id × Ty)}
     {body post : Expr} {res : Id} {T : Ty} (hb : SemTypedIn O P Φ Γ body T)
     (hp : ∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env body v →
       Evals O P (env_bind env res v) post (.BoolV true)) :
@@ -345,21 +346,23 @@ theorem semTyped_ensuring (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × T
   obtain ⟨v, hv, ht⟩ := hb env hs hφ
   have hpv := hp env hs hφ v hv
   exact ⟨v, evals_ensuring hO hv hpv,
-    hasType_refinement.mpr ⟨ht, holds_iff.mpr ⟨_, hpv, rfl⟩⟩⟩
+    (hasType_refinement hO hV).mpr ⟨ht, (holds_iff hO hV).mpr ⟨_, hpv, rfl⟩⟩⟩
 
 /-- Refinement introduction under a context: the predicate holds of the value, a verification
 condition. -/
-theorem semTyped_refine {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {x : Id} {A : Ty}
+theorem semTyped_refine (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {x : Id} {A : Ty}
     {p : Expr} (he : SemTypedIn O P Φ Γ e A)
     (hp : ∀ env, Sat O P Γ env → Φ env → ∀ v, Evals O P env e v →
       Holds O P (env_bind env x v) p) :
     SemTypedIn O P Φ Γ e (.RefinementType x A p) :=
-  fun env hs hφ => reduces_refine (he env hs hφ) (hp env hs hφ)
+  fun env hs hφ => reduces_refine hO hV (he env hs hφ) (hp env hs hφ)
 
 /-- Refinement elimination under a context. -/
-theorem semTyped_unrefine {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {x : Id} {A : Ty}
+theorem semTyped_unrefine (hO : O.Sound) (hV : Equivalent.RespectsValues O)
+    {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {x : Id} {A : Ty}
     {p : Expr} (he : SemTypedIn O P Φ Γ e (.RefinementType x A p)) : SemTypedIn O P Φ Γ e A :=
-  fun env hs hφ => reduces_sub (he env hs hφ) subtype_refinement
+  fun env hs hφ => reduces_sub (he env hs hφ) (subtype_refinement hO hV)
 
 end
 

@@ -298,9 +298,9 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
 /-- The type of the Booleans that are `true`, `{b: Boolean | b}`. -/
 abbrev TrueType : Ty := .RefinementType "b" .BooleanType (.Variable "b")
 
-theorem hasType_trueType (hO : O.Sound) {env : Env} {v : Value} :
+theorem hasType_trueType (hO : O.Sound) (hV : RespectsValues O) {env : Env} {v : Value} :
     HasType O P env v TrueType ↔ v = .BoolV true := by
-  rw [hasType_refinement, holds_iff]
+  rw [hasType_refinement hO hV, holds_iff hO hV]
   constructor
   · rintro ⟨hb, u, hu, hh⟩
     obtain ⟨b, rfl⟩ := hasType_bool.mp hb
@@ -348,23 +348,24 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     · cases hv with
       | cons h1 h2 =>
         cases h2
-        exact .cons ((hasType_trueType hO).mpr ((hasType_trueType hO).mp h1)) .nil
+        exact .cons ((hasType_trueType hO hV).mpr ((hasType_trueType hO hV).mp h1)) .nil
   · obtain ⟨env', w, rfl, -, hw⟩ := hs
-    have hw' := (hasType_trueType hO).mp hw
+    have hw' := (hasType_trueType hO hV).mp hw
     subst hw'
-    exact hasType_refinement.mpr ⟨hv, holds_iff.mpr
+    exact (hasType_refinement hO hV).mpr ⟨hv, (holds_iff hO hV).mpr
       ⟨_, evals_var_tail (by decide) evals_var, rfl⟩⟩
 
 /-- A constructor of a monomorphic sort without an invariant, applied to arguments of its
 fields' types, which are closed. -/
-theorem Typed.adtClosed {S : Sig} {C : Env → Id → List Value → Prop}
+theorem Typed.adtClosed (hO : O.Sound) (hV : RespectsValues O) {S : Sig}
+    {C : Env → Id → List Value → Prop}
     {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id} {fields : List Param} {args : List Expr}
     (hc : Ctor P c s fields) (hs : SortDef P s [] none)
     (hcl : ∀ A ∈ param_types fields, Closed O P A) (hl : args.length = fields.length)
     (ha : ∀ a A, (a, A) ∈ args.zip (param_types fields) → Typed O P S C Φ Γ a A) :
     Typed O P S C Φ Γ (.ADT c [] args) (.ADTType s []) :=
   .adt hc hs (hl.trans (param_types_length _).symm) ha
-    (fun _ _ _ _ hv => paramsHaveTypes_closed hcl hv) fun _ _ _ _ _ _ _ h => by cases h
+    (fun _ _ _ _ hv => paramsHaveTypes_closed hO hV hcl hv) fun _ _ _ _ _ _ _ h => by cases h
 
 /-- The selection of a field of a closed type, of a value of a monomorphic sort, where the test
 of the field's constructor holds. -/
@@ -395,7 +396,7 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     Typed O P Sig.empty (fun _ _ _ => True) (fun _ => True) []
         (.ADT "Some" [] [.IntegerLiteral 3]) (.ADTType "Opt" []) ∧
       SigSound O P (Sig.empty.extend "get" (.plain [] ["o"] [.ADTType "Opt" []] .IntegerType)) := by
-  refine ⟨.adtClosed hsome hs ?_ rfl ?_, sigSound_extend hO hV hT hAd sigSound_empty hdef rfl
+  refine ⟨.adtClosed hO hV hsome hs ?_ rfl ?_, sigSound_extend hO hV hT hAd sigSound_empty hdef rfl
     (by simp [notFree_adt]) (C := fun _ _ _ => True)
     (.ite (.isCtor (.var .head))
       (.fieldClosed (.var .head) hs hsome (by simp [field_type]) (Prim.int.closed) fun _ _ h => h.2)
@@ -424,11 +425,11 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     · refine ⟨by simp [(Ground.prim .int).notFree], by simp [(Ground.prim .int).notFree], rfl,
         fun fs hc _ _ _ vs hv => ?_⟩
       obtain ⟨-, rfl⟩ := ctor_unique hc hsome
-      exact argsHaveTypes_of_params (fun A hA => by
+      exact argsHaveTypes_of_params hO hV (fun A hA => by
         simp only [param_types, List.mem_singleton] at hA; subst hA; exact Prim.int.closed) hv
     · refine ⟨by simp, by simp, rfl, fun fs hc _ _ _ vs hv => ?_⟩
       obtain ⟨-, rfl⟩ := ctor_unique hc hnone
-      exact argsHaveTypes_of_params (by simp [param_types]) hv
+      exact argsHaveTypes_of_params hO hV (by simp [param_types]) hv
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
     rintro c xs fs rhs (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩)
     · exact .var .head
@@ -460,7 +461,7 @@ end
 
 /-- Polymorphic data types: with `Box[T]` a sort of the constructor `Box(v: T)`, `Box[Int](3)`
 is a value of `Box[Int]`, and `if (b is Box) b.v else 0` is an integer for `b` of `Box[Int]`. -/
-example {S : Sig} {C : Env → Id → List Value → Prop}
+example (hO : O.Sound) (hV : RespectsValues O) {S : Sig} {C : Env → Id → List Value → Prop}
     (hbox : Ctor P "Box" "Box" [.Param "v" (.TypeParameter "T")])
     (hs : SortDef P "Box" ["T"] none) :
     Typed O P S C (fun _ => True) []
@@ -483,7 +484,7 @@ example {S : Sig} {C : Env → Id → List Value → Prop}
     cases hvs with
     | cons hv hvs =>
       cases hvs
-      exact paramsHaveTypes_cons.mpr
+      exact (paramsHaveTypes_cons hO hV).mpr
         ⟨(hasType_typeParameter (lookup_T env)).mpr (Prim.int.hasType_env hv), paramsHaveTypes_nil⟩
   · intro env _ _ vs w hw
     cases vs <;> simp only [field_env, ↓reduceIte] at hw <;>
@@ -519,16 +520,16 @@ example (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     obtain ⟨-, rfl⟩ := ctor_unique hc hbox
     cases vs with
     | nil =>
-      have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-      simp [Oracle.rhsWith] at this
+      obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs hv
+      simp [Oracle.rhsWith] at hqa
     | cons v vs =>
-      obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp hv
+      obtain ⟨h1, h2⟩ := (paramsHaveTypes_cons hO hV).mp hv
       cases vs with
       | nil =>
         exact .cons (Prim.int.hasType_env ((hasType_typeParameter (lookup_T env)).mp h1)) .nil
       | cons _ _ =>
-        have := h2.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-        simp [Oracle.rhsWith] at this
+        obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h2
+        simp [Oracle.rhsWith] at hqa
   · simp only [List.mem_singleton, Prod.mk.injEq]
     rintro c xs As rhs ⟨rfl, rfl, rfl, rfl⟩
     exact .var .head

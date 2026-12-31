@@ -80,6 +80,9 @@ class CodeGenEvaluator(override val program: Program,
       registerType(newType)
     }
 
+    def keyCount(tpeId: Int): Int =
+      typeCardinality(getType(tpeId), ignoreRefinements = true, countFunctions = false).getOrElse(-1)
+
     def onChooseInvocation(id: Int, tps: Array[Int], inputs: Array[AnyRef]): AnyRef = {
       val (params, tparams, choose) = getChoose(id)
 

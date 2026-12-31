@@ -155,6 +155,127 @@ theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O :=
 theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
   funext; simp
 
+section
+open Classical
+
+mutual
+@[simp] theorem same_upto_with_answer (P : Program) (n : Int) (a b : Value) :
+    same_upto_with O O.answer P n a b = same_upto O P n a b := by
+  rw [same_upto_with.eq_def, same_upto.eq_def]
+  by_cases h : n ≤ 0
+  · simp only [h, dite_true]
+  · simp only [h, dite_false]
+    cases a <;> cases b <;> (try rfl)
+    case neg.ClosureV.ClosureV ps bd cenv _ _ _ =>
+      have ih : ∀ x y, same_upto_with O O.answer P (n - 1) x y = same_upto O P (n - 1) x y :=
+        fun x y => same_upto_with_answer P (n - 1) x y
+      simp only [apply_with_answer_eq, ih]; rfl
+    case neg.TupleV.TupleV xs ys => simp only [all_same_upto_with_answer P n xs ys]
+    case neg.SetV.SetV xs _ ys =>
+      simp only [same_subset_with_answer P n xs ys, same_subset_with_answer P n ys xs]
+    case neg.BagV.BagV xs _ ys =>
+      simp only [same_counts_with_answer P n [] xs ys, same_counts_with_answer P n [] ys xs]
+    case neg.MapV.MapV xs d _ _ ys e =>
+      simp only [same_upto_with_answer P n d e, same_entries_of_with_answer P n [] xs ys e,
+        same_entries_of_with_answer P n [] ys xs d]
+    case neg.ADTV.ADTV c _ xs _ _ ys =>
+      simp only [all_same_upto_with_answer P n xs ys]
+termination_by (n.toNat, sizeOf a + sizeOf b, 0)
+
+@[simp] theorem all_same_upto_with_answer (P : Program) (n : Int) (xs ys : List Value) :
+    all_same_upto_with O O.answer P n xs ys = all_same_upto O P n xs ys := by
+  match xs, ys with
+  | [], ys => cases ys <;> simp only [all_same_upto_with, all_same_upto]
+  | _ :: _, [] => simp only [all_same_upto_with, all_same_upto]
+  | x :: rest, y :: more =>
+    simp only [all_same_upto_with, all_same_upto, same_upto_with_answer P n x y,
+      all_same_upto_with_answer P n rest more]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+@[simp] theorem same_member_with_answer (P : Program) (n : Int) (xs : List Value) (v : Value) :
+    same_member_with O O.answer P n xs v = same_member O P n xs v := by
+  match xs with
+  | [] => simp only [same_member_with, same_member]
+  | x :: rest =>
+    simp only [same_member_with, same_member, same_upto_with_answer P n v x,
+      same_member_with_answer P n rest v]
+termination_by (n.toNat, sizeOf xs + sizeOf v, 0)
+
+@[simp] theorem same_subset_with_answer (P : Program) (n : Int) (xs ys : List Value) :
+    same_subset_with O O.answer P n xs ys = same_subset O P n xs ys := by
+  match xs with
+  | [] => simp only [same_subset_with, same_subset]
+  | x :: rest =>
+    simp only [same_subset_with, same_subset, same_member_with_answer P n ys x,
+      same_subset_with_answer P n rest ys]
+termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+
+@[simp] theorem same_count_with_answer (P : Program) (n : Int) (ys : List BagEntry) (v : Value) :
+    same_count_with O O.answer P n ys v = same_count O P n ys v := by
+  match ys with
+  | [] => simp only [same_count_with, same_count]
+  | .BagEntry y k :: rest =>
+    simp only [same_count_with, same_count, same_upto_with_answer P n v y,
+      same_count_with_answer P n rest v]
+termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
+
+@[simp] theorem same_element_with_answer (P : Program) (n : Int) (seen : List BagEntry) (x : Value) :
+    same_element_with O O.answer P n seen x = same_element O P n seen x := by
+  match seen with
+  | [] => simp only [same_element_with, same_element]
+  | .BagEntry y k :: rest =>
+    simp only [same_element_with, same_element, same_upto_with_answer P n x y,
+      same_element_with_answer P n rest x]
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+@[simp] theorem same_counts_with_answer (P : Program) (n : Int) (seen xs ys : List BagEntry) :
+    same_counts_with O O.answer P n seen xs ys = same_counts O P n seen xs ys := by
+  match xs with
+  | [] => simp only [same_counts_with, same_counts]
+  | .BagEntry x k :: rest =>
+    simp only [same_counts_with, same_counts, same_element_with_answer P n seen x,
+      same_count_with_answer P n rest x, same_count_with_answer P n ys x,
+      same_counts_with_answer P n (.BagEntry x k :: seen) rest ys]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+
+@[simp] theorem same_entry_with_answer (P : Program) (n : Int) (ys : List MapEntry) (e k v : Value) :
+    same_entry_with O O.answer P n ys e k v = same_entry O P n ys e k v := by
+  match ys with
+  | [] => simp only [same_entry_with, same_entry, same_upto_with_answer P n v e]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_entry_with, same_entry, same_upto_with_answer P n k k2,
+      same_upto_with_answer P n v v2, same_entry_with_answer P n rest e k v]
+termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
+
+@[simp] theorem same_key_with_answer (P : Program) (n : Int) (seen : List MapEntry) (k : Value) :
+    same_key_with O O.answer P n seen k = same_key O P n seen k := by
+  match seen with
+  | [] => simp only [same_key_with, same_key]
+  | .MapEntry k2 v2 :: rest =>
+    simp only [same_key_with, same_key, same_upto_with_answer P n k k2,
+      same_key_with_answer P n rest k]
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+@[simp] theorem same_entries_of_with_answer (P : Program) (n : Int) (seen xs ys : List MapEntry)
+    (e : Value) :
+    same_entries_of_with O O.answer P n seen xs ys e = same_entries_of O P n seen xs ys e := by
+  match xs with
+  | [] => simp only [same_entries_of_with, same_entries_of]
+  | .MapEntry k v :: rest =>
+    simp only [same_entries_of_with, same_entries_of, same_key_with_answer P n seen k,
+      same_entry_with_answer P n ys e k v,
+      same_entries_of_with_answer P n (.MapEntry k v :: seen) rest ys e]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
+end
+
+end
+
+theorem same_with_answer_eqs :
+    same_upto_with O O.answer = same_upto O ∧ all_same_upto_with O O.answer = all_same_upto O :=
+  ⟨by funext; simp, by funext; simp⟩
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -175,6 +296,8 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.1] at $h:ident
   try rw [with_answer_eqs'.2.1] at $h:ident
   try rw [with_answer_eqs'.2.2] at $h:ident
+  try rw [same_with_answer_eqs.1] at $h:ident
+  try rw [same_with_answer_eqs.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
   try rw [ext_subset_with_answer_eq] at $h:ident
   try rw [eval_with_answer_eq] at $h:ident
@@ -186,7 +309,8 @@ macro "answer_eqs" : tactic => `(tactic| (
   (try rw [with_answer_eqs.1]); (try rw [with_answer_eqs.2.1])
   (try rw [with_answer_eqs.2.2.1]); (try rw [with_answer_eqs.2.2.2])
   (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1])
-  (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq])
+  (try rw [with_answer_eqs'.2.2]); (try rw [same_with_answer_eqs.1])
+  (try rw [same_with_answer_eqs.2]); (try rw [ext_member_with_answer_eq])
   (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq])
   (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])))
 
@@ -204,33 +328,11 @@ theorem Oracle.rhsWith_tparam (qa : Question → Bool) {P : Program} {env : Env}
         next h => rw [hl] at h; cases h
     _ = _ := Oracle.rhs_has_type_eq ..
 
-theorem Oracle.rhsWith_hs_tparam (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
-    {x y : Id} {u : Ty} {uenv : List TypeBinding}
-    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv)) :
-    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
-      O.rhsWith qa (.has_shape P (.Env uenv []) v u) :=
-  calc O.rhsWith qa (.has_shape P env v (.TypeParameter x))
-      = O.rhs_has_shape qa P (.Env uenv []) v u := by
-        simp only [Oracle.rhsWith]
-        split
-        next _ _ _ h => rw [hl] at h; cases h; rfl
-        next h => rw [hl] at h; cases h
-    _ = _ := Oracle.rhs_has_shape_eq ..
-
-/-- An unbound type parameter is that of integers. -/
+/-- An unbound type parameter has the values of its own. -/
 theorem Oracle.rhsWith_tparam_none (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
     {x : Id} (hl : lookup_type (env_types env) x = none) :
     O.rhsWith qa (.has_type P env v (.TypeParameter x)) =
-      (match v with | .IntV _ => true | _ => false) := by
-  simp only [Oracle.rhsWith]
-  split
-  next _ _ _ h => rw [hl] at h; cases h
-  next => rfl
-
-theorem Oracle.rhsWith_hs_tparam_none (qa : Question → Bool) {P : Program} {env : Env}
-    {v : Value} {x : Id} (hl : lookup_type (env_types env) x = none) :
-    O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
-      (match v with | .IntV _ => true | _ => false) := by
+      (match v with | .GenericV y _ => decide (x = y) | _ => false) := by
   simp only [Oracle.rhsWith]
   split
   next _ _ _ h => rw [hl] at h; cases h
@@ -241,12 +343,6 @@ theorem Oracle.WF.tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : T
     (h : O.WF (.has_type P env v (.TypeParameter x))) : O.WF (.has_type P (.Env uenv []) v u) :=
   let ⟨β, h⟩ := h
   ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_tparam qa hl).symm⟩
-
-theorem Oracle.WF.hs_tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
-    {uenv : List TypeBinding} (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
-    (h : O.WF (.has_shape P env v (.TypeParameter x))) : O.WF (.has_shape P (.Env uenv []) v u) :=
-  let ⟨β, h⟩ := h
-  ⟨β, h.of_rhs fun qa => (Oracle.rhsWith_hs_tparam qa hl).symm⟩
 
 /-- The type a bound type parameter stands for, with its environment, is smaller than the
 parameter with its own. -/
@@ -284,45 +380,21 @@ theorem Oracle.Sound.answer_has_type (hO : O.Sound) (n : Nat) :
         exact e
     all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
 
-theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
-    ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
-      O.WF (.has_shape P env v t) →
-      O.answer (.has_shape P env v t) = O.rhsWith O.answer (.has_shape P env v t) := by
-  induction n with
-  | zero => intro _ _ _ _ h; omega
-  | succ n ih =>
-    intro P env v t hn hq
-    have e := hO.has_shape P env v t hq
-    cases t
-    case TypeParameter x =>
-      cases hl : lookup_type (env_types env) x with
-      | none =>
-        simp only [hl] at e
-        simp only [Oracle.rhsWith]
-        split
-        next _ _ _ h => rw [hl] at h; cases h
-        next => exact e
-      | some b =>
-        obtain ⟨y, u, uenv⟩ := b
-        simp only [hl] at e
-        rw [Oracle.rhsWith_hs_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
-          (hq.hs_tparam hl)]
-        exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
-
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     O.answer q = O.rhsWith O.answer q := by
   cases q
   case has_type P env v t => exact hO.answer_has_type _ P env v t (Nat.lt_succ_self _) hq
-  case has_shape P env v t => exact hO.answer_has_shape _ P env v t (Nat.lt_succ_self _) hq
   all_goals simp only [Oracle.rhsWith]
   all_goals
     (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
     (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [ext_member_with_answer_eq]) <;>
+    (try rw [ext_subset_with_answer_eq]) <;>
+    (try rw [same_with_answer_eqs.1]) <;> (try rw [same_with_answer_eqs.2]) <;>
+    (try rw [eval_with_answer_eq]) <;>
     (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq
@@ -333,6 +405,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.pi_has_type _ _ _ _ _ hq
     | exact hO.function_terminates _ _ _ _ hq
     | exact hO.pi_terminates _ _ _ _ hq
+    | exact hO.congruent _ _ hq
     | exact hO.sigma_has_type _ _ _ _ _ hq
     | exact hO.have_types _ _ _ _ hq
     | exact hO.params_have_types _ _ _ _ hq
@@ -343,12 +416,6 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
-    | exact hO.has_shape _ _ _ _ hq
-    | exact hO.function_has_shape _ _ _ _ _ hq
-    | exact hO.have_shapes _ _ _ _ hq
-    | exact hO.all_have_shape _ _ _ _ hq
-    | exact hO.bag_has_shape _ _ _ _ hq
-    | exact hO.map_has_shape _ _ _ _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -377,6 +444,7 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     pi_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
     function_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     pi_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e,
     sigma_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
     have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     params_have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
@@ -388,28 +456,7 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    has_shape := fun x0 x1 x2 x3 hq => by
-      have e := h _ hq
-      cases x3
-      case TypeParameter x =>
-        cases hl : lookup_type (env_types x1) x with
-        | none =>
-          simp only [Oracle.rhsWith] at e
-          simp only [hl]
-          split at e
-          next _ _ _ h => rw [hl] at h; cases h
-          next => exact e
-        | some b =>
-          obtain ⟨y, u, uenv⟩ := b
-          simp only [hl]
-          exact e.trans ((Oracle.rhsWith_hs_tparam _ hl).trans (h _ (hq.hs_tparam hl)).symm)
-      all_goals (answer_rhs e; exact e),
-    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :

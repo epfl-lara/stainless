@@ -51,8 +51,8 @@ theorem Prim.hasType_iff {A : Ty} (h : Prim A) {env : Env} {v : Value} :
     HasType O P env v A ↔ prim_has_type v A = true := by
   constructor
   · intro hv
-    have := hv.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    cases h <;> simpa only [Oracle.rhsWith] using this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs hv
+    cases h <;> simpa only [Oracle.rhsWith] using hqa
   · intro hv
     exact Oracle.DetA.leaf fun _ _ => by cases h <;> simpa only [Oracle.rhsWith] using hv
 

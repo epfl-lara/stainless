@@ -1,0 +1,3 @@
+[ Error  ] QuotientLawResult.scala:11:9: The law congruence_sum must return a Unit or a Boolean
+               def congruence_sum(that: UP): BigInt = a
+                   ^

@@ -252,6 +252,8 @@ trait TreeDeconstructor extends inox.ast.TreeDeconstructor {
     case s.RequireWitness(call) => (Seq(), Seq(call), Seq(), (_, es, _) => t.RequireWitness(es(0)))
     case s.SizeOf(sort) => (Seq(sort), Seq(), Seq(), (ids, _, _) => t.SizeOf(ids.head))
     case s.TerminationStatus(status) => (Seq(), Seq(), Seq(), (_, _, _) => t.TerminationStatus(status))
+    case s.QuotientClass(eqv) => (Seq(eqv), Seq(), Seq(), (ids, _, _) => t.QuotientClass(ids.head))
+    case s.QuotientMember(root) => (Seq(root), Seq(), Seq(), (ids, _, _) => t.QuotientMember(ids.head))
     case _ => super.deconstruct(f)
   }
 }

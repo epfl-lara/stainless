@@ -15,7 +15,6 @@ open Classical
 /-- The questions that the typing of a function consults positively. -/
 def polN : Question → Bool
   | .have_types .. => false
-  | .have_shapes .. => false
   | .params_have_types .. => false
   | _ => true
 
@@ -82,14 +81,10 @@ theorem sim_function_has_type (hV : RespectsValues O) {P : Program} {env : Env} 
   rw [e1, e2]
   exact Imp.and
     (Imp.or
-      (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closedN_erase_all _ _⟩))
-      (Hp H rfl ⟨rfl, hrr, [], [], closedN_erase _ _⟩))
-    (Imp.and
-    (Imp.or
       (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closedN_erase_all _ _)⟩))
       (Hp H rfl ⟨rfl, hrr, [], G.closed (closedN_erase _ _)⟩))
     (Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, r1, xs, hxs, hrx⟩))
-      (Hp H rfl ⟨rfl, hrr, r2, ys, hys, hry⟩)))
+      (Hp H rfl ⟨rfl, hrr, r2, ys, hys, hry⟩))
 
 theorem sim_function_terminates (hV : RespectsValues O) {P : Program} {env : Env} {f : Value}
     {from_ : List Ty} {q' : Question} (h : QE (.function_terminates P env f from_) q') :
@@ -144,31 +139,23 @@ theorem sim_pi_has_type (hO : O.Sound) (hV : RespectsValues O) {P : Program} {en
   have core : ∀ (vs : List Value) (r r' : Value) (bs bs' : List Binding), EV r r' →
       bind_all (param_ids ps) vs = .Ok bs → bind_all (param_ids qs) vs = .Ok bs' →
       Imp d
-        (((!qa (.have_shapes P (.Env [] v1) vs (erase_params (O.resolve_params tys ps)))) ||
-            qa (.has_shape P (.Env [] v1) r (erase (O.resolve tys to)))) &&
-          (((!qa (.have_types P (.Env [] v1) vs (erase_params (O.resolve_params tys ps)))) ||
+        (((!qa (.have_types P (.Env [] v1) vs (erase_params (O.resolve_params tys ps)))) ||
             qa (.has_type P (.Env [] v1) r (erase (O.resolve tys to)))) &&
           ((!qa (.params_have_types P (.Env tys v1) vs ps)) ||
-            qa (.has_type P (.Env tys (append_env bs v1)) r to))))
-        (((!qa' (.have_shapes P (.Env [] v2) vs (erase_params (O.resolve_params tys' qs)))) ||
-            qa' (.has_shape P (.Env [] v2) r' (erase (O.resolve tys' to')))) &&
-          (((!qa' (.have_types P (.Env [] v2) vs (erase_params (O.resolve_params tys' qs)))) ||
+            qa (.has_type P (.Env tys (append_env bs v1)) r to)))
+        (((!qa' (.have_types P (.Env [] v2) vs (erase_params (O.resolve_params tys' qs)))) ||
             qa' (.has_type P (.Env [] v2) r' (erase (O.resolve tys' to')))) &&
           ((!qa' (.params_have_types P (.Env tys' v2) vs qs)) ||
-            qa' (.has_type P (.Env tys' (append_env bs' v2)) r' to')))) := by
+            qa' (.has_type P (.Env tys' (append_env bs' v2)) r' to'))) := by
     intro vs r r' bs bs' hrr hb1 hb2
     rw [e1, e2]
     exact Imp.and
-      (Imp.or
-        (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], [], closedN_erase_params _ _⟩))
-        (Hp H rfl ⟨rfl, hrr, [], [], closedN_erase _ _⟩))
-      (Imp.and
       (Imp.or
         (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, [], G.closed (closedN_erase_params _ _)⟩))
         (Hp H rfl ⟨rfl, hrr, [], G.closed (closedN_erase _ _)⟩))
       (Imp.or (Imp.not (Hn H rfl ⟨rfl, values_refl' vs, rho, hg'.1⟩))
         (Hp H rfl ⟨rfl, hrr, _, ys, hys,
-          hry.binds ps qs vs vs bs bs' hb1 hb2 (values_refl' vs)⟩)))
+          hry.binds ps qs vs vs bs bs' hb1 hb2 (values_refl' vs)⟩))
   have binds : ∀ vs, (∃ bs, bind_all (param_ids ps) vs = .Ok bs) ↔
       (∃ bs', bind_all (param_ids qs) vs = .Ok bs') := by
     intro vs

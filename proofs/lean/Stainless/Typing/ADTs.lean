@@ -34,22 +34,25 @@ def InvariantHolds (O : Oracle) (P : Program) (f : Id) (args : List Ty)
 section
 variable {O : Oracle} {P : Program}
 
-theorem invariantHolds_iff {f : Id} {args : List Ty} {tenv : List TypeBinding} {v : Value} :
+theorem invariantHolds_iff (hO : O.Sound) (hV : Equivalent.RespectsValues O) {f : Id}
+    {args : List Ty} {tenv : List TypeBinding} {v : Value} :
     O.DetA (.invariant_holds P f args tenv v) true ↔ InvariantHolds O P f args tenv v := by
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+    have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+      (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at this
     obtain ⟨fuel, r, hr, hh⟩ := this
     exact ⟨r, ⟨fuel, by rw [call_lowA]; exact hr⟩, valueHolds_of_fill hh⟩
   · rintro ⟨r, ⟨fuel, hr⟩, hh⟩
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
     rw [call_lowA] at hr
     exact ⟨fuel, r, call_with_ok_mono (Oracle.ConsistentA.above_fill hqa) hr, hh.with hqa⟩
 
 /-- The values of an ADT type. -/
-theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
+theorem hasType_adt (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {v : Value}
+    {s : Id} {args : List Ty} :
     HasType O P env v (.ADTType s args) ↔
       ∃ c vs fields tparams inv,
         v = .ADTV c (erase_all (O.resolve_all (env_types env) args)) vs ∧
@@ -59,7 +62,8 @@ theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   constructor
   · intro h
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
+    have := h.rhs (Oracle.consistent_fillA hO hV fun _ => false)
+      (Oracle.respecting_fillA hO hV fun _ _ _ => rfl)
     simp only [Oracle.rhsWith] at this
     cases v <;> try cases this
     rename_i c tps vs
@@ -80,16 +84,16 @@ theorem hasType_adt {env : Env} {v : Value} {s : Id} {args : List Ty} :
           refine ⟨c, vs, fields, tparams, some g, rfl, ⟨d, hc⟩, ⟨t, e, hs⟩,
             (Oracle.fillA_true rfl).mp hps, ?_⟩
           rintro f ⟨rfl⟩
-          exact invariantHolds_iff.mp ((Oracle.fillA_true rfl).mp hinv)
+          exact (invariantHolds_iff hO hV).mp ((Oracle.fillA_true rfl).mp hinv)
       · cases this
     · cases this
   · rintro ⟨c, vs, fields, tparams, inv, rfl, ⟨d, hc⟩, ⟨t, e, hs⟩, hps, hinv⟩
-    refine Oracle.DetA.step fun qa hqa => ?_
+    refine Oracle.DetA.step hO hV fun qa hqa => ?_
     simp only [Oracle.rhsWith, hc, hs]
     rw [hqa _ _ hps]
     cases inv with
     | none => simp
-    | some f => simp [hqa _ _ (invariantHolds_iff.mpr (hinv f rfl))]
+    | some f => simp [hqa _ _ ((invariantHolds_iff hO hV).mpr (hinv f rfl))]
 
 /-! ## Introduction -/
 
@@ -99,7 +103,8 @@ def adtValue (O : Oracle) (env : Env) (c : Id) (tps : List Ty) (vs : List Value)
 
 /-- ADT introduction: a constructor applied to arguments of its fields' types, each with the
 earlier fields bound, of which the sort's invariant holds, when it has one. -/
-theorem reduces_adt (hO : O.Sound) {env : Env} {c s : Id} {tps : List Ty} {args : List Expr}
+theorem reduces_adt (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env} {c s : Id}
+    {tps : List Ty} {args : List Expr}
     {vs : List Value} {fields : List Param} {tparams : List Id} {inv : Option Id}
     (hargs : EvalsList O P env args vs) (hc : Ctor P c s fields) (hs : SortDef P s tparams inv)
     (hfields : ParamsHaveTypes O P (.Env (bind_types tparams tps (env_types env)) []) vs fields)
@@ -107,7 +112,7 @@ theorem reduces_adt (hO : O.Sound) {env : Env} {c s : Id} {tps : List Ty} {args 
       InvariantHolds O P f tps (env_types env) (adtValue O env c tps vs)) :
     Reduces O P env (.ADT c tps args) (.ADTType s tps) := by
   refine ⟨adtValue O env c tps vs, ?_,
-    hasType_adt.mpr ⟨c, vs, fields, tparams, inv, rfl, hc, hs, hfields, hinv⟩⟩
+    (hasType_adt hO hV).mpr ⟨c, vs, fields, tparams, inv, rfl, hc, hs, hfields, hinv⟩⟩
   obtain ⟨n, hn⟩ := hargs
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   obtain ⟨d, hc⟩ := hc
@@ -121,7 +126,7 @@ theorem reduces_adt (hO : O.Sound) {env : Env} {c s : Id} {tps : List Ty} {args 
     obtain ⟨r, ⟨k, hk⟩, hh⟩ := hinv f rfl
     refine ⟨max n k, ?_⟩
     rw [eval, eval_list_mono hO (by omega) hn]
-    have hk' := (call_mono_all hO.lowA (Int.le_max_right n k) f tps (env_types env) _).ok hk
+    have hk' := (call_mono_all hO.toSoundRest.lowA (Int.le_max_right n k) f tps (env_types env) _).ok hk
     simp only [adtValue] at hk'
     simp only [construct, hc, hs, Oracle.lowA_resolve_all, hk', adtValue]
     cases r <;> simp only [ValueHolds] at hh <;> try cases hh
@@ -141,15 +146,16 @@ def field_env : Env → List Param → List Value → Id → Env
   | env, _, _, _ => env
 
 /-- A field of values of the fields' types has its type, where the earlier fields are bound. -/
-theorem select_field_hasType : ∀ {fields : List Param} {vs : List Value} {env : Env} {sel : Id}
+theorem select_field_hasType (hO : O.Sound) (hV : Equivalent.RespectsValues O) :
+    ∀ {fields : List Param} {vs : List Value} {env : Env} {sel : Id}
     {t : Ty}, ParamsHaveTypes O P env vs fields → field_type fields sel = some t →
     ∃ v, select_field fields vs sel = .Ok v ∧ HasType O P (field_env env fields vs sel) v t
   | [], _, _, _, _, _, h => by simp [field_type] at h
   | .Param f u :: fs, [], env, _, _, h, _ => by
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp [Oracle.rhsWith] at this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp [Oracle.rhsWith] at hqa
   | .Param f u :: fs, v :: vs, env, sel, t, h, hf => by
-    obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp h
+    obtain ⟨h1, h2⟩ := (paramsHaveTypes_cons hO hV).mp h
     simp only [field_type] at hf
     simp only [select_field, field_env]
     by_cases e : f = sel
@@ -159,7 +165,7 @@ theorem select_field_hasType : ∀ {fields : List Param} {vs : List Value} {env 
       exact ⟨v, rfl, h1⟩
     · simp only [e, ite_false] at hf
       simp only [e, dite_false, ite_false]
-      exact select_field_hasType h2 hf
+      exact select_field_hasType hO hV h2 hf
 
 /-- The selection of a field of a constructor's value. -/
 theorem evals_selector {env : Env} {e : Expr} {c s : Id} {tps : List Ty} {vs : List Value}
@@ -176,7 +182,8 @@ theorem evals_selector {env : Env} {e : Expr} {c s : Id} {tps : List Ty} {vs : L
 /-- ADT elimination: the selection of a field of a constructor's value of an ADT type returns a
 value of the field's type, in the environment of the sort's type arguments where the earlier
 fields are bound. -/
-theorem reduces_selector {env : Env} {e : Expr} {c s s' : Id} {tps args : List Ty}
+theorem reduces_selector (hO : O.Sound) (hV : Equivalent.RespectsValues O) {env : Env}
+    {e : Expr} {c s s' : Id} {tps args : List Ty}
     {vs : List Value} {fields : List Param} {tparams : List Id} {inv : Option Id} {sel : Id}
     {t : Ty} (he : Evals O P env e (.ADTV c tps vs))
     (ht : HasType O P env (.ADTV c tps vs) (.ADTType s args))
@@ -185,7 +192,7 @@ theorem reduces_selector {env : Env} {e : Expr} {c s s' : Id} {tps args : List T
     ∃ v, Evals O P env (.ADTSelector e sel) v ∧
       HasType O P
         (field_env (.Env (bind_types tparams args (env_types env)) []) fields vs sel) v t := by
-  obtain ⟨c', vs', fields', tparams', inv', hv, hc', hs', hps, -⟩ := hasType_adt.mp ht
+  obtain ⟨c', vs', fields', tparams', inv', hv, hc', hs', hps, -⟩ := (hasType_adt hO hV).mp ht
   cases hv
   have hf : fields' = fields ∧ tparams' = tparams := by
     obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
@@ -197,7 +204,7 @@ theorem reduces_selector {env : Env} {e : Expr} {c s s' : Id} {tps args : List T
     cases hc'; cases hs'
     exact ⟨rfl, rfl⟩
   obtain ⟨rfl, rfl⟩ := hf
-  obtain ⟨v, hv, hvt⟩ := select_field_hasType hps hsel
+  obtain ⟨v, hv, hvt⟩ := select_field_hasType hO hV hps hsel
   exact ⟨v, evals_selector he hc hv, hvt⟩
 
 /-- The test of a constructor. -/

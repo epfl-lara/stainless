@@ -174,15 +174,6 @@ theorem closedN_erase_params (ps : List Param) (rho : List IdPair) :
   closedN_list _ (fun t ht => by
     obtain ⟨_, a, -, rfl⟩ := mem_erase_params' ht; exact closedN_erase a) rho
 
-theorem closedN_erase_sigma (ps : List Param) (a : Ty) (rho : List IdPair) :
-    pair_types [] [] rho (append_types (erase_params ps) [erase a])
-      (append_types (erase_params ps) [erase a]) = some [] := by
-  refine closedN_list _ (fun t ht => ?_) rho
-  rcases mem_append_types' ht with h | h
-  · obtain ⟨_, b, -, rfl⟩ := mem_erase_params' h; exact closedN_erase b
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    subst h; exact closedN_erase a
-
 theorem closedN_erase_fn (ps : List Param) (a : Ty) (rho : List IdPair) :
     pair_type [] [] rho (.FunctionType (erase_params ps) (erase a))
       (.FunctionType (erase_params ps) (erase a)) = some [] := by

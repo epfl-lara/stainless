@@ -683,10 +683,16 @@ trait CodeGeneration { self: CompilationUnit =>
       ch << Ldc(v)
 
     case Float32Literal(v) =>
-      ch << Ldc(v)
+      if (v == 0.0f && java.lang.Float.floatToRawIntBits(v) < 0)
+        ch << Ldc(0.0f) << FNEG
+      else
+        ch << Ldc(v)
 
     case Float64Literal(v) =>
-      ch << Ldc(v)
+      if (v == 0.0d && java.lang.Double.doubleToRawLongBits(v) < 0)
+        ch << Ldc(0.0d) << DNEG
+      else
+        ch << Ldc(v)
 
     case bi @ BVLiteral(signed, _, size) =>
       val value = bi.toBigInt.toString
@@ -861,10 +867,18 @@ trait CodeGeneration { self: CompilationUnit =>
       ch << InvokeVirtual(BagClass, "difference", s"(L$BagClass;)L$BagClass;")
 
     // Maps
-    case FiniteMap(ss, dflt, _, _) =>
+    case FiniteMap(ss, dflt, from, _) =>
       ch << New(MapClass) << DUP
       mkBoxedExpr(dflt, ch)
-      ch << InvokeSpecial(MapClass, constructorName, s"(L$ObjectClass;)V")
+      if (typeOps.exists(_.isInstanceOf[TypeParameter])(from)) {
+        loadImpl(monitorID, ch)
+        loadTypes(Seq(from), ch)
+        ch << Ldc(0) << IALOAD
+        ch << InvokeVirtual(MonitorClass, "keyCount", "(I)I")
+      } else {
+        ch << Ldc(typeCardinality(from, ignoreRefinements = true, countFunctions = false).getOrElse(-1))
+      }
+      ch << InvokeSpecial(MapClass, constructorName, s"(L$ObjectClass;I)V")
       for ((f,t) <- ss) {
         ch << DUP
         mkBoxedExpr(f, ch)
@@ -2239,8 +2253,48 @@ trait CodeGeneration { self: CompilationUnit =>
       pech.freeze
     }
 
+    // The value of a quotient (see `inox.ast.Definitions.IsQuotient`) is equal to the values that are
+    // equivalent to it by `eqv`, and they all have the same hash
+    val quotientEqv = cons.getSort.flags.collectFirst { case IsQuotient(eqv) => getFunction(eqv) }
+
+    // definition of the equals of a quotient
+    for (eqv <- quotientEqv) {
+      val emh = cf.addMethod("Z", "equals", s"L$ObjectClass;")
+      emh.setFlags((
+        METHOD_ACC_PUBLIC |
+        METHOD_ACC_FINAL
+      ).asInstanceOf[U2])
+
+      val ech = emh.codeHandler
+      val notEq = ech.getFreshLabel("noteq")
+      val sName = defSortToJVMName(cons.getSort)
+      val (fcn, fmn, fms) = getFunDefInfo(eqv)
+
+      ech << ALoad(1) << InstanceOf(sName) << IfEq(notEq)
+      ech << ALoad(0) << GetField(cName, monitorID.name, s"L$MonitorClass;")
+      if (eqv.tparams.nonEmpty) ech << ALoad(0) << GetField(cName, tpsID.name, "[I")
+      // the equivalence is of the representations of the two values
+      val rep = cons.fields.head
+      ech << ALoad(0)
+      instrumentedGetField(ech, tcons, rep.id)(using newLocs)
+      ech << ALoad(1) << CheckCast(cName)
+      instrumentedGetField(ech, tcons, rep.id)(using newLocs)
+      ech << InvokeStatic(fcn, fmn, fms) << IRETURN
+      ech << Label(notEq) << Ldc(0) << IRETURN
+      ech.freeze
+
+      val hmh = cf.addMethod("I", "hashCode", "")
+      hmh.setFlags((
+        METHOD_ACC_PUBLIC |
+        METHOD_ACC_FINAL
+      ).asInstanceOf[U2])
+      val hch = hmh.codeHandler
+      hch << Ldc(0) << IRETURN
+      hch.freeze
+    }
+
     // definition of equals
-    locally {
+    if (quotientEqv.isEmpty) {
       val emh = cf.addMethod("Z", "equals", s"L$ObjectClass;")
       emh.setFlags((
         METHOD_ACC_PUBLIC |
@@ -2288,7 +2342,7 @@ trait CodeGeneration { self: CompilationUnit =>
     }
 
     // definition of hashcode
-    locally {
+    if (quotientEqv.isEmpty) {
       val hashFieldName = "$stainless$hashCode"
       cf.addField("I", hashFieldName).setFlags(FIELD_ACC_PRIVATE)
       val hmh = cf.addMethod("I", "hashCode", "")

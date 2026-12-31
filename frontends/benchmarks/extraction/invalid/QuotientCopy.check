@@ -1,0 +1,3 @@
+[ Error  ] QuotientCopy.scala:12:26: The member `copy` of a quotient cannot be called outside of its definition, as its result may depend on the fields of the quotient
+             def reset(p: UP): UP = p.copy(a = 0)
+                                    ^^^^^^^^^^^^^

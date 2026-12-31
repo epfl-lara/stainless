@@ -151,12 +151,17 @@ class SizeFunctions(val trees: Trees) {
     )
   }
 
+  def isQuotient(sort: ADTSort): Boolean = sort.flags.exists { case IsQuotient(_) => true case _ => false }
+
   private val fullCache: MutableMap[ADTSort, Identifier] = MutableOrderedMap.empty
 
   def fullSizeId(sort: ADTSort): Identifier = synchronized {
     fullCache.getOrElseUpdate(sort, FreshIdentifier(s"${sort.id.name}PrimitiveSize"))
   }
 
+  /* The values of a quotient all have the same size: the sizes of the representations of a value may
+   * differ, and a function that tells them apart contradicts their equality.
+   */
   private def fullSizeFun(sort: ADTSort)(using Symbols): FunDef = synchronized {
     val id = fullSizeId(sort)
     val tparams = sort.tparams.map(_.tp)
@@ -168,7 +173,7 @@ class SizeFunctions(val trees: Trees) {
       sort.tparams,
       Seq(v.toVal),
       IntegerType(),
-      Ensuring(MatchExpr(v, sort.typed(tparams).constructors.map { cons =>
+      Ensuring(if (isQuotient(sort)) IntegerLiteral(0) else MatchExpr(v, sort.typed(tparams).constructors.map { cons =>
         // Field types may refer to the previous fields
         val arguments = cons.fields.foldLeft((OrderedMap.empty[ValDef, Expr], List.empty[ValDef])) {
           case ((subst, acc), vd) =>

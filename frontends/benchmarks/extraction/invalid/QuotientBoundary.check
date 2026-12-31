@@ -1,0 +1,12 @@
+[ Error  ] QuotientBoundary.scala:8:35: Values of the quotient UP cannot be compared with `==` inside its own definition, as `==` calls `eqv`: call `eqv` instead
+               def same(that: UP): Boolean = this == that
+                                             ^^^^^^^^^^^^
+[ Error  ] QuotientBoundary.scala:9:26: Sets of values of the quotient UP cannot be used inside its own definition
+               def asSet: Set[UP] = Set(this)
+                                    ^^^^^^^^^
+[ Error  ] QuotientBoundary.scala:12:29: The field `a` of the quotient UP cannot be selected outside of its definition
+             def peek(p: UP): BigInt = p.a
+                                       ^^^
+[ Error  ] QuotientBoundary.scala:15:10: The quotient UP cannot be matched outside of its definition
+               case UP(x, _) => x > 0
+                    ^^^^^^^^

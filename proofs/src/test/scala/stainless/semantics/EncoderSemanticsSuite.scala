@@ -152,7 +152,7 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
       list(fs.values.toSeq),
       list(syms.constructors.values.toSeq.map(c => S.Constructor(c.id, c.sort,
         list(c.fields.map(vd => S.Param(vd.id, tpe(vd.tpe).getOrElse(S.UnitType()))))))),
-      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.equality.map(_.id))))),
+      list(syms.sorts.values.toSeq.map(s => S.Sort(s.id, list(s.tparams.map(_.id)), opt(s.invariant.map(_.id)), opt(s.quotient.map(_.id))))),
       S.Nil(),
       S.NoFunctionEquality(),
       S.PartialFunctions())
@@ -285,11 +285,14 @@ class EncoderSemanticsSuite extends AnyFunSuite with InputUtils {
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
-    def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
-    def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
+    def congruent(P: S.Program, f: S.Value): Boolean = throw Unsupported()
+    def same_upto(P: S.Program, n: BigInt, a: S.Value, b: S.Value): Boolean = throw Unsupported()
     def admits(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
-    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def lambdas(P: S.Program): S.List[S.LambdaEntry] = throw Unsupported()
+    def value_checks(P: S.Program, gt: S.List[S.Inst], L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean =
+      throw Unsupported()
+    def admissible(P: S.Program, L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean = throw Unsupported()
     def ctx_vars(ctx: S.List[S.Param], e: S.Expr): Boolean = throw Unsupported()
     def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
       throw Unsupported()

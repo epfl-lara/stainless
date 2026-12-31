@@ -33,9 +33,10 @@ trait StructuralSize { self: SolverProvider =>
   def fullSize(expr: Expr): Expr = sizes.fullSize(expr)
 
   // An ADT sort corresponds to a container type if (and only if) it has
-  // a single non-recursive constructor
+  // a single non-recursive constructor, whose fields can be read (unlike those of a quotient)
   object ContainerType {
     def unapply(c: ADTType): Option[Seq[ValDef]] = c.getSort.constructors match {
+      case _ if sizes.isQuotient(c.getSort.definition) => None
       case Seq(tcons) =>
         if (tcons.fields.exists(vd => isSubtypeOf(vd.tpe, c))) None
         else Some(tcons.fields)

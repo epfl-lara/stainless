@@ -23,11 +23,11 @@ final class Tuple (_elems: Array[AnyRef]) {
   def getArity(): Int = elements.length
 
   override def equals(that: Any): Boolean = that match {
-    case tpl: Tuple => elements.toSeq == tpl.elements.toSeq // the conversion to Seq is mandatory! Array.equals doesn't work as one expect.
+    case tpl: Tuple => Arrays.equals(elements, tpl.elements)
     case _ => false
   }
 
-  override def hashCode: Int = elements.toSeq.hashCode
+  override def hashCode: Int = Arrays.hashCode(elements)
 
   override def toString: String = elements.toSeq.mkString("(", ", ", ")")
 }

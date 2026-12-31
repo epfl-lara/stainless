@@ -44,17 +44,19 @@ theorem sortDef_unique {s : Id} {tparams tparams' : List Id} {inv inv' : Option 
   exact ⟨rfl, rfl⟩
 
 /-- The values of a monomorphic sort without an invariant don't depend on the environment. -/
-theorem closed_adt (hO : O.Sound) {s : Id} (hs : SortDef P s [] none) :
+theorem closed_adt (hO : O.Sound) (hV : Equivalent.RespectsValues O) {s : Id}
+    (hs : SortDef P s [] none) :
     Closed O P (.ADTType s []) := by
   intro env env' v h
-  obtain ⟨c, vs, fields, tparams, inv, rfl, hc, hs', hps, -⟩ := hasType_adt.mp h
+  obtain ⟨c, vs, fields, tparams, inv, rfl, hc, hs', hps, -⟩ := (hasType_adt hO hV).mp h
   obtain ⟨rfl, rfl⟩ := sortDef_unique hs' hs
-  refine hasType_adt.mpr ⟨c, vs, fields, [], none, ?_, hc, hs, ?_, fun f hf => by cases hf⟩
+  refine (hasType_adt hO hV).mpr ⟨c, vs, fields, [], none, ?_, hc, hs, ?_, fun f hf => by cases hf⟩
   · rw [resolve_nil hO, resolve_nil hO]
   · simpa [bind_types] using hps
 
 /-- Values of closed types have the types of parameters of these types. -/
-theorem paramsHaveTypes_closed : ∀ {fields : List Param} {env env' : Env} {vs : List Value},
+theorem paramsHaveTypes_closed (hO : O.Sound) (hV : Equivalent.RespectsValues O) :
+    ∀ {fields : List Param} {env env' : Env} {vs : List Value},
     (∀ A ∈ param_types fields, Closed O P A) → ArgsHaveTypes O P env vs (param_types fields) →
       ParamsHaveTypes O P env' vs fields
   | [], _, _, _, _, h => by cases h; exact paramsHaveTypes_nil
@@ -62,13 +64,14 @@ theorem paramsHaveTypes_closed : ∀ {fields : List Param} {env env' : Env} {vs 
     simp only [param_types] at h hcl
     cases h with
     | cons hv hvs =>
-      exact paramsHaveTypes_cons.mpr ⟨hcl A List.mem_cons_self _ _ _ hv,
-        paramsHaveTypes_closed (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) hvs⟩
+      exact (paramsHaveTypes_cons hO hV).mpr ⟨hcl A List.mem_cons_self _ _ _ hv,
+        paramsHaveTypes_closed hO hV (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) hvs⟩
 
 /-- ADT introduction under a context, for a sort with type parameters: the arguments' types give
 the values of the fields' types where the sort's type parameters are bound to the type
 arguments, and the sort's invariant, if any, holds of the constructed value. -/
-theorem semTyped_adt (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {c s : Id}
+theorem semTyped_adt (hO : O.Sound) (hV : Equivalent.RespectsValues O) {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {c s : Id}
     {fields : List Param} {tparams : List Id} {inv : Option Id} {targs As' : List Ty}
     {args : List Expr}
     (hc : Ctor P c s fields) (hs : SortDef P s tparams inv) (hl : args.length = As'.length)
@@ -81,12 +84,13 @@ theorem semTyped_adt (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {
     SemTypedIn O P Φ Γ (.ADT c targs args) (.ADTType s targs) := by
   intro env hs' hφ
   obtain ⟨vs, hvs, hts⟩ := reduces_args hO hl fun a A h => ha a A h env hs' hφ
-  exact reduces_adt hO hvs hc hs (hf env hs' hφ vs hts) (hinv env hs' hφ vs hvs hts)
+  exact reduces_adt hO hV hvs hc hs (hf env hs' hφ vs hts) (hinv env hs' hφ vs hvs hts)
 
 /-- ADT elimination under a context, for a sort with type parameters: the selection of a field
 of a constructor, where the test of the constructor holds, has a type `T'` that the field's
 type gives where the sort's type parameters are bound to the type arguments. -/
-theorem semTyped_field (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr}
+theorem semTyped_field (hO : O.Sound) (hV : Equivalent.RespectsValues O) {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {e : Expr}
     {c s s' sel : Id} {tparams : List Id} {targs : List Ty} {inv : Option Id}
     {fields : List Param} {t T' : Ty}
     (he : SemTypedIn O P Φ Γ e (.ADTType s targs)) (hs : SortDef P s tparams inv)
@@ -98,20 +102,21 @@ theorem semTyped_field (hO : O.Sound) {Φ : Env → Prop} {Γ : List (Id × Ty)}
     SemTypedIn O P Φ Γ (.ADTSelector e sel) T' := by
   intro env hs' hφ
   obtain ⟨v, hv, ht⟩ := he env hs' hφ
-  obtain ⟨d, vs, -, -, -, rfl, -⟩ := hasType_adt.mp ht
+  obtain ⟨d, vs, -, -, -, rfl, -⟩ := (hasType_adt hO hV).mp ht
   have hcd := Evals.unique hO (hk env hs' hφ) (evals_isConstructor hv)
   have hcd' : c = d := of_decide_eq_true (Value.BoolV.inj hcd).symm
   subst hcd'
-  obtain ⟨w, hw, hwt⟩ := reduces_selector hv ht hc hs hsel
+  obtain ⟨w, hw, hwt⟩ := reduces_selector hO hV hv ht hc hs hsel
   exact ⟨w, hw, hT env hs' hφ vs w hwt⟩
 
 /-- The test of a constructor, under a context. -/
-theorem semTyped_isCtor {Φ : Env → Prop} {Γ : List (Id × Ty)} {e : Expr} {c s : Id}
+theorem semTyped_isCtor (hO : O.Sound) (hV : Equivalent.RespectsValues O) {Φ : Env → Prop}
+    {Γ : List (Id × Ty)} {e : Expr} {c s : Id}
     {args : List Ty} (he : SemTypedIn O P Φ Γ e (.ADTType s args)) :
     SemTypedIn O P Φ Γ (.IsConstructor e c) .BooleanType := by
   intro env hs hφ
   obtain ⟨v, hv, ht⟩ := he env hs hφ
-  obtain ⟨d, vs, -, -, -, rfl, -⟩ := hasType_adt.mp ht
+  obtain ⟨d, vs, -, -, -, rfl, -⟩ := (hasType_adt hO hV).mp ht
   exact ⟨_, evals_isConstructor hv, hasType_bool.mpr ⟨_, rfl⟩⟩
 
 /-- The pattern of the constructor `c` that binds its fields to `xs`. -/
@@ -156,21 +161,22 @@ theorem matches_ctor (hO : O.Sound) {env : Env} {c : Id} {tps : List Ty} {xs : L
   matches_adt (matchesAll_vars hO h)
 
 /-- Values of the types of parameters of closed types have these types in every environment. -/
-theorem argsHaveTypes_of_params : ∀ {fields : List Param} {env env' : Env} {vs : List Value},
+theorem argsHaveTypes_of_params (hO : O.Sound) (hV : Equivalent.RespectsValues O) :
+    ∀ {fields : List Param} {env env' : Env} {vs : List Value},
     (∀ A ∈ param_types fields, Closed O P A) → ParamsHaveTypes O P env vs fields →
       ArgsHaveTypes O P env' vs (param_types fields)
   | [], _, _, [], _, _ => .nil
   | [], _, _, _ :: _, _, h => by
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp [Oracle.rhsWith] at this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp [Oracle.rhsWith] at hqa
   | .Param _ _ :: _, _, _, [], _, h => by
-    have := h.rhs (Oracle.consistent_fillA fun _ => false) (Oracle.respecting_fillA fun _ _ _ => rfl)
-    simp [Oracle.rhsWith] at this
+    obtain ⟨qa, -, hqa⟩ := Oracle.DetA.exists_rhs h
+    simp [Oracle.rhsWith] at hqa
   | .Param x A :: fields, env, env', v :: vs, hcl, h => by
-    obtain ⟨h1, h2⟩ := paramsHaveTypes_cons.mp h
+    obtain ⟨h1, h2⟩ := (paramsHaveTypes_cons hO hV).mp h
     simp only [param_types] at hcl ⊢
     exact .cons (hcl A List.mem_cons_self _ _ _ h1)
-      (argsHaveTypes_of_params (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) h2)
+      (argsHaveTypes_of_params hO hV (fun B hB => hcl B (List.mem_cons_of_mem _ hB)) h2)
 
 /-- The environment that binds variables to values of types that don't refer to them, in an
 environment of `Γ`, is one of the context of the variables and `Γ`. -/
@@ -224,7 +230,7 @@ theorem semTyped_match (hO : O.Sound) (hV : RespectsValues O) {Φ : Env → Prop
   intro env hsat hφ
   obtain ⟨tys, vars⟩ := env
   obtain ⟨v, hv, ht⟩ := he _ hsat hφ
-  obtain ⟨d, vs, fd, tparams', inv', rfl, hcd, hsd, hps, -⟩ := hasType_adt.mp ht
+  obtain ⟨d, vs, fd, tparams', inv', rfl, hcd, hsd, hps, -⟩ := (hasType_adt hO hV).mp ht
   obtain ⟨rfl, -⟩ := sortDef_unique hsd hs
   have key : ∀ cs' : List (Id × List Id × List Ty × Expr), (∀ k ∈ cs', k ∈ cs) →
       (∃ xs As rhs, (d, xs, As, rhs) ∈ cs') →

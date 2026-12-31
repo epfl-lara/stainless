@@ -57,10 +57,11 @@ inductive ArgsHaveTypes (O : Oracle) (P : Program) (env : Env) : List Value → 
       ArgsHaveTypes O P env (v :: vs) (A :: As)
 
 /-- Values of the types are values of the tuple of the types. -/
-theorem ArgsHaveTypes.haveTypes {O : Oracle} {P : Program} {env : Env} :
+theorem ArgsHaveTypes.haveTypes {O : Oracle} {P : Program} {env : Env}
+    (hO : O.Sound) (hV : Equivalent.RespectsValues O) :
     ∀ {vs : List Value} {As : List Ty}, ArgsHaveTypes O P env vs As → HaveTypes O P env vs As
   | _, _, .nil => haveTypes_nil
-  | _, _, .cons hv hvs => haveTypes_cons.mpr ⟨hv, hvs.haveTypes⟩
+  | _, _, .cons hv hvs => (haveTypes_cons hO hV).mpr ⟨hv, hvs.haveTypes hO hV⟩
 
 theorem ArgsHaveTypes.length_eq {O : Oracle} {P : Program} {env : Env} :
     ∀ {vs : List Value} {As : List Ty}, ArgsHaveTypes O P env vs As → vs.length = As.length
@@ -193,7 +194,7 @@ theorem evals_call (hO : O.Sound) {env : Env} {f : Id} {tps : List Ty} {args : L
   obtain ⟨n, hn⟩ := hargs
   refine ⟨max n k, ?_⟩
   rw [eval, eval_list_mono hO (by omega) hn]
-  exact (call_mono_all hO.lowA (by omega) f tps (env_types env) vs).ok hk
+  exact (call_mono_all hO.toSoundRest.lowA (by omega) f tps (env_types env) vs).ok hk
 
 /-- A call under a context, by the signature of the function, where the call is one that `C`
 allows: the arguments' types `As'` give the values of the parameter types in the environment of

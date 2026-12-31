@@ -159,7 +159,7 @@ refers to.
         ((Program _ _ _ is _ _)
           (let! ((i (lookup-interpretation is res (erase-all (resolve-all (env-types env) tps)))))
             (match i
-              ((Interpretation _ _ params body)
+              ((Interpretation _ _ params _ _ body)
                 (let! ((bs (bind-all params vs))
                        (v (eval P guarded (- fuel 1) (Env (Nil) bs) body))
                        (b (eval-bool P guarded fuel (env-bind env res v) pred)))
@@ -478,17 +478,11 @@ array of fewer than `2^31` values of `base`.
     ((ArrayV vs) (and (all-have-type P env vs base) (< (values-length vs) (pow2 31))))
     (_ false)))
 
-(case has-shape (ArrayType base)
-  (match v
-    ((ArrayV vs) (and (all-have-shape P env vs base) (< (values-length vs) (pow2 31))))
-    (_ false)))
-
 (case erase (ArrayType base) (ArrayType (erase base)))
 (case resolve (ArrayType base) (ArrayType (resolve tenv base)))
 (case subst-type (ArrayType base) (ArrayType (subst-type s base)))
 
-;; arrays carry no type of their elements: closures that capture them don't type check
-(case value-type (ArrayV _) (None))
+(case declared-type (ArrayType base) (declared-type ss base))
 ```
 
 ## Other expressions
@@ -859,4 +853,62 @@ Two arrays are equivalent when their elements are.
         (equiv-value (ClosureV (Cons (Param x tpe) (Nil)) (UnitLiteral) env)
           (ClosureV (Cons (Param y tpe2) (Nil)) (UnitLiteral) env2))))
     (= (has-type P env v tpe) (has-type P env2 w tpe2))))
+(case pure-expr (NoTree) true)
+(case pure-expr (Choose _ tps args tpe pred)
+  (and (and (declared-types ss tps) (pure-exprs ss args)) (and (declared-type ss tpe) (pure-expr ss pred))))
+(case pure-expr (Require pred body) (and (pure-expr ss pred) (pure-expr ss body)))
+(case pure-expr (Annotated body) (pure-expr ss body))
+(case pure-expr (Ensuring body _ post) (and (pure-expr ss body) (pure-expr ss post)))
+(case pure-expr (Assert pred body) (and (pure-expr ss pred) (pure-expr ss body)))
+(case pure-expr (MatchExpr scrutinee cases) (and (pure-expr ss scrutinee) (pure-cases ss cases)))
+(case pure-expr (Passes in out cases) (and (and (pure-expr ss in) (pure-expr ss out)) (pure-cases ss cases)))
+(case pure-expr (JVMDivision lhs rhs) (and (pure-expr ss lhs) (pure-expr ss rhs)))
+(case pure-expr (JVMRemainder lhs rhs) (and (pure-expr ss lhs) (pure-expr ss rhs)))
+(case pure-expr (JVMShiftLeft lhs rhs) (and (pure-expr ss lhs) (pure-expr ss rhs)))
+(case pure-expr (JVMAShiftRight lhs rhs) (and (pure-expr ss lhs) (pure-expr ss rhs)))
+(case pure-expr (JVMLShiftRight lhs rhs) (and (pure-expr ss lhs) (pure-expr ss rhs)))
+(case pure-expr (FiniteArray elems) (pure-exprs ss elems))
+(case pure-expr (LargeArray elems default size)
+  (and (pure-array-entries ss elems) (and (pure-expr ss default) (pure-expr ss size))))
+(case pure-expr (ArraySelect array index) (and (pure-expr ss array) (pure-expr ss index)))
+(case pure-expr (ArrayUpdated array index value)
+  (and (and (pure-expr ss array) (pure-expr ss index)) (pure-expr ss value)))
+(case pure-expr (ArrayLength array) (pure-expr ss array))
+(case pure-expr (Decreases body) (pure-expr ss body))
+(case pure-expr (Max exprs) (pure-exprs ss exprs))
+(case pure-expr (SizedADT _ tps args size)
+  (and (declared-types ss tps) (and (pure-exprs ss args) (pure-expr ss size))))
+
+(define (pure-array-entries (ss (List Sort)) (es (List ArrayEntry))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons (ArrayEntry _ e) rest) (and (pure-expr ss e) (pure-array-entries ss rest)))))
+
+(define (pure-guard (ss (List Sort)) (g (Option Expr))) Bool
+  (match g
+    ((None) true)
+    ((Some e) (pure-expr ss e))))
+
+(define (pure-pattern (ss (List Sort)) (p Pattern)) Bool
+  (match p
+    ((WildcardPattern _) true)
+    ((ADTPattern _ _ subs) (pure-patterns ss subs))
+    ((TuplePattern _ subs) (pure-patterns ss subs))
+    ((LiteralPattern _ lit) (pure-expr ss lit))
+    ((AlternativePattern _ subs) (pure-patterns ss subs))
+    ((RefinementPattern under _ pred) (and (pure-pattern ss under) (pure-expr ss pred)))
+    ((UnapplyPattern _ recs _ tps _ iet _ gett subs)
+      (and (and (pure-exprs ss recs) (declared-types ss tps))
+        (and (and (declared-types ss iet) (declared-types ss gett)) (pure-patterns ss subs))))))
+
+(define (pure-patterns (ss (List Sort)) (ps (List Pattern))) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons p rest) (and (pure-pattern ss p) (pure-patterns ss rest)))))
+
+(define (pure-cases (ss (List Sort)) (cs (List MatchCase))) Bool
+  (match cs
+    ((Nil) true)
+    ((Cons (MatchCase p g r) rest)
+      (and (and (pure-pattern ss p) (pure-guard ss g)) (and (pure-expr ss r) (pure-cases ss rest))))))
 ```

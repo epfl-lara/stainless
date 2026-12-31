@@ -121,7 +121,7 @@ theorem reduces_app_weak (hO : O.Sound) (hV : RespectsValues O) (hT : Total P) {
     (hf : Evals O P env callee f) (hpi : HasType O P env f (.PiType ps to))
     (hargs : EvalsList O P env args vs) (hvs : ParamsHaveTypes O P env vs ps) :
     Reduces O P env (.Application callee args) to := by
-  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
+  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hV hT hf hpi hargs hvs
   exact ⟨r, hr, hasType_of_append hO hV hbs hx ht⟩
 
 /-! ## Renaming
@@ -150,7 +150,7 @@ theorem reduces_app_match (hO : O.Sound) (hV : RespectsValues O) (hT : Total P)
     (hvs : ParamsHaveTypes O P (.Env tys vars) vs ps)
     (hto : ∀ bs, bind_all (param_ids ps) vs = .Ok bs → GT tys tys (append_env bs vars) vars to to') :
     Reduces O P (.Env tys vars) (.Application callee args) to' := by
-  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hT hf hpi hargs hvs
+  obtain ⟨bs, r, hbs, hr, ht⟩ := reduces_app hO hV hT hf hpi hargs hvs
   exact ⟨r, hr, hasType_match hO hV (hto bs hbs) ht⟩
 
 end

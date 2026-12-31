@@ -15,5 +15,7 @@ abstract class Monitor {
   def onUninterpretedInvocation(id: Int, tps: Array[Int], args: Array[AnyRef]): AnyRef
 
   def onForallInvocation(id: Int, tps: Array[Int], args: Array[AnyRef]): Boolean
+
+  def keyCount(tpeId: Int): Int
 }
 
