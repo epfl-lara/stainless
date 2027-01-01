@@ -1351,8 +1351,10 @@ class TypeChecker(val program: StainlessProgram, val context: inox.Context, val 
         checkType(tc.withVCKind(VCKind.CheckType), e, vd.tpe) ++ checkType(tc2, freshener.transform(prop), TrueBoolean())
 
       case (UncheckedExpr(e), tpe) =>
+        // Unchecked, `e` is also trusted to have type `tpe`: its inferred type can be less precise
+        // (e.g. `Shape` for a constructor `Square(c)`), and subtyping would then not hold
         val (inferredType, tr) = inferType(tc.withEmitVCs(false), e)
-        tr ++ isSubtype(tc, inferredType, tpe)
+        tr ++ isSubtype(tc.withEmitVCs(false), inferredType, tpe)
 
       case (Annotated(e, _), _) => checkType(tc, e, tpe)
       case (_, AnnotatedType(tpe, flags)) => checkType(tc, e, tpe)
